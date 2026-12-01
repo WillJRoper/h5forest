@@ -27,14 +27,43 @@ from h5forest.progress import ProgressBar
 # more are loaded in the background (see H5Forest.load_children_in_background)
 CHILD_PRELOAD = 1000
 
+# Finite values kept to estimate percentiles when a summary reads chunks
+SUMMARY_SAMPLE_SIZE = 100_000
 
-def chunk_slices(shape, chunks):
+
+def _share_count(shape, max_count):
+    """
+    Share max_count elements between the axes of shape.
+
+    Short axes only get what they have so e.g. (1, 10**6) shows 1000
+    values rather than 32.
+
+    Returns:
+        list: How many leading elements to take along each axis.
+    """
+    takes = []
+    remaining = max_count
+    for i, dim in enumerate(shape):
+        axes_left = len(shape) - i
+        take = min(dim, max(1, round(remaining ** (1 / axes_left))))
+        takes.append(take)
+        remaining = max(1, remaining // take)
+    return takes
+
+
+def chunk_slices(shape, chunks, column=None):
     """Yield a tuple of slices selecting each chunk of a dataset in turn.
 
     Args:
         shape (tuple): The shape of the dataset.
         chunks (tuple): The chunk shape of the dataset.
+        column (int): Only select this column of a 2D dataset, chunk by
+            chunk of rows, so other columns are never loaded.
     """
+    if column is not None:
+        for (rows,) in chunk_slices(shape[:1], chunks[:1]):
+            yield rows, column
+        return
     counts = [-(-s // c) for s, c in zip(shape, chunks)]
     for index in np.ndindex(*counts):
         yield tuple(
@@ -436,27 +465,34 @@ class Node:
         return self._attr_text
 
     @handle_plugins
-    def get_value_text(self, start_index=None, end_index=None):
+    def get_value_text(self, start_index=None, end_index=None, index=None):
         """
-        Return the value text for the node (optionally in a range).
+        Return the value text for the node (optionally for a selection).
 
         If this node is a Group then an empty string is returned and showing
         the value frame won't be triggered. Note that this should be handled
         outside but is included for safety.
 
-        When no range is specified this method will try to limit to a sensible
-        output size if necessary. If the Dataset is small enough we can
-        just read everything and display it. If the dataset is too large
-        we will only show a truncated view (first 100 elements or what will
-        fit in the TextArea).
+        When no selection is given this method will try to limit to a
+        sensible output size if necessary. If the Dataset is small enough
+        we can just read everything and display it. If the dataset is too
+        large we will only show a truncated view (~1000 elements).
 
-        When a range is stated that range of values will be read in and
-        displayed.
+        A selection (index, or the legacy start_index/end_index range) is
+        read as given, but large selections are truncated the same way so
+        only ~1000 values are ever read.
+
+        Args:
+            start_index (int): Start of a range along the first axis.
+            end_index (int): End of a range along the first axis.
+            index (tuple): Ints/slices as returned by utils.parse_index.
 
         Returns:
             str:
                 The value text for the node.
         """
+        if start_index is not None:
+            index = (slice(start_index, end_index),)
         if self.is_group:
             return ""
         else:
@@ -466,13 +502,51 @@ class Node:
                 # How many values roughly can we show maximally?
                 max_count = 1000
 
-                # If a range has been given follow that
-                if start_index is not None:
-                    data_subset = dataset[start_index:end_index]
-                    truncated = (
-                        f"\n\nShowing {len(data_subset)}/"
-                        f"{dataset.size} elements ({start_index}-{end_index})."
+                # If a selection has been given follow that
+                if index is not None:
+                    # Resolve each index to an in-bounds int or range so we
+                    # know the selection's size before reading anything
+                    index = tuple(index) + (slice(None),) * (
+                        dataset.ndim - len(index)
                     )
+                    sel = [
+                        range(dim)[i] for dim, i in zip(dataset.shape, index)
+                    ]
+                    lengths = [len(r) for r in sel if isinstance(r, range)]
+                    selected = int(np.prod(lengths))
+                    if selected > max_count:
+                        takes = iter(_share_count(lengths, max_count))
+                        sel = [
+                            r[: next(takes)] if isinstance(r, range) else r
+                            for r in sel
+                        ]
+                    shown = int(
+                        np.prod([len(r) for r in sel if isinstance(r, range)])
+                    )
+                    data_subset = dataset[
+                        tuple(
+                            slice(r.start, r.stop, r.step)
+                            if isinstance(r, range)
+                            else r
+                            for r in sel
+                        )
+                    ]
+                    label = ", ".join(
+                        f"{r.start}:{r.stop}"
+                        + (f":{r.step}" if r.step != 1 else "")
+                        if isinstance(r, range)
+                        else str(r)
+                        for r in sel
+                    )
+                    truncated = (
+                        f"\n\nShowing {shown}/{dataset.size} "
+                        f"elements ([{label}])"
+                    )
+                    if shown < selected:
+                        truncated += (
+                            f", truncated from a selection of {selected}"
+                        )
+                    truncated += "."
 
                 # If the dataset is small enough we can just read everything
                 elif dataset.size < max_count:
@@ -480,19 +554,10 @@ class Node:
                     truncated = ""
 
                 else:
-                    # Share max_count between the axes, giving short axes
-                    # only what they have so e.g. (1, 10**6) shows 1000
-                    # values rather than 32
-                    slices = []
-                    remaining = max_count
-                    for i, dim in enumerate(dataset.shape):
-                        axes_left = dataset.ndim - i
-                        take = min(
-                            dim, max(1, round(remaining ** (1 / axes_left)))
-                        )
-                        slices.append(slice(0, take))
-                        remaining = max(1, remaining // take)
-                    slices = tuple(slices)
+                    slices = tuple(
+                        slice(0, take)
+                        for take in _share_count(dataset.shape, max_count)
+                    )
                     data_subset = dataset[slices]
 
                     # Flag in the header we are only showing a truncated view
@@ -505,7 +570,7 @@ class Node:
                 return str(data_subset) + truncated
 
     @handle_plugins
-    def get_min_max(self, use_chunks=True):
+    def get_min_max(self, use_chunks=True, column=None):
         """
         Return the minimum and maximum values of the dataset.
 
@@ -519,6 +584,8 @@ class Node:
             use_chunks (bool):
                 Read chunk by chunk when the dataset is chunked. If False the
                 whole dataset is read at once.
+            column (int):
+                Only use this column of a 2D dataset.
 
         Returns:
             tuple:
@@ -535,7 +602,7 @@ class Node:
                 # Not chunking: read everything (``[()]`` also works for
                 # scalar datasets, unlike ``[:]``)
                 if not (use_chunks and self.is_chunked):
-                    arr = dataset[()]
+                    arr = dataset[() if column is None else np.s_[:, column]]
                     return np.nanmin(arr), np.nanmax(arr)
 
                 # OK, we have chunks, lets use them to avoid loading too
@@ -549,8 +616,11 @@ class Node:
                 max_val = None
 
                 # Loop over all possible chunks
-                with ProgressBar(total=self.size, description="Min/Max") as pb:
-                    for slices in chunk_slices(self.shape, self.chunks):
+                total = self.size if column is None else self.shape[0]
+                with ProgressBar(total=total, description="Min/Max") as pb:
+                    for slices in chunk_slices(
+                        self.shape, self.chunks, column
+                    ):
                         # Read the chunk data
                         chunk_data = dataset[slices]
 
@@ -570,7 +640,7 @@ class Node:
                 return min_val, max_val
 
     @handle_plugins
-    def get_mean(self, use_chunks=True):
+    def get_mean(self, use_chunks=True, column=None):
         """
         Return the mean of the dataset values.
 
@@ -584,6 +654,8 @@ class Node:
             use_chunks (bool):
                 Read chunk by chunk when the dataset is chunked. If False the
                 whole dataset is read at once.
+            column (int):
+                Only use this column of a 2D dataset.
 
         Returns:
             float:
@@ -600,7 +672,8 @@ class Node:
                 # Not chunking: read everything (``[()]`` also works for
                 # scalar datasets, unlike ``[:]``)
                 if not (use_chunks and self.is_chunked):
-                    return dataset[()].mean()
+                    arr = dataset[() if column is None else np.s_[:, column]]
+                    return arr.mean()
 
                 # OK, we have chunks, lets use them to make sure we don't load
                 # too much into memory. Now we need to have slightly
@@ -610,8 +683,11 @@ class Node:
                 val_sum = 0
 
                 # Loop over all possible chunks
-                with ProgressBar(total=self.size, description="Mean") as pb:
-                    for slices in chunk_slices(self.shape, self.chunks):
+                total = self.size if column is None else self.shape[0]
+                with ProgressBar(total=total, description="Mean") as pb:
+                    for slices in chunk_slices(
+                        self.shape, self.chunks, column
+                    ):
                         # Read the chunk data
                         chunk_data = dataset[slices]
 
@@ -621,10 +697,10 @@ class Node:
                         pb.advance(step=chunk_data.size)
 
                 # Return the mean
-                return val_sum / (self.size)
+                return val_sum / total
 
     @handle_plugins
-    def get_std(self, use_chunks=True):
+    def get_std(self, use_chunks=True, column=None):
         """
         Return the standard deviation of the dataset values.
 
@@ -639,6 +715,8 @@ class Node:
             use_chunks (bool):
                 Read chunk by chunk when the dataset is chunked. If False the
                 whole dataset is read at once.
+            column (int):
+                Only use this column of a 2D dataset.
 
         Returns:
             float:
@@ -655,7 +733,8 @@ class Node:
                 # Not chunking: read everything (``[()]`` also works for
                 # scalar datasets, unlike ``[:]``)
                 if not (use_chunks and self.is_chunked):
-                    return dataset[()].std()
+                    arr = dataset[() if column is None else np.s_[:, column]]
+                    return arr.std()
 
                 # OK, we have chunks, lets use them to make sure we don't load
                 # too much into memory.
@@ -668,8 +747,11 @@ class Node:
                 m2 = 0.0
 
                 # Loop over all possible chunks
-                with ProgressBar(total=self.size, description="StDev") as pb:
-                    for slices in chunk_slices(self.shape, self.chunks):
+                n_values = self.size if column is None else self.shape[0]
+                with ProgressBar(total=n_values, description="StDev") as pb:
+                    for slices in chunk_slices(
+                        self.shape, self.chunks, column
+                    ):
                         # Chunks are never empty: empty datasets returned
                         # above
                         chunk_data = dataset[slices].astype(np.float64)
@@ -686,3 +768,97 @@ class Node:
 
                 # Return the standard deviation
                 return np.sqrt(m2 / count)
+
+    @handle_plugins
+    def get_summary(self, use_chunks=True):
+        """
+        Return summary statistics of the dataset from a single read pass.
+
+        Counts cover every element; min, max, mean, std and the percentiles
+        cover finite values only. Percentiles are exact when the data is
+        read whole, otherwise they come from a uniform random sample of at
+        most SUMMARY_SAMPLE_SIZE finite values (exact if no more exist).
+
+        Args:
+            use_chunks (bool):
+                Read chunk by chunk when the dataset is chunked. If False the
+                whole dataset is read at once.
+
+        Returns:
+            dict:
+                count, nan, +inf, -inf, zero, min, max, mean, std, p5,
+                median, p95 and approximate (True if the percentiles are
+                estimates).
+        """
+        if self.is_group:
+            return None
+
+        s = {"count": 0, "nan": 0, "+inf": 0, "-inf": 0, "zero": 0}
+        s.update(min=np.nan, max=np.nan, mean=np.nan, std=np.nan)
+        chunked = use_chunks and self.is_chunked and self.size > 0
+        finite_count = 0
+        mean = m2 = 0.0
+        # Chunked: bottom-k sampling keeps the values with the smallest
+        # random keys, a uniform sample without replacement in bounded memory.
+        # Seeded so the same dataset always gives the same summary
+        rng = np.random.default_rng(0)
+        keys = np.empty(0)
+        sample = np.empty(0)
+
+        def add(data):
+            nonlocal finite_count, mean, m2, keys, sample
+            data = np.asarray(data).ravel()
+            s["count"] += data.size
+            s["nan"] += int(np.count_nonzero(np.isnan(data)))
+            s["+inf"] += int(np.count_nonzero(np.isposinf(data)))
+            s["-inf"] += int(np.count_nonzero(np.isneginf(data)))
+            s["zero"] += int(np.count_nonzero(data == 0))
+            finite = data[np.isfinite(data)]
+            if not finite.size:
+                return
+            cmin, cmax = finite.min(), finite.max()
+            if finite_count == 0:
+                s["min"], s["max"] = cmin, cmax
+            else:
+                s["min"], s["max"] = min(s["min"], cmin), max(s["max"], cmax)
+
+            # Chan et al. merge in float64, as in get_std
+            values = finite.astype(np.float64)
+            n = values.size
+            chunk_mean = values.mean()
+            delta = chunk_mean - mean
+            total = finite_count + n
+            mean += delta * n / total
+            m2 += ((values - chunk_mean) ** 2).sum()
+            m2 += delta**2 * finite_count * n / total
+            finite_count = total
+
+            if not chunked:
+                sample = values
+                return
+            keys = np.concatenate([keys, rng.random(n)])
+            sample = np.concatenate([sample, values])
+            if keys.size > SUMMARY_SAMPLE_SIZE:
+                keep = np.argpartition(keys, SUMMARY_SAMPLE_SIZE)
+                keep = keep[:SUMMARY_SAMPLE_SIZE]
+                keys, sample = keys[keep], sample[keep]
+
+        with h5py.File(self.filepath, "r") as hdf:
+            dataset = hdf[self.path]
+            if not chunked:
+                # ``[()]`` also works for scalar datasets, unlike ``[:]``
+                add(dataset[()])
+            else:
+                with ProgressBar(total=self.size, description="Summary") as pb:
+                    for slices in chunk_slices(self.shape, self.chunks):
+                        chunk_data = dataset[slices]
+                        add(chunk_data)
+                        pb.advance(step=chunk_data.size)
+
+        if finite_count:
+            s["mean"], s["std"] = mean, np.sqrt(m2 / finite_count)
+            s["p5"], s["median"], s["p95"] = np.percentile(sample, [5, 50, 95])
+        else:
+            s["p5"] = s["median"] = s["p95"] = np.nan
+        s["approximate"] = finite_count > sample.size
+        return s

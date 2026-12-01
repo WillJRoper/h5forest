@@ -9,8 +9,10 @@ intended to be used by the main application.
 
 import threading
 
+from h5forest.bindings.utils import prompt_column
 from h5forest.dataset_prompts import prompt_for_dataset_operation
 from h5forest.errors import error_handler
+from h5forest.utils import parse_index
 
 
 @error_handler
@@ -72,19 +74,11 @@ def show_values_in_range(event):
         return
 
     def values_in_range_callback():
-        """Get the start and end indices from the user input."""
-        # Parse the range
-        string_values = tuple([s.strip() for s in app.user_input.split("-")])
-
-        # Attempt to convert to an int
+        """Parse the index expression from the user input."""
         try:
-            start_index = int(string_values[0])
-            end_index = int(string_values[1])
-        except (ValueError, IndexError):
-            app.print(
-                "Invalid input! Input must be a integers "
-                f"separated by -, not ({app.user_input})"
-            )
+            index = parse_index(app.user_input, node.shape)
+        except ValueError as e:
+            app.print(f"Invalid index ({app.user_input}): {e}")
 
             # Exit this attempt gracefully
             app.default_focus()
@@ -95,9 +89,7 @@ def show_values_in_range(event):
         app.default_focus()
 
         # Get the value string
-        text = node.get_value_text(
-            start_index=start_index, end_index=end_index
-        )
+        text = node.get_value_text(index=index)
 
         # Ensure there's something to draw
         if len(text) == 0:
@@ -116,7 +108,7 @@ def show_values_in_range(event):
 
     # Get the indices from the user
     app.input(
-        "Enter the index range (separated by -):",
+        "Enter an index, e.g. [100:200, 0] or [::10]:",
         values_in_range_callback,
     )
 
@@ -146,8 +138,10 @@ def _leave_dataset_mode(app):
 def _run_statistic(compute, describe):
     """Compute a statistic of the dataset under the cursor in the background.
 
+    For a 2D dataset the user is first asked which column to use.
+
     Args:
-        compute (callable): Called as ``compute(node, use_chunks)``.
+        compute (callable): Called as ``compute(node, use_chunks, column)``.
         describe (callable): Turns the result into the message text.
     """
     # Avoid circular imports
@@ -164,30 +158,40 @@ def _run_statistic(compute, describe):
         app.print(f"{node.path} is not a Dataset")
         return
 
-    def run_operation(use_chunks):
+    def run_operation(use_chunks, column=None):
         """Run the computation after user confirmation."""
+        label = node.path if column is None else f"{node.path}[:, {column}]"
 
         @error_handler
         def run_in_thread():
-            result = compute(node, use_chunks)
+            result = compute(node, use_chunks, column)
 
             # Leave dataset mode and report (both are routed to the UI
             # thread, in order)
             app.call_in_ui(_leave_dataset_mode, app)
-            app.print(f"{node.path}: {describe(result)}")
+            app.print(f"{label}: {describe(result)}")
 
         # Start the operation in a new thread
         threading.Thread(target=run_in_thread, daemon=True).start()
 
-    # Prompt user if needed, then run operation
-    prompt_for_dataset_operation(app, node, run_operation)
+    # Prompt user if needed (column first for 2D), then run operation
+    if node.ndim == 2:
+        prompt_column(
+            app,
+            node,
+            lambda column: prompt_for_dataset_operation(
+                app, node, lambda use_chunks: run_operation(use_chunks, column)
+            ),
+        )
+    else:
+        prompt_for_dataset_operation(app, node, run_operation)
 
 
 @error_handler
 def minimum_maximum(event):
     """Show the minimum and maximum values of a dataset."""
     _run_statistic(
-        lambda node, use_chunks: node.get_min_max(use_chunks=use_chunks),
+        lambda node, use_chunks, column: node.get_min_max(use_chunks, column),
         lambda r: f"Minimum = {r[0]},  Maximum = {r[1]}",
     )
 
@@ -196,7 +200,7 @@ def minimum_maximum(event):
 def mean(event):
     """Show the mean of a dataset."""
     _run_statistic(
-        lambda node, use_chunks: node.get_mean(use_chunks=use_chunks),
+        lambda node, use_chunks, column: node.get_mean(use_chunks, column),
         lambda r: f"Mean = {r}",
     )
 
@@ -205,6 +209,29 @@ def mean(event):
 def std(event):
     """Show the standard deviation of a dataset."""
     _run_statistic(
-        lambda node, use_chunks: node.get_std(use_chunks=use_chunks),
+        lambda node, use_chunks, column: node.get_std(use_chunks, column),
         lambda r: f"Standard Deviation = {r}",
+    )
+
+
+def _describe_summary(s):
+    """Format the result of Node.get_summary as a compact message."""
+    approx = "~" if s["approximate"] else ""
+    return (
+        f"{s['count']} values\n"
+        f"NaN = {s['nan']},  +inf = {s['+inf']},  -inf = {s['-inf']},  "
+        f"zero = {s['zero']}\n"
+        f"Min = {s['min']},  Max = {s['max']}\n"
+        f"Mean = {s['mean']},  Std = {s['std']}\n"
+        f"5% = {approx}{s['p5']},  Median = {approx}{s['median']},  "
+        f"95% = {approx}{s['p95']}"
+    )
+
+
+@error_handler
+def summary(event):
+    """Show summary statistics of a dataset (one pass over the data)."""
+    _run_statistic(
+        lambda node, use_chunks: node.get_summary(use_chunks=use_chunks),
+        _describe_summary,
     )

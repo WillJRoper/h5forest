@@ -111,13 +111,16 @@ def _plot_hist(save):
         app.print("Still generating the previous plot, please wait")
         return
 
-    # With nothing selected yet, use the dataset under the cursor
+    # With nothing selected yet, select the dataset under the cursor (this
+    # may ask for a column) and carry on once it is assigned
     if len(plotter.plot_params) == 0:
-        node = app.tree.get_current_node(app.current_row)
-        if node.is_group:
-            app.print(f"{node.path} is not a Dataset")
-            return
-        app.hist_content.text = plotter.set_data_key(node)
+        select_dataset(
+            app,
+            plotter.set_data_key,
+            app.hist_content,
+            then=lambda: _plot_hist(save),
+        )
+        return
 
     if "data" not in plotter.plot_params:
         app.print("Please select a dataset first (Enter)")
@@ -133,7 +136,7 @@ def _plot_hist(save):
         action = plotter.plot_and_save if save else plotter.plot_and_show
         action(app.hist_content.text, use_chunks=use_chunks)
 
-    prompt_for_chunking_preference(app, [plotter.plot_params["data"]], run)
+    prompt_for_chunking_preference(app, [plotter.plot_params["data"][0]], run)
 
 
 @error_handler

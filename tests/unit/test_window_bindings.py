@@ -234,11 +234,11 @@ class TestWindowBindings:
         _init_window_bindings(mock_app)
 
         # Find the move_to_default handler (bound to 'q' - the quit
-        # key exits leader modes). There are two 'q' bindings: one for
-        # normal mode (exit_app) and one for leader modes
+        # key exits leader modes). There are three 'q' bindings: normal
+        # mode (exit_app), leader modes and closing the help page
         # We want the second one (exit_leader_mode wrapper)
         quit_bindings = [b for b in mock_app.kb.bindings if b.keys == ("q",)]
-        assert len(quit_bindings) == 2
+        assert len(quit_bindings) == 3
 
         # The second binding is the exit_leader_mode one
         handler = quit_bindings[1].handler
