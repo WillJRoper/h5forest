@@ -1,7 +1,9 @@
 """Simple utils tests that work correctly."""
 
+import re
 from unittest.mock import MagicMock, Mock, patch
 
+import pytest
 from prompt_toolkit.filters import Condition
 from prompt_toolkit.layout import (
     ConditionalContainer,
@@ -1237,3 +1239,51 @@ class TestDynamicLabelLayoutCache:
         label.text = "changed"
         with patch("h5forest.utils.get_window_size", return_value=(24, 40)):
             assert layout.__pt_container__() is not second
+
+
+class TestParseIndex:
+    """Test parsing numpy-style index expressions."""
+
+    @pytest.mark.parametrize(
+        "text, shape, expected",
+        [
+            ("[100:200, 0]", (300, 4), (slice(100, 200), 0)),
+            ("100:200", (300,), (slice(100, 200),)),
+            ("[::1000]", (5000,), (slice(None, None, 1000),)),
+            ("[5]", (10,), (5,)),
+            ("[:, 2]", (10, 3), (slice(None), 2)),
+            ("[-10:]", (100,), (slice(-10, None),)),
+            (" [ 1 : 5 : 2 ] ", (10,), (slice(1, 5, 2),)),
+            ("-1", (10,), (-1,)),
+            ("10-20", (100,), (slice(10, 20),)),
+            ("10 - 20", (100,), (slice(10, 20),)),
+        ],
+    )
+    def test_valid(self, text, shape, expected):
+        """Valid expressions become a tuple of ints and slices."""
+        from h5forest.utils import parse_index
+
+        assert parse_index(text, shape) == expected
+
+    @pytest.mark.parametrize(
+        "text, shape, message",
+        [
+            ("", (10,), "is not an integer"),
+            ("abc", (10,), "'abc' is not an integer"),
+            ("[1:x]", (10,), "'x' is not an integer"),
+            ("[1, 2]", (10,), "2 indices given for a 1-D dataset"),
+            ("[0]", (), "1 indices given for a 0-D dataset"),
+            ("[10]", (10,), "index 10 out of range"),
+            ("[-11]", (10,), "index -11 out of range"),
+            ("[1:2:3:4]", (10,), "not a valid slice"),
+            ("[::-1]", (10,), "step must be positive"),
+            ("[::0]", (10,), "step must be positive"),
+            ("__import__('os')", (10,), "is not an integer"),
+        ],
+    )
+    def test_invalid(self, text, shape, message):
+        """Invalid expressions raise a ValueError with a clear message."""
+        from h5forest.utils import parse_index
+
+        with pytest.raises(ValueError, match=re.escape(message)):
+            parse_index(text, shape)

@@ -28,6 +28,26 @@ from h5forest.progress import ProgressBar
 CHILD_PRELOAD = 1000
 
 
+def _share_count(shape, max_count):
+    """
+    Share max_count elements between the axes of shape.
+
+    Short axes only get what they have so e.g. (1, 10**6) shows 1000
+    values rather than 32.
+
+    Returns:
+        list: How many leading elements to take along each axis.
+    """
+    takes = []
+    remaining = max_count
+    for i, dim in enumerate(shape):
+        axes_left = len(shape) - i
+        take = min(dim, max(1, round(remaining ** (1 / axes_left))))
+        takes.append(take)
+        remaining = max(1, remaining // take)
+    return takes
+
+
 def chunk_slices(shape, chunks):
     """Yield a tuple of slices selecting each chunk of a dataset in turn.
 
@@ -436,27 +456,34 @@ class Node:
         return self._attr_text
 
     @handle_plugins
-    def get_value_text(self, start_index=None, end_index=None):
+    def get_value_text(self, start_index=None, end_index=None, index=None):
         """
-        Return the value text for the node (optionally in a range).
+        Return the value text for the node (optionally for a selection).
 
         If this node is a Group then an empty string is returned and showing
         the value frame won't be triggered. Note that this should be handled
         outside but is included for safety.
 
-        When no range is specified this method will try to limit to a sensible
-        output size if necessary. If the Dataset is small enough we can
-        just read everything and display it. If the dataset is too large
-        we will only show a truncated view (first 100 elements or what will
-        fit in the TextArea).
+        When no selection is given this method will try to limit to a
+        sensible output size if necessary. If the Dataset is small enough
+        we can just read everything and display it. If the dataset is too
+        large we will only show a truncated view (~1000 elements).
 
-        When a range is stated that range of values will be read in and
-        displayed.
+        A selection (index, or the legacy start_index/end_index range) is
+        read as given, but large selections are truncated the same way so
+        only ~1000 values are ever read.
+
+        Args:
+            start_index (int): Start of a range along the first axis.
+            end_index (int): End of a range along the first axis.
+            index (tuple): Ints/slices as returned by utils.parse_index.
 
         Returns:
             str:
                 The value text for the node.
         """
+        if start_index is not None:
+            index = (slice(start_index, end_index),)
         if self.is_group:
             return ""
         else:
@@ -466,13 +493,51 @@ class Node:
                 # How many values roughly can we show maximally?
                 max_count = 1000
 
-                # If a range has been given follow that
-                if start_index is not None:
-                    data_subset = dataset[start_index:end_index]
-                    truncated = (
-                        f"\n\nShowing {len(data_subset)}/"
-                        f"{dataset.size} elements ({start_index}-{end_index})."
+                # If a selection has been given follow that
+                if index is not None:
+                    # Resolve each index to an in-bounds int or range so we
+                    # know the selection's size before reading anything
+                    index = tuple(index) + (slice(None),) * (
+                        dataset.ndim - len(index)
                     )
+                    sel = [
+                        range(dim)[i] for dim, i in zip(dataset.shape, index)
+                    ]
+                    lengths = [len(r) for r in sel if isinstance(r, range)]
+                    selected = int(np.prod(lengths))
+                    if selected > max_count:
+                        takes = iter(_share_count(lengths, max_count))
+                        sel = [
+                            r[: next(takes)] if isinstance(r, range) else r
+                            for r in sel
+                        ]
+                    shown = int(
+                        np.prod([len(r) for r in sel if isinstance(r, range)])
+                    )
+                    data_subset = dataset[
+                        tuple(
+                            slice(r.start, r.stop, r.step)
+                            if isinstance(r, range)
+                            else r
+                            for r in sel
+                        )
+                    ]
+                    label = ", ".join(
+                        f"{r.start}:{r.stop}"
+                        + (f":{r.step}" if r.step != 1 else "")
+                        if isinstance(r, range)
+                        else str(r)
+                        for r in sel
+                    )
+                    truncated = (
+                        f"\n\nShowing {shown}/{dataset.size} "
+                        f"elements ([{label}])"
+                    )
+                    if shown < selected:
+                        truncated += (
+                            f", truncated from a selection of {selected}"
+                        )
+                    truncated += "."
 
                 # If the dataset is small enough we can just read everything
                 elif dataset.size < max_count:
@@ -480,19 +545,10 @@ class Node:
                     truncated = ""
 
                 else:
-                    # Share max_count between the axes, giving short axes
-                    # only what they have so e.g. (1, 10**6) shows 1000
-                    # values rather than 32
-                    slices = []
-                    remaining = max_count
-                    for i, dim in enumerate(dataset.shape):
-                        axes_left = dataset.ndim - i
-                        take = min(
-                            dim, max(1, round(remaining ** (1 / axes_left)))
-                        )
-                        slices.append(slice(0, take))
-                        remaining = max(1, remaining // take)
-                    slices = tuple(slices)
+                    slices = tuple(
+                        slice(0, take)
+                        for take in _share_count(dataset.shape, max_count)
+                    )
                     data_subset = dataset[slices]
 
                     # Flag in the header we are only showing a truncated view

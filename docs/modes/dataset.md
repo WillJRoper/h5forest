@@ -21,8 +21,26 @@ From Normal Mode, navigate to any dataset and press **`d`** to enter Dataset Mod
 | Key     | Action       | Description                                             |
 | ------- | ------------ | ------------------------------------------------------- |
 | **`v`** | View Values  | Show dataset values (truncated for large arrays)        |
-| **`V`** | View Range   | Show values in specific index range (prompts for input) |
+| **`V`** | View Range   | Show values for an index expression (prompts for input) |
 | **`c`** | Close Values | Hide the values panel                                   |
+
+### Selecting Values
+
+**`V`** prompts for a numpy-style index expression (brackets optional):
+
+| Input          | Selects                                    |
+| -------------- | ------------------------------------------ |
+| `[100:200]`    | Elements 100 to 199                        |
+| `[100:200, 0]` | Rows 100 to 199 of column 0                |
+| `[::1000]`     | Every 1000th element                       |
+| `[5]`          | Element (or row) 5                         |
+| `[:, 2]`       | Column 2                                   |
+| `[-10:]`       | The last 10 elements                       |
+| `100-200`      | The original range form, same as `100:200` |
+
+Omitted trailing axes are taken whole, as in numpy. Steps must be
+positive. Large selections are truncated to roughly 1000 values; the
+footer shows how many elements are displayed and which part was read.
 
 ### Statistical Analysis
 
