@@ -149,6 +149,7 @@ keymaps:
     min_max: m
     mean: M
     std_dev: s
+    summary: S
 
   # Window mode - focus management (press 'w' to enter)
   window_mode:

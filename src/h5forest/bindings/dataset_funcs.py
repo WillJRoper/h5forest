@@ -12,6 +12,7 @@ import threading
 from h5forest.bindings.utils import prompt_column
 from h5forest.dataset_prompts import prompt_for_dataset_operation
 from h5forest.errors import error_handler
+from h5forest.utils import parse_index
 
 
 @error_handler
@@ -73,19 +74,11 @@ def show_values_in_range(event):
         return
 
     def values_in_range_callback():
-        """Get the start and end indices from the user input."""
-        # Parse the range
-        string_values = tuple([s.strip() for s in app.user_input.split("-")])
-
-        # Attempt to convert to an int
+        """Parse the index expression from the user input."""
         try:
-            start_index = int(string_values[0])
-            end_index = int(string_values[1])
-        except (ValueError, IndexError):
-            app.print(
-                "Invalid input! Input must be a integers "
-                f"separated by -, not ({app.user_input})"
-            )
+            index = parse_index(app.user_input, node.shape)
+        except ValueError as e:
+            app.print(f"Invalid index ({app.user_input}): {e}")
 
             # Exit this attempt gracefully
             app.default_focus()
@@ -96,9 +89,7 @@ def show_values_in_range(event):
         app.default_focus()
 
         # Get the value string
-        text = node.get_value_text(
-            start_index=start_index, end_index=end_index
-        )
+        text = node.get_value_text(index=index)
 
         # Ensure there's something to draw
         if len(text) == 0:
@@ -117,7 +108,7 @@ def show_values_in_range(event):
 
     # Get the indices from the user
     app.input(
-        "Enter the index range (separated by -):",
+        "Enter an index, e.g. [100:200, 0] or [::10]:",
         values_in_range_callback,
     )
 
@@ -220,4 +211,27 @@ def std(event):
     _run_statistic(
         lambda node, use_chunks, column: node.get_std(use_chunks, column),
         lambda r: f"Standard Deviation = {r}",
+    )
+
+
+def _describe_summary(s):
+    """Format the result of Node.get_summary as a compact message."""
+    approx = "~" if s["approximate"] else ""
+    return (
+        f"{s['count']} values\n"
+        f"NaN = {s['nan']},  +inf = {s['+inf']},  -inf = {s['-inf']},  "
+        f"zero = {s['zero']}\n"
+        f"Min = {s['min']},  Max = {s['max']}\n"
+        f"Mean = {s['mean']},  Std = {s['std']}\n"
+        f"5% = {approx}{s['p5']},  Median = {approx}{s['median']},  "
+        f"95% = {approx}{s['p95']}"
+    )
+
+
+@error_handler
+def summary(event):
+    """Show summary statistics of a dataset (one pass over the data)."""
+    _run_statistic(
+        lambda node, use_chunks: node.get_summary(use_chunks=use_chunks),
+        _describe_summary,
     )
