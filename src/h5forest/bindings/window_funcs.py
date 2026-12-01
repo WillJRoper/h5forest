@@ -17,27 +17,32 @@ HEIGHT_STEP = 2
 MIN_BOTTOM_HEIGHT = 3
 
 
-# The focusable panes in number order, as (content, the ConditionalContainer
-# showing it or None if always shown, mode flag the pane belongs to,
-# message when it is hidden)
+# The focusable panes in number order, as (content, whether it is on
+# screen, mode flag the pane belongs to, message when it is hidden)
 PANES = (
-    ("tree_content", None, None, None),
-    ("attributes_content", None, None, None),
+    ("tree_content", lambda app: True, None, None),
+    (
+        "attributes_content",
+        # Expanded attributes sit on the right, outside the info row
+        lambda app: app.flag_expanded_attrs or not app.flag_info_hidden,
+        None,
+        "The attributes are hidden (show them from window mode)",
+    ),
     (
         "values_content",
-        "values_frame",
+        lambda app: app.values_frame.filter(),
         None,
         "No values are shown (use dataset mode to show them)",
     ),
     (
         "plot_content",
-        "plot_frame",
+        lambda app: app.plot_frame.filter(),
         "_flag_plotting_mode",
         "No plot is open (use plotting mode to open it)",
     ),
     (
         "hist_content",
-        "hist_frame",
+        lambda app: app.hist_frame.filter(),
         "_flag_hist_mode",
         "No histogram is open (use histogram mode to open it)",
     ),
@@ -46,8 +51,7 @@ PANES = (
 
 def _pane_visible(app, pane):
     """Return whether the pane (an index into PANES) is on screen."""
-    frame = PANES[pane][1]
-    return frame is None or getattr(app, frame).filter()
+    return PANES[pane][1](app)
 
 
 @error_handler
@@ -194,3 +198,20 @@ def reset_panel_sizes(event):
     app = H5Forest()
     app.right_panel_percent = DEFAULT_RIGHT_PANEL_PERCENT
     app.bottom_panel_height = DEFAULT_BOTTOM_PANEL_HEIGHT
+
+
+@error_handler
+def toggle_info_row(event):
+    """Hide or show the metadata/attributes row.
+
+    Focus leaves the attributes for the tree if they are hidden.
+    """
+    # Avoid circular imports
+    from h5forest.h5_forest import H5Forest
+
+    app = H5Forest()
+    app.flag_info_hidden = not app.flag_info_hidden
+    if not _pane_visible(app, 1) and app.app.layout.has_focus(
+        app.attributes_content
+    ):
+        app.shift_focus(app.tree_content)

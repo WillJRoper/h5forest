@@ -175,6 +175,7 @@ class H5Forest:
         self.flag_progress_bar = False
         self.flag_expanded_attrs = False
         self.flag_help_visible = False
+        self.flag_info_hidden = False
 
         # Pane sizes, adjusted from window mode
         self.right_panel_percent = DEFAULT_RIGHT_PANEL_PERCENT
@@ -902,7 +903,8 @@ class H5Forest:
                                 self.attrs_frame,
                             ],
                         ),
-                        filter=not_help,
+                        filter=not_help
+                        & Condition(lambda: not self.flag_info_hidden),
                     ),
                     self.help_frame,
                     self.hotkeys_frame,

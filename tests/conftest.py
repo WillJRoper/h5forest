@@ -249,6 +249,7 @@ def add_config_mock(mock_app):
         ("window_mode", "grow_height"): "+",
         ("window_mode", "shrink_height"): "-",
         ("window_mode", "reset_sizes"): "=",
+        ("window_mode", "toggle_info"): "i",
         ("pane_navigation", "focus_tree"): "1",
         ("pane_navigation", "focus_attributes"): "2",
         ("pane_navigation", "focus_values"): "3",
