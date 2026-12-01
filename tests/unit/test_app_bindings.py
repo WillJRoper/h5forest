@@ -555,7 +555,7 @@ class TestAppBindings:
         assert mock_app.tree.original_tree_text is None
         assert mock_app.tree.original_tree_text_split is None
         assert mock_app.tree.original_nodes_by_row is None
-        assert mock_app.tree.filtered_node_rows == []
+        assert mock_app.tree.matched_paths == set()
 
         # Verify children were closed
         child1.close_node.assert_called_once()

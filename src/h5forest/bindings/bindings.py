@@ -66,6 +66,8 @@ from h5forest.bindings.plot_funcs import (
 from h5forest.bindings.search_funcs import (
     accept_search_results,
     exit_search_mode,
+    next_match,
+    prev_match,
     search_leader_mode,
 )
 from h5forest.bindings.tree_funcs import (
@@ -142,6 +144,14 @@ class H5KeyBindings:
         self.restore_key = self.config.get_keymap(
             "normal_mode",
             "restore_tree",
+        )
+        self.next_match_key = self.config.get_keymap(
+            "normal_mode",
+            "next_match",
+        )
+        self.prev_match_key = self.config.get_keymap(
+            "normal_mode",
+            "prev_match",
         )
         self.copy_key_binding = self.config.get_keymap(
             "normal_mode",
@@ -448,6 +458,10 @@ class H5KeyBindings:
         self.restore_tree_label = Label(
             f"{translate_key_label(self.restore_key)} → Restore Tree"
         )
+        self.match_step_label = Label(
+            f"{translate_key_label(self.next_match_key)}/"
+            f"{translate_key_label(self.prev_match_key)} → Next/Prev Match"
+        )
         self.copy_key_label = Label(
             f"{translate_key_label(self.copy_key_binding)} → Copy Key"
         )
@@ -639,6 +653,10 @@ class H5KeyBindings:
         # Normal mode filters
         self.filter_normal_mode = lambda: app.flag_normal_mode
         self.filter_not_normal_mode = lambda: not app.flag_normal_mode
+        # An accepted search's filtered view is shown
+        self.filter_search_results = lambda: (
+            app.flag_normal_mode and app.tree.original_tree_text is not None
+        )
         # Motion keys must not fire while the user is typing text, otherwise
         # vim keys (h/j/k/l) can never be entered into a prompt
         self.filter_not_searching = lambda: (
@@ -753,6 +771,18 @@ class H5KeyBindings:
             self.restore_key,
             restore_tree_to_initial,
             self.filter_normal_mode,
+        )
+
+        # Bind stepping between the matches of an accepted search
+        self.bind_function(
+            self.next_match_key,
+            next_match,
+            self.filter_search_results,
+        )
+        self.bind_function(
+            self.prev_match_key,
+            prev_match,
+            self.filter_search_results,
         )
 
         # Bind the copy key
@@ -1203,6 +1233,10 @@ class H5KeyBindings:
         # Show the tree restoration key if in normal mode
         if self.filter_normal_mode():
             hotkeys.append(self.restore_tree_label)
+
+        # Show stepping between matches while search results are shown
+        if self.filter_search_results():
+            hotkeys.append(self.match_step_label)
 
         # Show the copy key if in normal mode
         if self.filter_normal_mode():
