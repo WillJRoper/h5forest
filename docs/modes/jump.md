@@ -20,6 +20,8 @@ Goto Mode is designed for:
 | **`p`**           | Jump to Parent       | Move cursor to parent of current item        |
 | **`n`**           | Jump to Next Sibling | Move to next item at same hierarchical level |
 | **`K`**           | Jump to Key          | Jump to next item containing specified text  |
+| **`[`**           | Back                 | Return to where the last jump came from      |
+| **`]`**           | Forward              | Redo a jump undone with Back                 |
 | **`q`**           | Exit Goto Mode       | Return to Normal Mode                        |
 
 ## Entering Goto Mode
@@ -97,3 +99,22 @@ Usage:
 
 !!! note "Search Scope"
 Search only covers currently loaded tree items. If groups are collapsed, their children won't be searched. If you want to search within collapsed groups, use the Search Mode (**`s`**) instead (see [Search Mode](search.md)).
+
+### Jump History
+
+**Back** (**`[`**) / **Forward** (**`]`**)
+
+Every goto jump that moves the cursor (top, bottom, parent, next sibling,
+jump to key), and every jump to a mark (see [Normal Mode](normal.md)),
+remembers the item you jumped from, like Vim's jumplist.
+Ordinary cursor movement (arrow keys etc.) is not recorded.
+
+- **`g[`** returns to where the last jump came from; repeat to go further back
+- **`g]`** redoes a jump you went back from
+- Making a new jump after going back discards the forward history
+- Up to 100 locations are kept
+
+History remembers items, not rows, so it stays correct when groups are
+expanded or collapsed. Items that are no longer displayed (a parent was
+collapsed, or a search is hiding them) are skipped and dropped from the
+history; their groups are not re-expanded.

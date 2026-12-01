@@ -439,3 +439,32 @@ def test_index_ready_after_cancel_does_not_reopen_search():
     # Focus went to the search box once (on entering), never again
     assert app.shift_focus.call_count == 1
     app.tree.filter_tree.assert_not_called()
+
+
+def test_next_match_with_no_matches_shown():
+    """With every match collapsed out of view, n says so and stays put."""
+    from h5forest.bindings.search_funcs import next_match
+
+    app = MagicMock()
+    app.tree.filtered_node_rows = []
+    with patch("h5forest.h5_forest.H5Forest", return_value=app):
+        next_match(MagicMock())
+    app.print.assert_called_once_with("No matches shown")
+    app.set_cursor_position.assert_not_called()
+
+
+def test_match_step_hotkey_only_with_search_results():
+    """The n/N hotkey is listed only while a search filter is shown."""
+    from tests.conftest import add_config_mock
+
+    app = MagicMock()
+    app.flag_in_prompt = False
+    app.flag_normal_mode = True
+    app.tree.original_tree_text = None
+    add_config_mock(app)
+    bindings = H5KeyBindings(app)
+    assert bindings.match_step_label not in (
+        bindings.get_current_hotkeys().labels
+    )
+    app.tree.original_tree_text = "tree"
+    assert bindings.match_step_label in bindings.get_current_hotkeys().labels

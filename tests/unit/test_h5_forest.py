@@ -1496,6 +1496,124 @@ def test_layout_widths_follow_terminal_resize(temp_h5_file):
         )
 
 
+def _tree_width(app, cols=100):
+    """Return the tree's preferred width for a terminal ``cols`` wide."""
+    with patch("h5forest.h5_forest.get_window_size", return_value=(40, cols)):
+        return app.tree_frame.__pt_container__().preferred_width(200).preferred
+
+
+def _bottom_height(app):
+    """Return the preferred heights of the metadata and attributes frames."""
+    from prompt_toolkit.layout.containers import to_container
+
+    return {
+        to_container(f).preferred_height(50, 100).preferred
+        for f in (app.metadata_frame, app.attrs_frame.content)
+    }
+
+
+def _press(app, key):
+    """Run the window mode handler bound to ``key``."""
+    (binding,) = [
+        b for b in app.kb.bindings if b.keys == (key,) and b.filter()
+    ]
+    with patch(
+        "h5forest.bindings.window_funcs.get_window_size",
+        return_value=(40, 100),
+    ):
+        binding.handler(MagicMock())
+
+
+@pytest.fixture
+def window_app(temp_h5_file):
+    """An app in window mode with the values panel shown."""
+    from h5forest.h5_forest import H5Forest
+
+    app = H5Forest(temp_h5_file)
+    app._flag_normal_mode = False
+    app._flag_window_mode = True
+    app.flag_values_visible = True
+    return app
+
+
+def test_resize_right_panel_width(window_app):
+    """'>'/'<' widen/narrow the right panel in 10% steps, clamped."""
+    app = window_app
+    assert _tree_width(app) == 50
+
+    _press(app, ">")
+    assert _tree_width(app) == 40
+    # Still in window mode so the key can be pressed again
+    assert app.flag_window_mode
+
+    for _ in range(10):
+        _press(app, ">")
+    assert _tree_width(app) == 20
+
+    for _ in range(10):
+        _press(app, "<")
+    assert _tree_width(app) == 80
+
+    # The expanded attributes panel takes the right-hand share too
+    app.flag_values_visible = False
+    app.flag_expanded_attrs = True
+    with patch("h5forest.h5_forest.get_window_size", return_value=(40, 100)):
+        frame = app.expanded_attrs_frame.content
+        assert frame.preferred_width(200).preferred == 20
+
+
+def test_resize_bottom_row_height(window_app):
+    """'+'/'-' grow/shrink the metadata/attributes row, clamped."""
+    app = window_app
+    assert _bottom_height(app) == {10}
+
+    _press(app, "+")
+    assert _bottom_height(app) == {12}
+    assert app.flag_window_mode
+
+    # At most half the (40 line) terminal
+    for _ in range(20):
+        _press(app, "+")
+    assert _bottom_height(app) == {20}
+
+    for _ in range(20):
+        _press(app, "-")
+    assert _bottom_height(app) == {3}
+
+
+def test_reset_panel_sizes(window_app):
+    """'=' restores the default pane sizes."""
+    app = window_app
+    _press(app, ">")
+    _press(app, "-")
+    _press(app, "=")
+    assert _tree_width(app) == 50
+    assert _bottom_height(app) == {10}
+    assert app.flag_window_mode
+
+
+def test_resize_without_right_panel(window_app):
+    """With no right panel the tree stays full width; the size is kept."""
+    app = window_app
+    app.flag_values_visible = False
+    _press(app, "<")
+    assert _tree_width(app) == 100
+
+    app.flag_values_visible = True
+    assert _tree_width(app) == 60
+
+
+def test_window_mode_shows_resize_hotkeys(window_app):
+    """The resize keys are listed in the window mode hotkeys."""
+    texts = [
+        label.text
+        for label in window_app.bindings.get_current_hotkeys().labels
+    ]
+    assert ">/< → Wider/Narrower" in texts
+    assert "+/- → Taller/Shorter" in texts
+    assert "= → Reset Sizes" in texts
+
+
 def test_hotkey_panel_kept_when_hotkeys_unchanged(temp_h5_file):
     """Redraws reuse the hotkey panel unless the set of hotkeys changes."""
     from h5forest.h5_forest import H5Forest

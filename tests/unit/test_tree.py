@@ -458,3 +458,185 @@ class TestTreeBackgroundThreadHandling:
         assert not tree.unpack_thread.is_alive()
         # Filter should have completed
         assert isinstance(filtered, str)
+
+
+class TestTreeAttributeSearch:
+    """Test "@" queries that search attribute names and values."""
+
+    @pytest.fixture
+    def attr_tree(self, tmp_path):
+        """A tree whose objects carry assorted attributes."""
+        import h5py
+        import numpy as np
+
+        path = tmp_path / "attrs.h5"
+        with h5py.File(path, "w") as f:
+            snap = f.create_group("Snap1")
+            snap.attrs["Redshift"] = 0.5
+            f.create_group("Snap2").attrs["Redshift"] = 2.0
+            dset = f.create_dataset("Data/Mass", data=np.arange(3))
+            dset.attrs["Units"] = b"Msun"
+            dset.attrs["Big"] = np.arange(1000)
+            f.create_dataset("Data/Plain", data=np.arange(3))
+        tree = Tree(str(path))
+        tree.get_tree_text()
+        tree.get_all_paths()
+        tree.unpack_thread.join(timeout=2.0)
+        tree.get_all_attrs()
+        tree.attr_thread.join(timeout=2.0)
+        return tree
+
+    def _matched_names(self, tree):
+        return {tree.nodes_by_row[row].name for row in tree.filtered_node_rows}
+
+    def test_attribute_name_match(self, attr_tree):
+        """@name matches every object carrying that attribute."""
+        attr_tree.filter_tree("@redshft")
+        assert self._matched_names(attr_tree) == {"Snap1", "Snap2"}
+
+    def test_attribute_value_match(self, attr_tree):
+        """@name=value also matches on the value's text."""
+        attr_tree.filter_tree("@Redshift=0.5")
+        assert self._matched_names(attr_tree) == {"Snap1"}
+
+        attr_tree.filter_tree("@Units=Msun")
+        assert self._matched_names(attr_tree) == {"Mass"}
+
+    def test_attribute_index_is_lazy_and_separate(self, tmp_path):
+        """Path search never reads attributes; the first "@" query builds
+        the attribute index in the background and re-runs the search."""
+        import h5py
+
+        path = tmp_path / "lazy.h5"
+        with h5py.File(path, "w") as f:
+            f.create_group("Snap").attrs["Redshift"] = 0.5
+        tree = Tree(str(path))
+        tree.get_tree_text()
+        tree.get_all_paths()
+        tree.unpack_thread.join(timeout=2.0)
+
+        tree.filter_tree("snap")
+        assert tree.attr_thread is None and tree.attr_names == {}
+
+        ready = []
+        tree.on_attr_index_ready = lambda: ready.append(True)
+        tree.filter_tree("@Redshift")
+        tree.attr_thread.join(timeout=2.0)
+        assert ready == [True]
+        tree.filter_tree("@Redshift")
+        assert self._matched_names(tree) == {"Snap"}
+
+    def test_query_without_at_searches_paths(self, attr_tree):
+        """Without "@" only paths are searched, not attributes."""
+        attr_tree.filter_tree("Redshift")
+        assert attr_tree.filtered_node_rows == []
+
+        attr_tree.filter_tree("Plain")
+        assert self._matched_names(attr_tree) == {"Plain"}
+
+    def test_large_attribute_indexed_by_name_only(self, attr_tree):
+        """Large array attributes keep their name but not their value."""
+        assert "Data/Mass" in attr_tree.attr_names["Big"]
+        assert not any(k.startswith("Big=") for k in attr_tree.attr_values)
+
+        attr_tree.filter_tree("@Big")
+        assert self._matched_names(attr_tree) == {"Mass"}
+
+    def test_long_attribute_value_truncated(self, tmp_path):
+        """Long string values are cut to a bounded length."""
+        import h5py
+
+        from h5forest.tree import MAX_INDEXED_ATTR_TEXT, attr_value_text
+
+        with h5py.File(tmp_path / "long.h5", "w") as f:
+            f.attrs["Long"] = "x" * 1000
+            text = attr_value_text(f.attrs, "Long")
+        assert text == "x" * MAX_INDEXED_ATTR_TEXT
+
+    def test_empty_attribute_query(self, attr_tree):
+        """A bare "@" leaves the tree unfiltered."""
+        original = attr_tree.tree_text
+        attr_tree.filter_tree("@Redshift")
+        assert attr_tree.tree_text != original
+
+        assert attr_tree.filter_tree("@") == original
+
+
+def test_index_threads_stop_promptly(tmp_path):
+    """Quitting mid-index stops the visit early (no shutdown deadlock)."""
+    import h5py
+
+    path = tmp_path / "many.h5"
+    with h5py.File(path, "w") as f:
+        for i in range(2000):
+            f.create_group(f"g{i}").attrs["n"] = i
+    tree = Tree(str(path))
+    tree.stop_indexing = True  # as if the app is already quitting
+    tree.get_all_paths()
+    tree.get_all_attrs()
+    tree.stop_index_threads()
+    assert not tree.unpack_thread.is_alive()
+    assert not tree.attr_thread.is_alive()
+    assert len(tree.all_node_paths) == 0
+    assert tree.attr_names == {}
+
+
+class TestAttributeIndexEdges:
+    """Edge paths of the lazy attribute index."""
+
+    def test_attr_value_text_decodes_bytes_and_survives_errors(self):
+        from unittest.mock import MagicMock
+
+        from h5forest.tree import attr_value_text
+
+        attrs = MagicMock()
+        attrs.get_id.return_value.shape = ()
+        attrs.__getitem__.return_value = b"Msun"
+        assert attr_value_text(attrs, "Units") == "Msun"
+
+        attrs.get_id.side_effect = OSError("unreadable")
+        assert attr_value_text(attrs, "Units") is None
+
+    def test_second_request_reuses_running_index(self, tmp_path):
+        import h5py
+
+        path = tmp_path / "a.h5"
+        with h5py.File(path, "w") as f:
+            f.create_group("g").attrs["a"] = 1
+        tree = Tree(str(path))
+        tree.get_all_attrs()
+        first = tree.attr_thread
+        tree.get_all_attrs()
+        assert tree.attr_thread is first
+        first.join(timeout=2.0)
+
+    def test_attr_query_shows_tree_until_index_ready(self, tmp_path):
+        import threading
+
+        import h5py
+
+        path = tmp_path / "a.h5"
+        with h5py.File(path, "w") as f:
+            f.create_group("g").attrs["a"] = 1
+        tree = Tree(str(path))
+        text = tree.get_tree_text()
+        tree.get_all_paths()
+        tree.unpack_thread.join(timeout=2.0)
+
+        release = threading.Event()
+        tree.attr_thread = threading.Thread(target=release.wait)
+        tree.attr_thread.start()
+        assert tree.filter_tree("@a") == text
+        release.set()
+
+    def test_attr_search_limit(self, tmp_path):
+        import h5py
+
+        path = tmp_path / "a.h5"
+        with h5py.File(path, "w") as f:
+            for i in range(5):
+                f.create_group(f"g{i}").attrs["Mass"] = i
+        tree = Tree(str(path))
+        tree.get_all_attrs()
+        tree.attr_thread.join(timeout=2.0)
+        assert len(tree._search_attrs("Mass", limit=3)) == 3

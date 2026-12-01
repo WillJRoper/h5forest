@@ -4,7 +4,9 @@ from unittest.mock import patch
 
 import pytest
 from prompt_toolkit.application import create_app_session
+from prompt_toolkit.formatted_text import to_plain_text
 from prompt_toolkit.input import create_pipe_input
+from prompt_toolkit.layout import walk
 from prompt_toolkit.output import DummyOutput
 
 from h5forest.config import ConfigManager
@@ -412,6 +414,418 @@ def test_scale_toggle_waits_for_range_without_blocking_ui(temp_h5_file):
     assert state["returned"] is True
     assert app.plot_content.text.split("\n")[4] == "x-scale:     log"
     assert app.scatter_plotter.assignx_thread is None
+
+
+def _press(temp_h5_file, keys, setup=lambda app: None):
+    """Run a fresh app, apply setup, press keys, then exit shortly after."""
+    from h5forest.h5_forest import H5Forest
+
+    H5Forest._instance = None
+
+    def start(app):
+        setup(app)
+        app.app.loop.call_later(
+            0.2, lambda: app.app.future.done() or app.app.exit()
+        )
+
+    return _run(temp_h5_file, start, keys)
+
+
+def _show_values(app):
+    app.flag_values_visible = True
+
+
+def test_number_keys_focus_panes(temp_h5_file):
+    """1-5 focus their pane; plot/histogram enter their mode."""
+    app = _press(temp_h5_file, "2")
+    assert app.app.layout.has_focus(app.attributes_content)
+    assert app.flag_normal_mode
+
+    app = _press(temp_h5_file, "3", _show_values)
+    assert app.app.layout.has_focus(app.values_content)
+
+    # 4 enters plotting mode in the plot pane, 1 goes back to the tree
+    app = _press(temp_h5_file, "41")
+    assert app.tree_has_focus
+    assert app.flag_normal_mode
+
+
+def test_number_key_refuses_hidden_pane(temp_h5_file):
+    """A hidden pane is not focused; the user is told why."""
+    app = _press(temp_h5_file, "3")
+    assert app.tree_has_focus
+    assert "No values are shown" in app.mini_buffer_content.text
+
+    # Refused from window mode too, which then ends
+    app = _press(temp_h5_file, "w3")
+    assert app.tree_has_focus
+    assert "No values are shown" in app.mini_buffer_content.text
+    assert app.flag_normal_mode
+
+
+def test_plot_and_hist_keys_open_their_pane(temp_h5_file):
+    """4/5 open a hidden plot/histogram pane, like window mode p/h."""
+    app = _press(temp_h5_file, "4")
+    assert app.plot_config_has_focus
+    assert app.flag_plotting_mode
+
+    app = _press(temp_h5_file, "5")
+    assert app.histogram_config_has_focus
+    assert app.flag_hist_mode
+
+
+def test_tab_cycles_visible_panes(temp_h5_file):
+    """Tab/Shift-Tab cycle visible panes in order, wrapping."""
+    app = _press(temp_h5_file, "\t\t", _show_values)
+    assert app.app.layout.has_focus(app.values_content)
+
+    # Plot and histogram are hidden, so the next pane wraps to the tree
+    app = _press(temp_h5_file, "\t\t\t", _show_values)
+    assert app.tree_has_focus
+
+    # Backwards from the tree wraps past the hidden panes to values
+    app = _press(temp_h5_file, "\x1b[Z", _show_values)
+    assert app.app.layout.has_focus(app.values_content)
+    app = _press(temp_h5_file, "\x1b[Z\x1b[Z")
+    assert app.tree_has_focus
+
+
+def test_digits_type_into_prompt(temp_h5_file):
+    """Pane keys are plain text while typing into a prompt."""
+    got = []
+
+    def start(app):
+        app.input(
+            "Range:", lambda: (got.append(app.user_input), app.app.exit())
+        )
+
+    _run(temp_h5_file, start, "1 5\r")
+    assert got == ["1 5"]
+
+
+def test_pane_titles_and_hotkey(temp_h5_file):
+    """Panes are numbered and normal mode advertises the pane keys."""
+    app = _press(temp_h5_file, "")
+    assert app.tree_frame.title == "[1] HDF5 File Tree"
+    app.value_title.update_title("Values: /data")
+    titles = [
+        to_plain_text(c.content.text())
+        for c in walk(app.values_frame)
+        if callable(getattr(getattr(c, "content", None), "text", None))
+    ]
+    assert " [3] Values: /data " in titles
+    labels = app.bindings.get_current_hotkeys().labels
+    assert app.bindings.panes_label in labels
+    assert "1-5/Tab → Panes" in app.bindings.panes_label.text
+
+
+def _names(app):
+    """Return the displayed node names, for readable assertions."""
+    return [n.name for n in app.tree.nodes_by_row]
+
+
+def test_goto_back_and_forward_keys(temp_h5_file):
+    """g[ returns to where a goto jump came from and g] redoes it."""
+    app = _run(temp_h5_file, lambda app: None, "gbg[g]g[q")
+
+    assert app.current_row == 0  # back at the top after the last g[
+    assert app.jump_forward == [app.tree.nodes_by_row[-1]]
+    assert app.jump_back == []
+
+
+def test_new_jump_after_back_truncates_forward(temp_h5_file):
+    """A fresh jump after going back clears the forward history."""
+    app = _run(temp_h5_file, lambda app: None, "gbg[gbq")
+    assert app.jump_forward == []
+    assert app.jump_back == [app.tree.nodes_by_row[0]]
+
+
+def test_goto_back_with_no_history_reports(temp_h5_file):
+    """Going back with nothing recorded says so and does not move."""
+    app = _run(temp_h5_file, lambda app: None, "g[q")
+    assert "No back history" in app.mini_buffer_content.text
+    assert app.current_row == 0
+
+
+def test_goto_back_skips_nodes_no_longer_displayed(temp_h5_file):
+    """History entries hidden by a collapsed parent are dropped."""
+
+    def start(app):
+        tree = app.tree
+        row = _names(app).index("test_group")
+        group = tree.nodes_by_row[row]
+        tree.update_tree_text(group, row)  # expand test_group
+        nested = group.children[0]
+        # Pretend we jumped from the nested dataset, then the root
+        app.jump_back[:] = [nested, tree.root]
+        tree.close_node(group, row)  # collapse it again
+        app.set_cursor_position(tree.tree_text, len(tree.tree_text))
+
+    app = _run(temp_h5_file, start, "g[g[q")
+
+    assert app.current_row == 0  # landed on the root, nested was skipped
+    assert app.jump_back == []
+    assert "No back history" in app.mini_buffer_content.text
+
+
+def test_jump_history_is_capped(temp_h5_file):
+    """Only the most recent HISTORY_LIMIT locations are kept."""
+    from h5forest.bindings import jump_funcs
+
+    with patch.object(jump_funcs, "HISTORY_LIMIT", 2):
+        app = _run(temp_h5_file, lambda app: None, "gbggggbggq")
+
+    assert len(app.jump_back) == 2
+
+
+def test_parent_next_and_key_jumps_are_recorded(temp_h5_file):
+    """Every goto jump records the node it left, in order."""
+
+    def start(app):
+        row = _names(app).index("test_data")
+        pos = sum(len(t) + 1 for t in app.tree.tree_text_split[:row])
+        app.set_cursor_position(app.tree.tree_text, pos)
+
+    app = _run(temp_h5_file, start, "gngpgKtest_d\rq")
+
+    root = app.tree.root.name
+    assert [n.name for n in app.jump_back] == ["test_data", "test_group", root]
+    assert app.tree.nodes_by_row[app.current_row].name == "test_data"
+
+
+def _cursor_to(app, name):
+    """Put the cursor on the displayed node called name."""
+    row = _names(app).index(name)
+    pos = sum(len(t) + 1 for t in app.tree.tree_text_split[:row])
+    app.set_cursor_position(app.tree.tree_text, pos)
+
+
+def _at_cursor(app):
+    return app.tree.nodes_by_row[app.current_row].name
+
+
+def test_set_and_jump_to_mark(temp_h5_file):
+    """m<letter> marks the node under the cursor and '<letter> returns."""
+    app = _run(
+        temp_h5_file, lambda app: _cursor_to(app, "test_group"), "mags'aq"
+    )
+
+    assert app.marks == {"a": "//test_group"}
+    assert _at_cursor(app) == "test_group"
+    assert "Mark a set on //test_group" in app.mini_buffer_content.text
+
+
+def test_back_returns_after_mark_jump(temp_h5_file):
+    """A mark jump is recorded in the history, so g[ goes back."""
+
+    def start(app):
+        _cursor_to(app, "test_group")
+        app.marks["a"] = app.tree.root.path
+
+    app = _run(temp_h5_file, start, "'ag[q")
+    assert _at_cursor(app) == "test_group"
+
+
+def test_jump_to_unknown_mark_reports(temp_h5_file):
+    """Jumping to a mark that was never set says so and does not move."""
+    app = _run(temp_h5_file, lambda app: None, "'zq")
+    assert "No mark 'z'" in app.mini_buffer_content.text
+    assert app.current_row == 0
+    assert app.jump_back == []
+
+
+def test_mark_prompt_locks_other_keys(temp_h5_file):
+    """While waiting for the letter, bound keys and non-letters do nothing."""
+
+    def start(app):
+        app._bindings_before = len(app.kb.bindings)
+
+    # A would expand the attributes, 1 is not a mark letter
+    app = _run(temp_h5_file, start, "mA1aq")
+
+    assert not app.flag_expanded_attrs
+    assert app.marks == {"a": "/"}
+    assert len(app.kb.bindings) == app._bindings_before
+
+
+def test_escape_cancels_mark_prompt(temp_h5_file):
+    """Esc while waiting for the letter cancels and cleans up."""
+
+    def start(app):
+        app._bindings_before = len(app.kb.bindings)
+        # Exit once the prompt has finished (Esc is resolved after a delay)
+        done = app._run_queued_prompt
+        app._run_queued_prompt = lambda: (done(), app.app.exit())
+
+    app = _run(temp_h5_file, start, "m\x1b")
+
+    assert app.marks == {}
+    assert not app.flag_in_prompt
+    assert app.input_buffer_content.text == ""
+    assert len(app.kb.bindings) == app._bindings_before
+
+
+def test_mark_prompt_shows_its_hotkeys(temp_h5_file):
+    """The hotkey panel shows the letter prompt's keys while it waits."""
+    shown = []
+
+    def start(app):
+        app.prompt_letter("Set mark (a-z):", lambda letter: None)
+        shown.extend(app.bindings.get_current_hotkeys().labels)
+        app.app.exit()
+
+    app = _run(temp_h5_file, start, "")
+    assert shown == [app.bindings.letter_answer_label]
+
+
+def test_jump_to_mark_reveals_collapsed_node(temp_h5_file):
+    """Jumping to a mark inside a collapsed group expands it."""
+
+    def start(app):
+        row = _names(app).index("test_group")
+        app.tree.update_tree_text(app.tree.nodes_by_row[row], row)
+        _cursor_to(app, "nested_data")
+
+    # Mark nested_data, collapse its parent with gp + Enter, jump back
+    app = _run(temp_h5_file, start, "magp\r'aq")
+
+    assert _at_cursor(app) == "nested_data"
+    assert app.jump_back[-1].name == "test_group"
+
+
+def test_mark_hidden_by_search_filter_is_not_revealed(temp_h5_file):
+    """Under a search filter, a hidden mark is reported, not expanded."""
+
+    def start(app):
+        app.marks["a"] = "//test_group/nested_data"
+        app.tree._save_tree_state()  # as filter_tree does
+
+    app = _run(temp_h5_file, start, "'aq")
+
+    assert "Mark 'a' is not visible" in app.mini_buffer_content.text
+    assert "nested_data" not in _names(app)
+    assert app.jump_back == []
+
+
+def test_mark_on_missing_node_keeps_cursor(temp_h5_file):
+    """A mark whose node is gone is reported; the cursor stays put."""
+
+    def start(app):
+        app.marks["a"] = "//test_group/gone"
+        _cursor_to(app, "test_group")
+
+    app = _run(temp_h5_file, start, "'aq")
+
+    assert "Mark 'a' is not visible" in app.mini_buffer_content.text
+    assert _at_cursor(app) == "test_group"
+    assert "nested_data" in _names(app)  # opened on the way
+    assert app.tree_buffer.text == app.tree.tree_text  # and redrawn
+    assert app.jump_back == []
+
+
+def _match_file(tmp_path):
+    """Objects with a "hit" attribute: g1/m1, g2/m2 and m3."""
+    import h5py
+
+    path = tmp_path / "matches.h5"
+    with h5py.File(path, "w") as hdf:
+        hdf.create_dataset("g1/aaa", data=[1])
+        for name in ("g1/m1", "g2/m2", "m3"):
+            hdf.create_dataset(name, data=[1]).attrs["hit"] = 1
+    return str(path)
+
+
+def _step_through(tmp_path, stages):
+    """Feed each stage's keys once the previous stage's condition holds,
+    recording the cursor node and message after each stage."""
+    seen = []
+
+    def start(app):
+        def step(i, before):
+            # Poll rather than sleep: searching is debounced and indexed in
+            # the background, so slow machines need longer
+            if i and not stages[i - 1][1](app, before):
+                app.app.loop.call_later(0.01, step, i, before)
+                return
+            if i:
+                row = app.current_row
+                seen.append(
+                    (
+                        app.tree.nodes_by_row[row].name,
+                        app.mini_buffer_content.text,
+                    )
+                )
+            if i == len(stages):
+                app.app.exit()
+                return
+            before = app.mini_buffer_content.text
+            app.app.input.send_text(stages[i][0])
+            step(i + 1, before)
+
+        step(0, None)
+
+    _run(_match_file(tmp_path), start, "")
+    return seen
+
+
+def test_n_and_N_step_between_accepted_matches(tmp_path):
+    """n/N cycle through the matches with wrap, also after a group in the
+    filtered view is collapsed and re-expanded (shifting rows)."""
+
+    def g1(app):
+        return next(n for n in app.tree.nodes_by_row if n.name == "g1")
+
+    def stepped(app, before):
+        # Each step's message differs from the one before it
+        msg = app.mini_buffer_content.text
+        return msg.startswith("Match") and msg != before
+
+    seen = _step_through(
+        tmp_path,
+        [
+            (
+                "s@hit",
+                lambda app, _: (
+                    app.flag_search_mode
+                    and len(app.tree.matched_paths) == 3
+                    and app.tree_buffer.text == app.tree.tree_text
+                ),
+            ),
+            ("\r", lambda app, _: app.flag_normal_mode),
+        ]
+        + [(key, stepped) for key in "nnnnNN"]
+        + [
+            ("\x1b[A" * 3, lambda app, _: app.current_row == 1),
+            ("\r", lambda app, _: not g1(app).is_expanded),
+            ("\r", lambda app, _: g1(app).is_expanded),
+            ("n", stepped),
+            ("n", stepped),
+        ],
+    )
+    assert [s[1] for s in seen[2:8]] == [
+        "Match 1/3",
+        "Match 2/3",
+        "Match 3/3",
+        "Match 1/3",
+        "Match 3/3",
+        "Match 2/3",
+    ]
+    assert [s[0] for s in seen[2:8]] == ["m1", "m2", "m3", "m1", "m3", "m2"]
+    # Re-opening g1 shows its non-matching child aaa above m1
+    assert seen[8][0] == "g1"
+    assert seen[11:] == [("m1", "Match 1/3"), ("m2", "Match 2/3")]
+
+
+def test_n_does_nothing_without_a_search_filter(tmp_path):
+    """Outside a filtered view n is unbound: cursor and message unchanged."""
+
+    def start(app):
+        app.welcome = app.mini_buffer_content.text
+        app.app.loop.call_later(0.2, app.app.exit)
+
+    app = _run(_match_file(tmp_path), start, "nN")
+    assert app.current_row == 0
+    assert app.mini_buffer_content.text == app.welcome
 
 
 def _check_after(app, delay, check):
