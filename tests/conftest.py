@@ -3,6 +3,7 @@
 import contextlib
 import os
 import tempfile
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import h5py
@@ -295,13 +296,21 @@ class _InlineThread:
         self.target()
 
 
+_FAKE_THREADING = SimpleNamespace(Thread=_InlineThread)
+
+
 @contextlib.contextmanager
 def inline_range_wait(mock_app):
     """Run after_range's waiter thread and UI hand-off inline."""
 
     mock_app.call_in_ui.side_effect = lambda f, *a: f(*a)
     with (
-        patch("h5forest.bindings.utils.threading.Thread", _InlineThread),
+        # Replace only this module's view of threading: patching
+        # threading.Thread itself would also hit Matplotlib's own threads
+        patch(
+            "h5forest.bindings.utils.threading",
+            SimpleNamespace(Thread=_InlineThread),
+        ),
         patch("h5forest.bindings.utils.WaitIndicator"),
     ):
         yield

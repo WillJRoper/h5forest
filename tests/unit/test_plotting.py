@@ -2,6 +2,7 @@
 
 import contextlib
 import tempfile
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import h5py
@@ -26,13 +27,21 @@ class _InlineThread:
         self.target()
 
 
+_FAKE_THREADING = SimpleNamespace(Thread=_InlineThread)
+
+
 @contextlib.contextmanager
 def inline_background(forest=None):
     """Run background plotting inline: worker and UI hand-off both."""
     forest = forest or Mock()
     forest.call_in_ui.side_effect = lambda f, *a: f(*a)
     with (
-        patch("h5forest.plotting.threading.Thread", _InlineThread),
+        # Replace only this module's view of threading: patching
+        # threading.Thread itself would also hit Matplotlib's own threads
+        patch(
+            "h5forest.plotting.threading",
+            SimpleNamespace(Thread=_InlineThread),
+        ),
         patch("h5forest.h5_forest.H5Forest", return_value=forest),
         patch("h5forest.utils.WaitIndicator"),
     ):
