@@ -68,6 +68,9 @@ keymaps:
     copy_path: c
     expand_attributes: A
     restore_tree: r
+    # Step between the matches of an accepted search
+    next_match: n
+    prev_match: N
     # Close the message box at the bottom of the screen (works in any mode)
     dismiss_message: escape
     set_mark: m # then a letter a-z to mark the item under the cursor
