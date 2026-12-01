@@ -32,10 +32,11 @@ From Normal Mode, press **`p`** to enter Plotting Mode.
 
 ### Plot Generation
 
-| Key     | Action        | Description                           |
-| ------- | ------------- | ------------------------------------- |
-| **`p`** | Plot          | Generate and display the scatter plot |
-| **`P`** | Plot and Save | Generate plot and save to file        |
+| Key     | Action        | Description                                    |
+| ------- | ------------- | ---------------------------------------------- |
+| **`p`** | Plot          | Generate and display the scatter plot          |
+| **`P`** | Plot and Save | Generate the scatter plot and save to file     |
+| **`D`** | Show Density  | Generate and display a 2D density map of x, y  |
 
 ### Mode Control
 
@@ -66,10 +67,28 @@ From Normal Mode, press **`p`** to enter Plotting Mode.
 - X/Y axis labels
 - X/Y axis scaling (linear or logarithmic)
 - Marker style
+- Density bins (bins per axis of the density map, default 100)
 
 Persistent defaults for colors, marker size, transparency, marker edges,
 optional connecting lines, figure dimensions, grids, and saved image DPI can
 be set in the [`plotting` configuration section](../configuration.md#2-plotting).
+
+## Density Maps
+
+**Show Density** (**`D`**)
+
+- With x and y selected, bins the points into a 2D histogram and shows it as
+  a colour map with a "Count" colourbar, instead of a scatter plot. This
+  stays readable (and fast to draw) for any number of points
+- The bins span the x and y data ranges, `density bins:` per axis, and are
+  log-spaced on a log-scaled axis
+- Colours are on a log scale (empty bins are left blank)
+- Chunked datasets can be read chunk by chunk, adding up each chunk's counts,
+  so memory use stays bounded
+- Data with no finite range (e.g. empty datasets) cannot be binned and is
+  refused with a message
+- **`P`** still saves the scatter plot; save a density map from the
+  Matplotlib window
 
 ## Scale Toggling
 

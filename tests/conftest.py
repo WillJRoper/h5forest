@@ -248,6 +248,7 @@ def add_config_mock(mock_app):
         ("plot_mode", "reset"): "r",
         ("plot_mode", "show_plot"): "p",
         ("plot_mode", "save_plot"): "P",
+        ("plot_mode", "show_density"): "D",
         ("hist_mode", "leader"): "H",
         ("hist_mode", "edit_config"): "e",
         ("hist_mode", "edit_entry"): "enter",

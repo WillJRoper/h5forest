@@ -172,6 +172,7 @@ keymaps:
     reset: r
     show_plot: p
     save_plot: P
+    show_density: D
 
   # Histogram mode - histogram creation (press 'H' to enter)
   hist_mode:

@@ -56,6 +56,7 @@ from h5forest.bindings.plot_funcs import (
     edit_plot,
     edit_plot_entry,
     exit_edit_plot,
+    plot_density,
     plot_scatter,
     plot_toggle_x_scale,
     plot_toggle_y_scale,
@@ -381,6 +382,10 @@ class H5KeyBindings:
             "plot_mode",
             "save_plot",
         )
+        self.show_density_key = self.config.get_keymap(
+            "plot_mode",
+            "show_density",
+        )
 
         # ====== Define attributes to hold all the different labels ======
 
@@ -575,6 +580,9 @@ class H5KeyBindings:
         )
         self.save_plot_label = Label(
             f"{translate_key_label(self.save_plot_key)} → Save Plot"
+        )
+        self.show_density_label = Label(
+            f"{translate_key_label(self.show_density_key)} → Show Density"
         )
 
         # ========== Define all the filters we will need ==========
@@ -1065,6 +1073,11 @@ class H5KeyBindings:
             self.filter_have_plot_data,
         )
         self.bind_function(
+            self.show_density_key,
+            plot_density,
+            self.filter_have_plot_data,
+        )
+        self.bind_function(
             self.edit_plot_config_key,
             exit_edit_plot,
             self.filter_plot_mode_plot_focused,
@@ -1194,6 +1207,7 @@ class H5KeyBindings:
             if self.filter_have_plot_data():
                 hotkeys.append(self.show_plot_label)
                 hotkeys.append(self.save_plot_label)
+                hotkeys.append(self.show_density_label)
 
         # Show how to close the message box while a message is visible
         if self.filter_message_shown():
@@ -1275,6 +1289,7 @@ class H5KeyBindings:
                 self.reset_plot_label,
                 self.show_plot_label,
                 self.save_plot_label,
+                self.show_density_label,
             ],
             "Histogram": [
                 self.edit_config_label,

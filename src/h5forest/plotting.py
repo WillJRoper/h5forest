@@ -12,6 +12,7 @@ from pathlib import Path
 import h5py
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.colors import LogNorm
 
 from h5forest.errors import error_handler
 from h5forest.node import chunk_slices
@@ -29,6 +30,18 @@ def _label(node, column):
 def _index(rows, column):
     """Index ``rows`` of a selection, keeping only its column if one."""
     return rows if column is None else (rows, column)
+
+
+def _bin_edges(vmin, vmax, nbins, scale):
+    """Return ``nbins`` bin edges spanning a range (log-spaced if log)."""
+    # Constant data would give zero-width bins, so widen the range
+    if scale == "log":
+        if vmin == vmax:
+            vmin, vmax = vmin / 2, vmax * 2
+        return np.logspace(np.log10(vmin), np.log10(vmax), nbins + 1)
+    if vmin == vmax:
+        vmin, vmax = vmin - 0.5, vmax + 0.5
+    return np.linspace(vmin, vmax, nbins + 1)
 
 
 def _length(node, column):
@@ -426,6 +439,7 @@ class ScatterPlotter(Plotter):
             "x-scale:     linear\n"
             "y-scale:     linear\n"
             f"marker:      {self.scatter_config['marker']}\n"
+            "density bins: 100\n"
         )
 
         # Define the text for the plotting TextArea
@@ -440,6 +454,10 @@ class ScatterPlotter(Plotter):
         # Attributes for working with threads
         self.assignx_thread = None
         self.assigny_thread = None
+
+        # Draw a 2D density map of y against x instead of a scatter (set
+        # before each plot, only ever while no plot is in progress)
+        self.density = False
 
     @property
     def data_assigned(self):
@@ -539,8 +557,9 @@ class ScatterPlotter(Plotter):
                 Whether to read chunk by chunk.
 
         Returns:
-            list:
-                ``(x, y)`` array pairs to draw, or None if validation failed.
+            ``(x, y)`` array pairs to scatter, or for a density map the
+            ``(counts, x_edges, y_edges)`` of its 2D histogram. None if
+            validation failed.
         """
         from h5forest.h5_forest import H5Forest
 
@@ -548,9 +567,7 @@ class ScatterPlotter(Plotter):
         self._join_thread("assignx_thread")
         self._join_thread("assigny_thread")
 
-        # Unpack the nodes and scales
-        x_node, x_col = self.plot_params["x"]
-        y_node, y_col = self.plot_params["y"]
+        # Unpack the scales
         split_text = text.split("\n")
         x_scale = split_text[4].split(": ")[1].strip()
         y_scale = split_text[5].split(": ")[1].strip()
@@ -581,31 +598,57 @@ class ScatterPlotter(Plotter):
                 )
                 return None
 
-        # Load all at once unless the user wants chunking and x is chunked
-        # (y is read with x's row chunks, the lengths match). Only the
-        # selected column of a 2D dataset is read.
+        if not self.density:
+            return list(self._read_pairs(use_chunks))
+
+        # Bin into a density map over the known ranges, adding up each
+        # chunk's counts so memory stays bounded however many points
+        nbins = split_text[7].split(": ")[1].strip()
+        if not nbins.isdecimal() or int(nbins) < 1:
+            H5Forest().print(
+                f"Invalid density bins '{nbins}': expected a positive integer"
+            )
+            return None
+        nbins = int(nbins)
+        if not np.isfinite(
+            [self.x_min, self.x_max, self.y_min, self.y_max]
+        ).all():
+            H5Forest().print(
+                "Cannot plot density: data range is not finite (the data "
+                "may be empty or contain infinities)"
+            )
+            return None
+        x_edges = _bin_edges(self.x_min, self.x_max, nbins, x_scale)
+        y_edges = _bin_edges(self.y_min, self.y_max, nbins, y_scale)
+        counts = np.zeros((nbins, nbins))
+        for x_data, y_data in self._read_pairs(use_chunks):
+            counts += np.histogram2d(x_data, y_data, (x_edges, y_edges))[0]
+        return counts, x_edges, y_edges
+
+    def _read_pairs(self, use_chunks):
+        """Yield the ``(x, y)`` arrays to plot (in a worker thread).
+
+        Load all at once unless the user wants chunking and x is chunked
+        (y is read with x's row chunks, the lengths match). Only the
+        selected column of a 2D dataset is read.
+        """
+        x_node, x_col = self.plot_params["x"]
+        y_node, y_col = self.plot_params["y"]
         with h5py.File(x_node.filepath, "r") as hdf:
             x_dset = hdf[x_node.path]
             y_dset = hdf[y_node.path]
             if not use_chunks or not x_node.is_chunked:
-                return [
-                    (x_dset[_index(..., x_col)], y_dset[_index(..., y_col)])
-                ]
+                yield x_dset[_index(..., x_col)], y_dset[_index(..., y_col)]
+                return
 
-            pairs = []
             total = x_node.shape[0]
             with ProgressBar(total=total, description="Scatter") as pb:
                 for (rows,) in chunk_slices(
                     x_node.shape[:1], x_node.chunks[:1]
                 ):
-                    pairs.append(
-                        (
-                            x_dset[_index(rows, x_col)],
-                            y_dset[_index(rows, y_col)],
-                        )
-                    )
-                    pb.advance(step=pairs[-1][0].size)
-            return pairs
+                    x_data = x_dset[_index(rows, x_col)]
+                    yield x_data, y_dset[_index(rows, y_col)]
+                    pb.advance(step=x_data.size)
 
     def _draw(self, text, prepared):
         """
@@ -614,8 +657,8 @@ class ScatterPlotter(Plotter):
         Args:
             text (str):
                 The text to extract the plot parameters from.
-            prepared (list):
-                ``(x, y)`` array pairs from ``_prepare``.
+            prepared:
+                What ``_prepare`` returned.
 
         Returns:
             bool: Whether the figure was built.
@@ -675,6 +718,18 @@ class ScatterPlotter(Plotter):
         except Exception as e:
             H5Forest().print(f"Error setting y-scale to {y_scale}: {str(e)}")
             return False
+
+        if self.density:
+            counts, x_edges, y_edges = prepared
+            # Log colours, unless every bin is empty (nothing to log-scale)
+            mesh = self.ax.pcolormesh(
+                x_edges,
+                y_edges,
+                counts.T,
+                norm=LogNorm() if counts.any() else None,
+            )
+            self.fig.colorbar(mesh, ax=self.ax, label="Count")
+            return True
 
         for x_data, y_data in prepared:
             self.ax.scatter(x_data, y_data, **scatter_kwargs)
@@ -939,14 +994,7 @@ class HistogramPlotter(Plotter):
                         f"{'zero' if x_min == 0 else 'negative'} values "
                         f"(min = {x_min})"
                     )
-                # Constant data would give zero-width bins, widen the range
-                if x_min == x_max:
-                    x_min, x_max = x_min / 2, x_max * 2
-                bins = np.logspace(np.log10(x_min), np.log10(x_max), nbins + 1)
-            else:
-                if x_min == x_max:
-                    x_min, x_max = x_min - 0.5, x_max + 0.5
-                bins = np.linspace(x_min, x_max, nbins + 1)
+            bins = _bin_edges(x_min, x_max, nbins, x_scale)
 
             # Use chunk preference to determine if we should load in chunks
             # Load all at once if:

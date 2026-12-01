@@ -2535,3 +2535,118 @@ class TestWeightedHistogram:
         assert plotter._draw(plotter.plot_text, None)
         assert plotter.ax.get_ylabel() == "Weighted count"
         plotter.reset()
+
+
+class TestDensityPlot:
+    """2D density maps of y against x, drawn by the scatter plotter."""
+
+    @pytest.fixture(autouse=True)
+    def _no_progress_bars(self):
+        """Chunked reads show progress bars, which need the app."""
+        from unittest.mock import MagicMock
+
+        with (
+            patch("h5forest.node.ProgressBar", MagicMock()),
+            patch("h5forest.plotting.ProgressBar", MagicMock()),
+        ):
+            yield
+
+    @staticmethod
+    def _plotter(tmp_path, x, y, bins="7", x_scale="linear"):
+        """A density plotter for x and y (chunks of 3 rows, if 3+)."""
+        from h5forest.node import Node
+
+        path = str(tmp_path / "d.h5")
+        with h5py.File(path, "w") as hdf:
+            root = Node("root", hdf, path)
+            nodes = {}
+            for name, data in (("x", x), ("y", y)):
+                chunks = (3,) if data.size >= 3 else None
+                dset = hdf.create_dataset(name, data=data, chunks=chunks)
+                nodes[name] = Node(name, dset, path, parent=root)
+        plotter = ScatterPlotter()
+        plotter.set_x_key(nodes["x"])
+        plotter.set_y_key(nodes["y"])
+        plotter.density = True
+        rows = plotter.plot_text.split("\n")
+        rows[4] = f"x-scale:     {x_scale}"
+        # As written by the edit-entry mechanism
+        rows[7] = f"density bins:  {bins}"
+        plotter.plot_text = "\n".join(rows)
+        return plotter
+
+    def test_panel_row_and_reset(self):
+        plotter = ScatterPlotter()
+        assert plotter.plot_text.split("\n")[7] == "density bins: 100"
+        plotter.plot_text = plotter.plot_text.replace("100", "5")
+        assert plotter.reset().split("\n")[7] == "density bins: 100"
+
+    @pytest.mark.parametrize("use_chunks", [False, True])
+    def test_counts_match_numpy(self, tmp_path, use_chunks):
+        rng = np.random.default_rng(1)
+        x, y = rng.normal(size=20), rng.normal(size=20)
+        plotter = self._plotter(tmp_path, x, y)
+        with patch(
+            "h5forest.plotting.np.histogram2d", wraps=np.histogram2d
+        ) as h2d:
+            counts, x_edges, y_edges = plotter._prepare(
+                plotter.plot_text, use_chunks
+            )
+        # 20 rows in chunks of 3 are binned chunk by chunk
+        assert h2d.call_count == (7 if use_chunks else 1)
+        expected, ex, ey = np.histogram2d(
+            x, y, bins=7, range=[[x.min(), x.max()], [y.min(), y.max()]]
+        )
+        np.testing.assert_array_equal(counts, expected)
+        np.testing.assert_allclose(x_edges, ex)
+        np.testing.assert_allclose(y_edges, ey)
+
+    def test_log_axis_bins(self, tmp_path):
+        x, y = np.logspace(0, 3, 20), np.arange(20.0)
+        plotter = self._plotter(tmp_path, x, y, bins="4", x_scale="log")
+        counts, x_edges, y_edges = plotter._prepare(plotter.plot_text, True)
+        np.testing.assert_allclose(x_edges, np.logspace(0, 3, 5))
+        np.testing.assert_allclose(y_edges, np.linspace(0, 19, 5))
+        expected, _, _ = np.histogram2d(x, y, bins=(x_edges, y_edges))
+        np.testing.assert_array_equal(counts, expected)
+        assert counts.sum() == 20
+
+    def test_constant_data(self, tmp_path):
+        plotter = self._plotter(tmp_path, np.full(6, 2.0), np.arange(6.0))
+        counts, x_edges, _ = plotter._prepare(plotter.plot_text, False)
+        np.testing.assert_allclose(x_edges[[0, -1]], [1.5, 2.5])
+        assert counts.sum() == 6
+
+    @pytest.mark.parametrize(
+        "x, y, bins, message",
+        [
+            (np.array([]), np.array([]), "7", "data range is not finite"),
+            (np.array([1.0, np.inf]), np.ones(2), "7", "not finite"),
+            (np.ones(2), np.ones(2), "0", "Invalid density bins '0'"),
+            (np.ones(2), np.ones(2), "ab", "Invalid density bins 'ab'"),
+        ],
+    )
+    @patch("h5forest.h5_forest.H5Forest")
+    def test_refused(self, mock_forest, tmp_path, x, y, bins, message):
+        plotter = self._plotter(tmp_path, x, y, bins=bins)
+        assert plotter._prepare(plotter.plot_text, False) is None
+        assert message in mock_forest.return_value.print.call_args[0][0]
+
+    @pytest.mark.parametrize("empty", [False, True])
+    def test_draw(self, empty):
+        from matplotlib.collections import QuadMesh
+        from matplotlib.colors import LogNorm
+
+        plotter = ScatterPlotter()
+        plotter.density = True
+        counts = np.zeros((2, 3)) if empty else np.array([[0, 1, 2]] * 2)
+        edges = np.arange(3.0), np.arange(4.0)
+        assert plotter._draw(plotter.plot_text, (counts, *edges))
+        (mesh,) = [
+            c for c in plotter.ax.collections if isinstance(c, QuadMesh)
+        ]
+        # Bins along x run along the mesh's columns
+        np.testing.assert_array_equal(mesh.get_array(), counts.T)
+        assert isinstance(mesh.norm, LogNorm) is not empty
+        assert plotter.fig.axes[1].get_ylabel() == "Count"
+        plotter.close()

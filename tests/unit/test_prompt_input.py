@@ -524,3 +524,30 @@ def test_select_data_then_weights_by_key(tmp_path):
     node, column = app.histogram_plotter.plot_params["weights"]
     assert (node.path, column) == ("//t", 1)
     assert app.hist_content.text.split("\n")[5] == "weights:     //t[:, 1]"
+
+
+def test_density_key_plots_binned_counts(tmp_path):
+    """In plot mode, D after picking x and y shows a 2D density map."""
+    import h5py
+    import numpy as np
+    from matplotlib.collections import QuadMesh
+
+    path = tmp_path / "density.h5"
+    with h5py.File(path, "w") as hdf:
+        hdf["x"] = np.arange(50.0)
+        hdf["y"] = np.arange(50.0) ** 2
+
+    def start(app):
+        show.side_effect = app.app.exit
+
+    down = "\x1b[B"
+    with patch("h5forest.plotting.plt.show") as show:
+        app = _run(str(path), start, f"p{down}x{down}yD")
+
+    show.assert_called_once()
+    plotter = app.scatter_plotter
+    (mesh,) = [c for c in plotter.ax.collections if isinstance(c, QuadMesh)]
+    assert mesh.get_array().shape == (100, 100)
+    assert mesh.get_array().sum() == 50
+    assert plotter.fig.axes[1].get_ylabel() == "Count"
+    plotter.close()
