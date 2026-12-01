@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 import h5py
 import numpy as np
+import pytest
 
 from h5forest.node import Node
 
@@ -197,28 +198,6 @@ class TestNodeProperties:
 
 class TestNodeStateMutations:
     """Test Node state changes and mutations."""
-
-    def test_node_highlighting_states(self, temp_h5_file):
-        """Test various highlighting state combinations."""
-        with h5py.File(temp_h5_file, "r") as f:
-            root = Node("test_file", f, temp_h5_file)
-
-            # Test all combinations
-            root.is_highlighted = False
-            root.is_under_cursor = False
-            assert not root.is_highlighted and not root.is_under_cursor
-
-            root.is_highlighted = True
-            root.is_under_cursor = False
-            assert root.is_highlighted and not root.is_under_cursor
-
-            root.is_highlighted = False
-            root.is_under_cursor = True
-            assert not root.is_highlighted and root.is_under_cursor
-
-            root.is_highlighted = True
-            root.is_under_cursor = True
-            assert root.is_highlighted and root.is_under_cursor
 
     def test_node_expansion_cycle(self, temp_h5_file):
         """Test multiple open/close cycles."""
@@ -504,3 +483,246 @@ class TestNodeLargeDatasetTruncation:
             # Should contain truncation message
             assert "Showing" in value_text
             assert "elements" in value_text
+
+
+class TestChunkedReads:
+    """Regression tests for chunked dataset reads."""
+
+    def test_chunk_slices_cover_dataset(self):
+        """Every element is covered exactly once, including ragged edges."""
+        from h5forest.node import chunk_slices
+
+        covered = np.zeros((7, 5), dtype=int)
+        for slices in chunk_slices((7, 5), (3, 2)):
+            covered[slices] += 1
+        assert (covered == 1).all()
+
+    def test_chunked_stats_match_numpy(self, tmp_path):
+        """Chunked stats agree with numpy, can repeat, and handle int16."""
+        import h5py
+
+        from h5forest.node import Node
+
+        data = np.arange(1000, dtype=np.int16)
+        path = tmp_path / "chunked.h5"
+        with h5py.File(path, "w") as hdf:
+            hdf.create_dataset("d", data=data, chunks=(64,))
+            hdf.create_dataset("c", data=data)
+            with patch("h5forest.node.ProgressBar"):
+                root = Node("root", hdf, str(path))
+                node = Node("d", hdf["d"], str(path), parent=root)
+                contiguous = Node("c", hdf["c"], str(path), parent=root)
+
+                assert node.is_chunked
+                assert not contiguous.is_chunked
+                # Repeated calls must not exhaust any chunk iterator
+                assert node.get_min_max() == (0, 999)
+                assert node.get_min_max() == (0, 999)
+                assert np.isclose(node.get_mean(), data.mean())
+                assert np.isclose(node.get_std(), data.std())
+
+
+class TestUnusualChildren:
+    """Groups containing links and named datatypes."""
+
+    def test_expand_group_with_broken_link_and_datatype(self, tmp_path):
+        """Expansion lists every child, including ones it cannot open."""
+        import h5py
+
+        from h5forest.node import Node
+
+        path = tmp_path / "links.h5"
+        with h5py.File(path, "w") as hdf:
+            hdf["data"] = np.arange(3)
+            hdf["dangling"] = h5py.SoftLink("/nowhere")
+            hdf["external"] = h5py.ExternalLink("missing.h5", "/x")
+            hdf["dtype"] = np.dtype("f8")
+            root = Node("root", hdf, str(path))
+
+        kinds = {child.name: child.kind for child in root.children}
+        assert kinds == {
+            "data": "Dataset",
+            "dangling": "Broken link",
+            "external": "Broken link",
+            "dtype": "Datatype",
+        }
+        for child in root.children:
+            child.get_meta_text()
+            if child.kind != "Dataset":
+                # Dataset operations must refuse these, not crash
+                assert child.is_group and not child.has_children
+
+    def test_value_view_caps_total_elements(self, tmp_path):
+        """A large 3D dataset shows about 1000 values, not millions."""
+        import h5py
+
+        from h5forest.node import Node
+
+        path = tmp_path / "cube.h5"
+        with h5py.File(path, "w") as hdf:
+            hdf["cube"] = np.zeros((200, 200, 200), dtype=np.int8)
+            root = Node("root", hdf, str(path))
+            node = Node("cube", hdf["cube"], str(path), parent=root)
+
+        text = node.get_value_text()
+        assert "Showing 1000/8000000 elements." in text
+        # numpy only elides ("...") arrays over 1000 elements
+        assert "..." not in text
+
+
+class TestLargeGroups:
+    """Expanding and collapsing groups should stay cheap."""
+
+    def test_attributes_read_lazily(self, tmp_path):
+        """Attribute values are only read when first needed."""
+        import h5py
+
+        from h5forest.node import Node
+
+        path = tmp_path / "attrs.h5"
+        with h5py.File(path, "w") as hdf:
+            hdf["d"] = np.arange(3)
+            hdf["d"].attrs["units"] = "cm"
+            hdf["d"].attrs["scale"] = 2.0
+            root = Node("root", hdf, str(path))
+            node = root.children[0]
+
+            assert node.nr_attrs == 2
+            assert node._attrs is None
+
+        # Read after the constructing file handle is closed
+        assert node.attrs == {"units": "cm", "scale": 2.0}
+        assert "units: cm" in node.get_attr_text()
+
+    def test_close_node_keeps_following_rows(self, tmp_path):
+        """Collapsing a nested open group removes exactly its descendants."""
+        import h5py
+
+        from h5forest.tree import Tree
+
+        path = tmp_path / "nested.h5"
+        with h5py.File(path, "w") as hdf:
+            hdf["a/b/c"] = np.arange(3)
+            hdf["a/x"] = np.arange(3)
+            hdf["z"] = np.arange(3)
+
+        tree = Tree(str(path))
+        tree.get_tree_text()
+        before = list(tree.tree_text_split)
+
+        a_row = [n.name for n in tree.nodes_by_row].index("a")
+        tree.update_tree_text(tree.nodes_by_row[a_row], a_row)
+        b_row = [n.name for n in tree.nodes_by_row].index("b")
+        tree.update_tree_text(tree.nodes_by_row[b_row], b_row)
+        assert [n.name for n in tree.nodes_by_row][a_row:] == [
+            "a",
+            "b",
+            "c",
+            "x",
+            "z",
+        ]
+
+        tree.close_node(tree.nodes_by_row[a_row], a_row)
+
+        assert tree.tree_text_split == before
+        assert [n.name for n in tree.nodes_by_row][a_row:] == ["a", "z"]
+
+
+class TestStatisticEdgeCases:
+    """Second review: scalar, empty, small-dtype and big-integer data."""
+
+    @staticmethod
+    def _node(tmp_path, data, chunks=None):
+        import h5py
+
+        from h5forest.node import Node
+
+        path = tmp_path / "edge.h5"
+        with h5py.File(path, "w") as hdf:
+            hdf.create_dataset("d", data=data, chunks=chunks)
+            root = Node("root", hdf, str(path))
+            return Node("d", hdf["d"], str(path), parent=root)
+
+    def test_scalar_dataset(self, tmp_path):
+        node = self._node(tmp_path, 4.0)
+        with patch("h5forest.node.ProgressBar"):
+            assert node.get_min_max() == (4.0, 4.0)
+            assert node.get_mean() == 4.0
+            assert node.get_std() == 0.0
+
+    @pytest.mark.parametrize("chunks", [None, (10,)])
+    def test_empty_dataset(self, tmp_path, chunks):
+        import h5py
+
+        from h5forest.node import Node
+
+        path = tmp_path / "empty.h5"
+        with h5py.File(path, "w") as hdf:
+            hdf.create_dataset(
+                "d", shape=(0,), dtype="f8", maxshape=(None,), chunks=(10,)
+            )
+            root = Node("root", hdf, str(path))
+            node = Node("d", hdf["d"], str(path), parent=root)
+        with patch("h5forest.node.ProgressBar"):
+            assert np.isnan(node.get_min_max(use_chunks=bool(chunks))).all()
+            assert np.isnan(node.get_mean(use_chunks=bool(chunks)))
+            assert np.isnan(node.get_std(use_chunks=bool(chunks)))
+
+    def test_chunked_float16_mean_does_not_overflow(self, tmp_path):
+        node = self._node(tmp_path, np.ones(200_000, np.float16), (1000,))
+        with patch("h5forest.node.ProgressBar"):
+            assert node.get_mean() == 1.0
+
+    def test_chunked_int64_min_max_exact(self, tmp_path):
+        big = 2**62 + 1
+        node = self._node(tmp_path, np.array([1, big] * 10), (4,))
+        with patch("h5forest.node.ProgressBar"):
+            vmin, vmax = node.get_min_max()
+        # numpy's float == int comparison would hide the rounding, so check
+        # the type and compare as Python ints
+        assert isinstance(vmax, np.integer)
+        assert (int(vmin), int(vmax)) == (1, big)
+
+
+def test_value_view_fills_skinny_arrays(tmp_path):
+    """A (1, N) dataset shows ~1000 values, not round(sqrt(1000))."""
+    import h5py
+
+    from h5forest.node import Node
+
+    path = tmp_path / "skinny.h5"
+    with h5py.File(path, "w") as hdf:
+        hdf["d"] = np.zeros((1, 100_000), dtype=np.int8)
+        root = Node("root", hdf, str(path))
+        node = Node("d", hdf["d"], str(path), parent=root)
+
+    assert "Showing 1000/100000 elements." in node.get_value_text()
+
+
+def test_append_children_ignored_when_not_shown(tmp_path):
+    """Batches for a filtered view or an undisplayed group change nothing."""
+    import h5py
+
+    from h5forest.tree import Tree
+
+    path = tmp_path / "append.h5"
+    with h5py.File(path, "w") as hdf:
+        hdf["A/a"] = np.arange(3)
+        hdf["B"] = np.arange(3)
+
+    tree = Tree(str(path))
+    tree.get_tree_text()
+    before = tree.tree_text
+    a = tree.nodes_by_row[[n.name for n in tree.nodes_by_row].index("A")]
+    extra = tree.root.children[-1]
+
+    # A's children are loaded but A's rows were never added to the tree,
+    # so its child is not displayed
+    a.open_node()
+    assert tree.append_children(a.children[0], [extra]) is None
+    assert tree.tree_text == before
+
+    # While a search filter is shown, rows only attach to the parent
+    tree.original_tree_text = before
+    assert tree.append_children(tree.root, [extra]) is None
+    assert tree.tree_text == before

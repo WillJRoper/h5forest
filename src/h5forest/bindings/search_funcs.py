@@ -54,6 +54,10 @@ def search_leader_mode(event):
 
         # If user has already typed a query, trigger search update
         def update_search():
+            # The user may have accepted or cancelled while indexing
+            if not app._flag_search_mode:
+                return
+
             # Set mini buffer to show "Search:" prompt
             app.print("")
 
@@ -97,9 +101,7 @@ def exit_search_mode(event):
 
     # Restore the original tree
     app.tree.restore_tree()
-
-    # Rebuild tree text from current tree state
-    tree_text = app.tree.get_tree_text()
+    tree_text = app.tree.tree_text
 
     # Return to normal mode BEFORE clearing buffer
     app.return_to_normal_mode()
@@ -134,6 +136,13 @@ def accept_search_results(event):
 
     # Access the application instance
     app = H5Forest()
+
+    # Accepting an empty result would leave a tree with no rows to act on,
+    # so treat it as a cancel instead
+    if not app.tree.nodes_by_row:
+        exit_search_mode(event)
+        app.print("No matches found, search cancelled")
+        return
 
     # Return to normal mode BEFORE clearing buffer
     # This prevents the text change handler from restoring the tree

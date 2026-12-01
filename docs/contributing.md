@@ -6,7 +6,7 @@ We welcome contributions to `h5forest`! This guide will help you get started wit
 
 ### Prerequisites
 
-- Python 3.9 or higher
+- Python 3.10 or higher
 - Git
 - HDF5 libraries (for `h5py`)
 - pre-commit hook installation (see below)
@@ -334,7 +334,7 @@ PRs are reviewed for:
 
 All PRs automatically run through CI which checks:
 
-- Tests against Python 3.9, 3.10, 3.11, 3.12, 3.13
+- Tests against Python 3.10, 3.11, 3.12, 3.13
 - Cross-platform testing on Ubuntu, Windows, and macOS
 - Code linting and formatting
 - Test coverage reporting

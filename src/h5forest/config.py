@@ -158,17 +158,13 @@ class ConfigManager:
           5. If changed, write the updated doc back to disk.
           6. Cache a plain-dict mirror for fast lookups and validation.
 
-        On YAML parse errors, a warning is emitted and a fresh default config
-        is written to the user's config path.
+        On YAML parse errors, the broken file is moved to ``config.yaml.bak``,
+        a warning is emitted and a fresh default config is written.
 
         Raises:
             OSError: If reading or writing the config file fails.
         """
-        # The user's config file exists right?
-        if not self._config_path.exists():
-            self._create_default_config()
-
-        # If we're forcing default config load, skip reading from disk and
+        # If we're forcing default config load, skip the disk entirely and
         # just load the default template.
         if self._use_default:
             default_doc = self._load_default_template()
@@ -177,14 +173,31 @@ class ConfigManager:
             self._defaults_plain = self._to_plain(default_doc)
             return
 
+        # The user's config file exists right?
+        if not self._config_path.exists():
+            self._create_default_config()
+
         # Load user config, recreating on parse errors.
         try:
             with self._config_path.open("r", encoding="utf-8") as f:
                 user_doc = self._yaml.load(f) or {}
+            if not isinstance(user_doc, dict):
+                raise ValueError(
+                    "the top level must be a mapping of sections, not "
+                    f"{type(user_doc).__name__}"
+                )
         except Exception as exc:
+            # Keep the user's broken file so their edits are not lost, without
+            # overwriting a backup kept from an earlier failure
+            backup = self._config_path.with_suffix(".yaml.bak")
+            n = 1
+            while backup.exists():
+                backup = self._config_path.with_suffix(f".yaml.bak.{n}")
+                n += 1
+            self._config_path.replace(backup)
             warnings.warn(
                 f"Failed to read config at '{self._config_path}': {exc}. "
-                "Using default configuration."
+                f"Moved it to '{backup}' and using default configuration."
             )
             self._create_default_config()
             with self._config_path.open("r", encoding="utf-8") as f:
@@ -237,7 +250,11 @@ class ConfigManager:
             return changed
 
         for key, ref_val in reference.items():
-            if key not in target:
+            # A section that is empty (None) or not a mapping at all (e.g.
+            # ``keymaps: 5``) is unusable, so it is replaced by the defaults
+            if key not in target or (
+                isinstance(ref_val, dict) and not isinstance(target[key], dict)
+            ):
                 target[key] = copy.deepcopy(ref_val)
                 changed = True
             else:
@@ -267,20 +284,21 @@ class ConfigManager:
     def _validate_config(self) -> None:
         """Validate configuration and protect reserved keys in vim mode.
 
-        Emits a warning if the user attempts to remap a reserved key to an
-        action that is not mapped to that key in the defaults.
+        If the user maps a reserved key to an action that does not use that
+        key by default, the binding falls back to the default and a warning
+        is emitted.
 
-        Reserved keys: ``h, j, k, l, {, }, g, G``.
+        Reserved keys: ``h, j, k, l, g, G``.
         """
         vim_mode = self.get("configuration.vim_mode", False)
         if not vim_mode:
             return
 
         violations: List[str] = []
+        # Sections are mappings here: _add_missing_keys replaced any that
+        # were not with the defaults
         keymaps = self._config.get("keymaps", {})
         for mode, bindings in keymaps.items():
-            if not isinstance(bindings, dict):
-                continue
             for action, key in bindings.items():
                 default_for_action = (
                     self._defaults_plain.get("keymaps", {})
@@ -293,11 +311,12 @@ class ConfigManager:
                     and key != default_for_action
                 ):
                     violations.append(f"{mode}.{action} = '{key}'")
+                    bindings[action] = default_for_action
 
         if violations:
             warnings.warn(
-                "The following keybindings conflict with vim_mode and will "
-                "be ignored:\n"
+                "The following keybindings conflict with vim_mode and have "
+                "been reset to their defaults:\n"
                 + "\n".join(f"  - {v}" for v in violations)
                 + "\n\nVim reserved keys: "
                 + ", ".join(sorted(self.VIM_RESERVED_KEYS))
@@ -353,6 +372,14 @@ class ConfigManager:
         """
         v = self.get(f"keymaps.{mode}.{action}")
 
+        # An entry left blank in the user's file falls back to the default
+        if v is None:
+            v = (
+                self._defaults_plain.get("keymaps", {})
+                .get(mode, {})
+                .get(action)
+            )
+
         # Ensure the result is a string if found, otherwise throw an error.
         if v is None:
             raise KeyError(
@@ -364,6 +391,20 @@ class ConfigManager:
                 f"Keymap for mode '{mode}' action '{action}' is not a string."
             )
         return v
+
+    def get_default_keymap(self, mode: str, action: str) -> Optional[str]:
+        """Return the packaged default key for a mode and action.
+
+        Args:
+            mode: Mode name (e.g., ``"tree_navigation"``).
+            action: Action name (e.g., ``"expand"``).
+
+        Returns:
+            Optional[str]: The default key binding, or ``None``.
+        """
+        return (
+            self._defaults_plain.get("keymaps", {}).get(mode, {}).get(action)
+        )
 
     @staticmethod
     def _is_number(value: Any) -> bool:
@@ -569,30 +610,6 @@ class ConfigManager:
             bool: True if datasets should always be chunked; False otherwise.
         """
         return bool(self.get("configuration.always_chunk", False))
-
-    @error_handler
-    def is_key_allowed(self, key: str) -> bool:
-        """Return whether a key may be used when vim mode is enabled.
-
-        Args:
-            key: A key identifier (e.g., ``"up"``, ``"{"``, ``"G"``).
-
-        Returns:
-            bool: ``True`` if the key is allowed or vim mode is disabled;
-            otherwise ``False``.
-        """
-        if not self.is_vim_mode_enabled():
-            return True
-        return key not in self.VIM_RESERVED_KEYS
-
-    @error_handler
-    def reload(self) -> None:
-        """Reload configuration from disk.
-
-        Useful for testing or if the config file is modified while the
-        application is running.
-        """
-        self._load_config()
 
     @property
     def config_path(self) -> Path:

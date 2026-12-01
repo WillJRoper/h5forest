@@ -1,0 +1,413 @@
+"""End-to-end tests for typing into prompts via real key presses."""
+
+from unittest.mock import patch
+
+from prompt_toolkit.application import create_app_session
+from prompt_toolkit.input import create_pipe_input
+from prompt_toolkit.output import DummyOutput
+
+from h5forest.config import ConfigManager
+
+
+def _run(temp_h5_file, start, keys, vim_mode=False):
+    """Run the app headless, call start(app) then feed keys."""
+    from h5forest.h5_forest import H5Forest
+
+    with (
+        create_pipe_input() as inp,
+        create_app_session(input=inp, output=DummyOutput()),
+    ):
+        with (
+            patch.object(
+                ConfigManager, "is_vim_mode_enabled", return_value=vim_mode
+            ),
+            patch(
+                "h5forest.h5_forest.get_window_size", return_value=(40, 120)
+            ),
+        ):
+            app = H5Forest(temp_h5_file)
+
+        def begin():
+            # Safety net so a regression fails the test instead of hanging
+            app.app.loop.call_later(
+                2, lambda: app.app.future.done() or app.app.exit()
+            )
+            start(app)
+            inp.send_text(keys)
+
+        app.app.pre_run_callables.append(begin)
+        app.app.run()
+        return app
+
+
+def test_vim_keys_can_be_typed_into_prompt(temp_h5_file):
+    """With vim mode on, h/j/k/l are text inside a prompt, not motions."""
+    got = []
+
+    def start(app):
+        app.input(
+            "Name:", lambda: (got.append(app.user_input), app.app.exit())
+        )
+
+    _run(temp_h5_file, start, "jkhl\r", vim_mode=True)
+    assert got == ["jkhl"]
+
+
+def test_failing_callback_restores_focus_and_bindings(temp_h5_file):
+    """A raising callback is reported, focus returns, bindings are removed."""
+
+    def boom():
+        raise IndexError("bad input")
+
+    def start(app):
+        app._bindings_before = len(app.kb.bindings)
+        app.input("Range:", boom)
+        app.app.loop.call_later(
+            0.2, lambda: app.app.future.done() or app.app.exit()
+        )
+
+    app = _run(temp_h5_file, start, "10\r")
+    assert "bad input" in app.mini_buffer_content.text
+    assert app.tree_has_focus
+    assert len(app.kb.bindings) == app._bindings_before
+
+
+def test_prompt_yn_removes_its_bindings(temp_h5_file):
+    """Answering a y/n prompt leaves no temporary bindings behind."""
+    answers = []
+
+    def start(app):
+        app._bindings_before = len(app.kb.bindings)
+        app.prompt_yn(
+            "Continue?",
+            lambda: (answers.append("y"), app.app.exit()),
+            lambda: answers.append("n"),
+        )
+
+    app = _run(temp_h5_file, start, "y")
+    assert answers == ["y"]
+    assert len(app.kb.bindings) == app._bindings_before
+
+
+def test_print_from_worker_runs_on_ui_thread(temp_h5_file):
+    """Messages printed by worker threads are applied on the UI thread."""
+    import threading
+
+    seen = []
+
+    def start(app):
+        original = app._show_message
+
+        def record(text):
+            seen.append(threading.current_thread() is threading.main_thread())
+            original(text)
+            app.app.exit()
+
+        app._show_message = record
+        threading.Thread(target=app.print, args=("from worker",)).start()
+
+    app = _run(temp_h5_file, start, "")
+    assert seen == [True]
+    assert app.mini_buffer_content.text == "from worker"
+
+
+def test_prompt_yn_escape_uses_on_cancel(temp_h5_file):
+    """Escape calls on_cancel when given, instead of on_no."""
+    answers = []
+
+    def start(app):
+        app.prompt_yn(
+            "Continue?",
+            lambda: answers.append("y"),
+            lambda: answers.append("n"),
+            on_cancel=lambda: (answers.append("cancel"), app.app.exit()),
+        )
+
+    _run(temp_h5_file, start, "\x1b")
+    assert answers == ["cancel"]
+
+
+def test_scatter_reads_off_ui_thread_and_draws_on_it(tmp_path):
+    """Chunked scatter data is read in a worker, drawn and shown on the UI."""
+    import threading
+
+    import h5py
+    import numpy as np
+
+    path = tmp_path / "scatter.h5"
+    with h5py.File(path, "w") as hdf:
+        hdf.create_dataset("x", data=np.arange(1.0, 101.0), chunks=(10,))
+        hdf.create_dataset("y", data=np.arange(1.0, 101.0), chunks=(10,))
+
+    events = []
+
+    def start(app):
+        plotter = app.scatter_plotter
+        nodes = {n.name: n for n in app.tree.root.children}
+        plotter.set_x_key(nodes["x"])
+        plotter.set_y_key(nodes["y"])
+
+        original_prepare = plotter._prepare
+
+        def prepare(*args):
+            events.append(("read", threading.current_thread().name))
+            return original_prepare(*args)
+
+        def show():
+            events.append(("show", threading.current_thread().name))
+            app.app.exit()
+
+        plotter._prepare = prepare
+        plotter.show = show
+        plotter.plot_and_show(plotter.plot_text, use_chunks=True)
+
+    app = _run(str(path), start, "")
+    assert events[0][0] == "read" and events[0][1] != "MainThread"
+    assert events[1] == ("show", "MainThread")
+    # Every point made it onto the figure, across all ten chunks
+    offsets = [c.get_offsets() for c in app.scatter_plotter.ax.collections]
+    assert len(offsets) == 10
+    assert sum(len(o) for o in offsets) == 100
+
+
+def test_message_while_typing_waits_until_input_done(temp_h5_file):
+    """A message arriving mid-prompt neither clobbers the input nor is lost."""
+    got = []
+
+    def start(app):
+        def done():
+            got.append(app.user_input)
+            app.app.loop.call_soon(app.app.exit)
+
+        app.input("Name:", done)
+        app.print("background result")
+
+    app = _run(temp_h5_file, start, "abc\r")
+    assert got == ["abc"]
+    assert app.mini_buffer_content.text == "background result"
+
+
+def test_large_root_loads_in_background(tmp_path):
+    """Only the first root groups load up front; the rest stream in."""
+    import h5py
+
+    path = tmp_path / "many.h5"
+    with h5py.File(path, "w") as hdf:
+        for i in range(50):
+            hdf.create_group(f"g{i:02d}")
+
+    state = {}
+
+    def start(app):
+        state["initial"] = len(app.tree.nodes_by_row)
+        app.set_cursor_position(app.tree.tree_text, 3 * 5)  # row 3
+        state["row"] = app.current_row
+        app.load_children_in_background(app.tree.root)
+
+        def wait():
+            if len(app.tree.nodes_by_row) == 51:
+                app.app.exit()
+            else:
+                app.app.loop.call_later(0.01, wait)
+
+        wait()
+
+    with (
+        patch("h5forest.node.CHILD_PRELOAD", 10),
+        patch("h5forest.h5_forest.CHILD_LOAD_BATCH", 7),
+    ):
+        app = _run(str(path), start, "")
+
+    assert state["initial"] == 11  # root + first 10 groups
+    names = [n.name for n in app.tree.nodes_by_row[1:]]
+    assert names == [f"g{i:02d}" for i in range(50)]
+    assert app.tree_buffer.text == app.tree.tree_text
+    assert app.current_row == state["row"]  # cursor did not jump
+
+
+def test_quitting_mid_load_stops_the_loader(tmp_path):
+    """run() joins the background root loader so exit cannot deadlock."""
+    import h5py
+
+    from h5forest.h5_forest import H5Forest
+
+    path = tmp_path / "many.h5"
+    with h5py.File(path, "w") as hdf:
+        for i in range(200):
+            hdf.create_group(f"g{i:03d}")
+
+    seen = {}
+    with (
+        create_pipe_input() as inp,
+        create_app_session(input=inp, output=DummyOutput()),
+        patch("h5forest.node.CHILD_PRELOAD", 10),
+        patch("h5forest.h5_forest.CHILD_LOAD_BATCH", 1),
+        patch("h5forest.h5_forest.get_window_size", return_value=(40, 120)),
+    ):
+        app = H5Forest(str(path))
+
+        def quit_now():
+            seen["loader"] = app._loaders[0]
+            app.app.exit()
+
+        app.app.pre_run_callables.append(quit_now)
+        app.run()
+
+    assert seen["loader"] is not None
+    assert not seen["loader"].is_alive()
+    assert app._loaders == []
+
+
+def test_prompt_opened_during_another_waits_its_turn(temp_h5_file):
+    """A second input() (e.g. a background save) queues behind the first."""
+    got = []
+
+    def start(app):
+        app._bindings_before = len(app.kb.bindings)
+        app.input("First:", lambda: got.append(("first", app.user_input)))
+        app.input(
+            "Second:",
+            lambda: (
+                got.append(("second", app.user_input)),
+                app.app.loop.call_soon(app.app.exit),
+            ),
+        )
+
+    app = _run(temp_h5_file, start, "a\rb\r")
+    assert got == [("first", "a"), ("second", "b")]
+    assert app.tree_has_focus
+    assert len(app.kb.bindings) == app._bindings_before
+
+
+def test_mode_keys_ignored_while_yes_no_prompt_open(temp_h5_file):
+    """'q' must not quit (or leave a mode) mid-question."""
+    answers = []
+
+    def start(app):
+        app.prompt_yn(
+            "Continue?",
+            lambda: (answers.append("y"), app.app.exit()),
+            lambda: answers.append("n"),
+        )
+
+    app = _run(temp_h5_file, start, "qy")
+    assert answers == ["y"]
+    assert not app.flag_in_prompt
+
+
+def _big_group_file(tmp_path, n):
+    import h5py
+
+    path = tmp_path / "biggroup.h5"
+    with h5py.File(path, "w") as hdf:
+        for i in range(n):
+            hdf.create_group(f"A/a{i:03d}")
+        hdf.create_group("Z")
+    return str(path)
+
+
+def test_expanded_group_loads_in_background_keeping_cursor(tmp_path):
+    """Expanding a huge group shows its first children, streams the rest
+    in after them, and keeps the cursor on the same node below."""
+    state = {}
+
+    def start(app):
+        names = [n.name for n in app.tree.nodes_by_row]
+        a_row = names.index("A")
+        a = app.tree.nodes_by_row[a_row]
+        app.set_cursor_position(app.tree.update_tree_text(a, a_row), 0)
+        state["shown"] = len(a.children)
+
+        # Put the cursor on Z, below the rows that are about to arrive
+        z_row = [n.name for n in app.tree.nodes_by_row].index("Z")
+        app.set_cursor_position(
+            app.tree.tree_text,
+            sum(len(t) + 1 for t in app.tree.tree_text_split[:z_row]),
+        )
+        app.load_children_in_background(a)
+
+        def wait():
+            if len(a.children) == 50 and not app._loaders[0].is_alive():
+                app.app.exit()
+            else:
+                app.app.loop.call_later(0.01, wait)
+
+        wait()
+
+    with (
+        patch("h5forest.node.CHILD_PRELOAD", 10),
+        patch("h5forest.h5_forest.CHILD_LOAD_BATCH", 7),
+    ):
+        app = _run(_big_group_file(tmp_path, 50), start, "")
+
+    assert state["shown"] == 10
+    names = [n.name for n in app.tree.nodes_by_row[1:]]
+    assert names == ["A"] + [f"a{i:03d}" for i in range(50)] + ["Z"]
+    assert app.tree_buffer.text == app.tree.tree_text
+    assert app.tree.get_current_node(app.current_row).name == "Z"
+
+
+def test_collapsing_mid_load_discards_late_batches(tmp_path):
+    """Rows for a group collapsed while loading never reappear."""
+
+    def start(app):
+        names = [n.name for n in app.tree.nodes_by_row]
+        a_row = names.index("A")
+        a = app.tree.nodes_by_row[a_row]
+        app.set_cursor_position(app.tree.update_tree_text(a, a_row), 0)
+        app.load_children_in_background(a)
+        app.tree.close_node(a, a_row)  # user collapses straight away
+        app.set_cursor_position(app.tree.tree_text, 0)
+        app.app.loop.call_later(0.3, app.app.exit)
+
+    with (
+        patch("h5forest.node.CHILD_PRELOAD", 10),
+        patch("h5forest.h5_forest.CHILD_LOAD_BATCH", 1),
+    ):
+        app = _run(_big_group_file(tmp_path, 200), start, "")
+
+    names = [n.name for n in app.tree.nodes_by_row[1:]]
+    assert names == ["A", "Z"]
+    a = app.tree.nodes_by_row[1]
+    assert a.children == [] and not a.is_expanded
+
+
+def test_scale_toggle_waits_for_range_without_blocking_ui(temp_h5_file):
+    """Toggling a scale while the range is computed does not freeze the UI;
+    the toggle is applied once the range arrives."""
+    import threading
+
+    from h5forest.bindings.plot_funcs import plot_toggle_x_scale
+    from h5forest.plotting import PlotThread
+
+    release = threading.Event()
+    state = {}
+
+    def start(app):
+        plotter = app.scatter_plotter
+        app.plot_content.text = plotter.plot_text
+
+        def compute():
+            release.wait(5)
+            plotter.x_min, plotter.x_max = 1.0, 10.0
+
+        plotter.assignx_thread = PlotThread(target=compute)
+        plotter.assignx_thread.start()
+
+        plot_toggle_x_scale(None)
+        # The handler returned straight away: the UI loop is still free
+        state["returned"] = "linear" in app.plot_content.text.split("\n")[4]
+        release.set()
+
+        def wait():
+            if "log" in app.plot_content.text.split("\n")[4]:
+                app.app.exit()
+            else:
+                app.app.loop.call_later(0.01, wait)
+
+        wait()
+
+    app = _run(temp_h5_file, start, "")
+    assert state["returned"] is True
+    assert app.plot_content.text.split("\n")[4] == "x-scale:     log"
+    assert app.scatter_plotter.assignx_thread is None

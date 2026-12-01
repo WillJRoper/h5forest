@@ -364,47 +364,6 @@ class TestVimModeValidation:
         expected_keys = {"h", "j", "k", "l", "g", "G"}
         assert config.VIM_RESERVED_KEYS == expected_keys
 
-    def test_is_key_allowed_with_vim_mode(self, mock_home_dir):
-        """Test key validation with vim mode enabled."""
-        config_path = mock_home_dir / ".h5forest" / "config.yaml"
-        config_path.parent.mkdir(parents=True, exist_ok=True)
-
-        custom_config = {"configuration": {"vim_mode": True}}
-
-        with open(config_path, "w") as f:
-            yaml.dump(custom_config, f)
-
-        config = ConfigManager()
-
-        # Reserved keys should not be allowed
-        assert config.is_key_allowed("h") is False
-        assert config.is_key_allowed("j") is False
-        assert config.is_key_allowed("k") is False
-        assert config.is_key_allowed("l") is False
-
-        # Non-reserved keys should be allowed
-        assert config.is_key_allowed("q") is True
-        assert config.is_key_allowed("s") is True
-        assert config.is_key_allowed("A") is True
-
-    def test_is_key_allowed_without_vim_mode(self, mock_home_dir):
-        """Test key validation with vim mode disabled."""
-        config_path = mock_home_dir / ".h5forest" / "config.yaml"
-        config_path.parent.mkdir(parents=True, exist_ok=True)
-
-        custom_config = {"configuration": {"vim_mode": False}}
-
-        with open(config_path, "w") as f:
-            yaml.dump(custom_config, f)
-
-        config = ConfigManager()
-
-        # All keys should be allowed when vim mode is off
-        assert config.is_key_allowed("h") is True
-        assert config.is_key_allowed("j") is True
-        assert config.is_key_allowed("k") is True
-        assert config.is_key_allowed("l") is True
-
     def test_validates_config_on_load(self, mock_home_dir):
         """Test that config validation runs on load."""
         config_path = mock_home_dir / ".h5forest" / "config.yaml"
@@ -468,29 +427,6 @@ class TestConfigProperties:
 
 class TestConfigReload:
     """Test configuration reloading."""
-
-    def test_reload_updates_config(self, mock_home_dir):
-        """Test that reload updates configuration from file."""
-        config_path = mock_home_dir / ".h5forest" / "config.yaml"
-        config_path.parent.mkdir(parents=True, exist_ok=True)
-
-        # Initial config
-        initial_config = {"configuration": {"vim_mode": True}}
-        with open(config_path, "w") as f:
-            yaml.dump(initial_config, f)
-
-        config = ConfigManager()
-        assert config.is_vim_mode_enabled() is True
-
-        # Modify config file
-        updated_config = {"configuration": {"vim_mode": False}}
-        with open(config_path, "w") as f:
-            yaml.dump(updated_config, f)
-
-        # Reload
-        config.reload()
-
-        assert config.is_vim_mode_enabled() is False
 
 
 class TestDeepMerge:
@@ -812,109 +748,6 @@ class TestConfigErrorHandling:
 class TestConfigReloadMethod:
     """Test the reload() method thoroughly."""
 
-    def test_reload_picks_up_changes(self, mock_home_dir):
-        """Test that reload picks up changes made to config file."""
-        config_path = mock_home_dir / ".h5forest" / "config.yaml"
-        config_path.parent.mkdir(parents=True, exist_ok=True)
-
-        # Initial config
-        initial = {"version": __version__, "configuration": {"vim_mode": True}}
-        with open(config_path, "w") as f:
-            yaml.dump(initial, f)
-
-        config = ConfigManager()
-        assert config.is_vim_mode_enabled() is True
-
-        # Modify config file
-        modified = {
-            "version": __version__,
-            "configuration": {"vim_mode": False},
-        }
-        with open(config_path, "w") as f:
-            yaml.dump(modified, f)
-
-        # Before reload - still old value
-        assert config.is_vim_mode_enabled() is True
-
-        # After reload - new value
-        config.reload()
-        assert config.is_vim_mode_enabled() is False
-
-    def test_reload_handles_errors(self, mock_home_dir):
-        """Test that reload handles errors gracefully."""
-        config_path = mock_home_dir / ".h5forest" / "config.yaml"
-        config_path.parent.mkdir(parents=True, exist_ok=True)
-
-        initial = {"version": __version__, "configuration": {"vim_mode": True}}
-        with open(config_path, "w") as f:
-            yaml.dump(initial, f)
-
-        config = ConfigManager()
-
-        # Corrupt the config file after initial load
-        with open(config_path, "w") as f:
-            f.write("invalid: yaml: content: ][")
-
-        # Should emit a warning
-        with warnings.catch_warnings(record=True) as w:
-            warnings.simplefilter("always")
-            config.reload()
-
-            # Should have warning about failed config read
-            assert len(w) > 0
-            assert "Failed to read config" in str(w[0].message)
-
-
-class TestConfigKeyAllowed:
-    """Test is_key_allowed method edge cases."""
-
-    def test_key_allowed_when_vim_disabled(self, mock_home_dir):
-        """Test that all keys are allowed when vim mode is disabled."""
-        config_path = mock_home_dir / ".h5forest" / "config.yaml"
-        config_path.parent.mkdir(parents=True, exist_ok=True)
-
-        config_data = {
-            "version": __version__,
-            "configuration": {"vim_mode": False},
-        }
-
-        with open(config_path, "w") as f:
-            yaml.dump(config_data, f)
-
-        config = ConfigManager()
-
-        # All reserved keys should be allowed
-        for key in config.VIM_RESERVED_KEYS:
-            assert config.is_key_allowed(key) is True
-
-        # Non-reserved keys also allowed
-        assert config.is_key_allowed("q") is True
-        assert config.is_key_allowed("x") is True
-
-    def test_key_allowed_when_vim_enabled(self, mock_home_dir):
-        """Test key restrictions when vim mode is enabled."""
-        config_path = mock_home_dir / ".h5forest" / "config.yaml"
-        config_path.parent.mkdir(parents=True, exist_ok=True)
-
-        config_data = {
-            "version": __version__,
-            "configuration": {"vim_mode": True},
-        }
-
-        with open(config_path, "w") as f:
-            yaml.dump(config_data, f)
-
-        config = ConfigManager()
-
-        # Reserved keys should NOT be allowed
-        for key in config.VIM_RESERVED_KEYS:
-            assert config.is_key_allowed(key) is False
-
-        # Non-reserved keys should be allowed
-        assert config.is_key_allowed("q") is True
-        assert config.is_key_allowed("x") is True
-        assert config.is_key_allowed("A") is True
-
 
 class TestConfigValidationEdgeCases:
     """Test configuration validation edge cases."""
@@ -1143,3 +976,93 @@ class TestConfigManagerEdgeCases:
             except (ValueError, TypeError):
                 # Expected - ValueError or TypeError from H5Forest
                 pass
+
+
+class TestConfigRegressions:
+    """Regression tests for config loading edge cases."""
+
+    def _write(self, home, text):
+        path = home / ".h5forest" / "config.yaml"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        return path
+
+    def test_invalid_yaml_is_backed_up(self, mock_home_dir):
+        """A config that fails to parse is kept as a .bak, not destroyed."""
+        bad = "invalid: yaml: content: ]["
+        path = self._write(mock_home_dir, bad)
+
+        with warnings.catch_warnings(record=True):
+            warnings.simplefilter("always")
+            ConfigManager()
+
+        assert path.with_suffix(".yaml.bak").read_text() == bad
+        assert "keymaps" in path.read_text()
+
+    def test_use_default_does_not_touch_disk(self, mock_home_dir):
+        """use_default=True must not create a config file."""
+        ConfigManager(use_default=True)
+        assert not (mock_home_dir / ".h5forest" / "config.yaml").exists()
+
+    def test_vim_conflict_reset_to_default(self, mock_home_dir):
+        """A binding that clashes with vim keys really is ignored."""
+        self._write(
+            mock_home_dir,
+            "configuration:\n  vim_mode: true\n"
+            "keymaps:\n  normal_mode:\n    quit: j\n",
+        )
+        with warnings.catch_warnings(record=True) as w:
+            warnings.simplefilter("always")
+            config = ConfigManager()
+
+        assert config.get_keymap("normal_mode", "quit") == "q"
+        assert any("reset to their defaults" in str(x.message) for x in w)
+
+    def test_blank_keymaps_fall_back_to_defaults(self, mock_home_dir):
+        """Empty sections and blank entries use the default keys."""
+        self._write(
+            mock_home_dir,
+            "keymaps:\n  normal_mode:\n    quit:\n  jump_mode:\n",
+        )
+        config = ConfigManager()
+
+        assert config.get_keymap("normal_mode", "quit") == "q"
+        assert config.get_keymap("jump_mode", "leader") == "g"
+
+
+class TestConfigShapeRegressions:
+    """Second review: valid YAML with the wrong shape, repeated failures."""
+
+    def _write(self, home, text):
+        path = home / ".h5forest" / "config.yaml"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        return path
+
+    @pytest.mark.parametrize("text", ["just a string\n", "- a\n- list\n"])
+    def test_top_level_not_a_mapping_falls_back(self, mock_home_dir, text):
+        path = self._write(mock_home_dir, text)
+        with warnings.catch_warnings(record=True):
+            warnings.simplefilter("always")
+            config = ConfigManager()
+        assert config.get_keymap("normal_mode", "quit") == "q"
+        assert path.with_suffix(".yaml.bak").read_text() == text
+
+    def test_section_not_a_mapping_uses_defaults(self, mock_home_dir):
+        self._write(
+            mock_home_dir, "configuration:\n  vim_mode: true\nkeymaps: 5\n"
+        )
+        config = ConfigManager()
+        assert config.get_keymap("normal_mode", "quit") == "q"
+
+    def test_second_failure_keeps_first_backup(self, mock_home_dir):
+        path = self._write(mock_home_dir, "first: [")
+        with warnings.catch_warnings(record=True):
+            warnings.simplefilter("always")
+            ConfigManager()
+            ConfigManager._instance = None
+            ConfigManager._initialized = False
+            path.write_text("second: [")
+            ConfigManager()
+        assert path.with_suffix(".yaml.bak").read_text() == "first: ["
+        assert path.with_suffix(".yaml.bak.1").read_text() == "second: ["

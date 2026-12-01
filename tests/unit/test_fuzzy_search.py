@@ -486,3 +486,88 @@ class TestSearchIntegration:
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
+
+
+class TestSearchRegressions:
+    """Regression tests for search correctness."""
+
+    def test_in_order_matches_not_crowded_out(self):
+        """Near-miss paths must not push real matches past the limit."""
+        paths = [f"PartType{i}/MasJ" for i in range(2400)]
+        real = "Snapshot/PartType0/Coordinates/MassWeightedTemperature"
+        paths.append(real)
+
+        results = search_paths("mass", paths, limit=100)
+
+        assert [p for p, _ in results] == [real]
+
+    def test_restore_closes_groups_opened_by_search(self, search_test_file):
+        """After restore, node expansion state matches the restored text."""
+        tree = Tree(search_test_file)
+        tree.get_tree_text()
+        tree.get_all_paths()
+        tree.unpack_thread.join()
+
+        tree.filter_tree("temperature")
+        tree.restore_tree()
+
+        for row, node in zip(tree.tree_text_split, tree.nodes_by_row):
+            if node.is_group and node.depth > 0:
+                assert ("▼" in row) == node.is_expanded, row
+
+
+class TestSearchReviewRegressions:
+    """Second review: search speed and restore consistency."""
+
+    def test_repeated_characters_do_not_backtrack(self):
+        """A failing query over many repeated characters stays fast."""
+        import time
+
+        paths = ["Snap_" + "0" * 40 + "123/Coordinates"] * 50
+        start = time.perf_counter()
+        assert search_paths("00000000x", paths) == []
+        assert time.perf_counter() - start < 0.5
+        # ...and in-order matching still works, case-insensitively
+        assert search_paths("SNAPCOORD", paths[:1])
+
+    def test_restore_respects_groups_toggled_in_filtered_view(self, tmp_path):
+        """Collapsing a group while filtered must not duplicate rows."""
+        path = tmp_path / "toggle.h5"
+        with h5py.File(path, "w") as hdf:
+            hdf["A/x"] = np.arange(3)
+            hdf["A/y"] = np.arange(3)
+            hdf["B"] = np.arange(3)
+
+        tree = Tree(str(path))
+        tree.get_tree_text()
+        tree.get_all_paths()
+        tree.unpack_thread.join()
+
+        a_row = [n.name for n in tree.nodes_by_row].index("A")
+        tree.update_tree_text(tree.nodes_by_row[a_row], a_row)
+
+        tree.filter_tree("x")  # filtered view, A open
+        a_row = [n.name for n in tree.nodes_by_row].index("A")
+        tree.close_node(tree.nodes_by_row[a_row], a_row)  # user collapses A
+        tree.restore_tree()
+
+        names = [n.name for n in tree.nodes_by_row]
+        assert names.count("x") == 0
+        a = tree.nodes_by_row[names.index("A")]
+        assert not a.is_expanded
+        assert "▶ A" in tree.tree_text
+
+    def test_search_does_not_open_childless_nodes(self, tmp_path):
+        """Empty groups are not 'opened' (and re-read) by every search."""
+        path = tmp_path / "empty.h5"
+        with h5py.File(path, "w") as hdf:
+            hdf.create_group("empty_match")
+            hdf["full/match"] = np.arange(3)
+
+        tree = Tree(str(path))
+        tree.get_tree_text()
+        tree.get_all_paths()
+        tree.unpack_thread.join()
+        tree.filter_tree("match")
+
+        assert [n.name for n in tree.search_opened_nodes] == ["full"]

@@ -744,133 +744,45 @@ class TestH5ForestPrintAndInput:
     """Test H5Forest print and input methods."""
 
     def test_print_single_string(self, temp_h5_file):
-        """Test print with single string argument (no timeout)."""
+        """Test print with a single string argument."""
         from h5forest.h5_forest import H5Forest
 
         app = H5Forest(temp_h5_file)
         app.app.invalidate = MagicMock()
 
-        # Explicitly set timeout=None to test without timeout
-        app.print("Hello, World!", timeout=None)
+        app.print("Hello, World!")
 
         assert app.mini_buffer_content.text == "Hello, World!"
         app.app.invalidate.assert_called_once()
 
     def test_print_multiple_args(self, temp_h5_file):
-        """Test print with multiple arguments (no timeout)."""
+        """Test print joins multiple arguments with spaces."""
         from h5forest.h5_forest import H5Forest
 
         app = H5Forest(temp_h5_file)
         app.app.invalidate = MagicMock()
 
-        # Explicitly set timeout=None to test without timeout
-        app.print("Hello", "World", 123, timeout=None)
+        app.print("Hello", "World", 123)
 
         assert app.mini_buffer_content.text == "Hello World 123"
-        app.app.invalidate.assert_called_once()
 
-    def test_print_with_timeout(self, temp_h5_file):
-        """Test print with timeout clears message after specified time."""
+    def test_message_persists_until_dismissed(self, temp_h5_file):
+        """Test messages stay visible until the dismiss key is pressed."""
+        from h5forest.bindings.normal_funcs import dismiss_message
         from h5forest.h5_forest import H5Forest
 
         app = H5Forest(temp_h5_file)
         app.app.invalidate = MagicMock()
-        app.app.loop = MagicMock()
 
-        # Print with a short timeout
-        app.print("Temporary message", timeout=0.1)
+        app.print("Important result")
+        time.sleep(0.1)
+        assert app.mini_buffer_content.text == "Important result"
+        assert app.bindings.filter_message_shown()
 
-        # Message should be set immediately
-        assert app.mini_buffer_content.text == "Temporary message"
-        app.app.invalidate.assert_called()
+        dismiss_message(MagicMock())
 
-        # Wait for the background thread to call call_soon_threadsafe
-        # Use polling to avoid race conditions
-        max_wait = 1.0  # Maximum 1 second wait
-        start_time = time.time()
-        while time.time() - start_time < max_wait:
-            if app.app.loop.call_soon_threadsafe.called:
-                break
-            time.sleep(0.01)  # Poll every 10ms
-
-        # The clear function should have been called via call_soon_threadsafe
-        app.app.loop.call_soon_threadsafe.assert_called_once()
-
-        # Execute the lambda that was passed to call_soon_threadsafe
-        clear_func = app.app.loop.call_soon_threadsafe.call_args[0][0]
-        clear_func()
-
-        # Message should now be cleared
         assert app.mini_buffer_content.text == ""
-
-    def test_print_with_none_timeout(self, temp_h5_file):
-        """Test print with timeout=None does not start a thread."""
-        from h5forest.h5_forest import H5Forest
-
-        app = H5Forest(temp_h5_file)
-        app.app.invalidate = MagicMock()
-        app.app.loop = MagicMock()
-
-        # Print with timeout=None for persistent message
-        app.print("Persistent message", timeout=None)
-
-        # Message should be set
-        assert app.mini_buffer_content.text == "Persistent message"
-
-        # Wait a bit to ensure no thread is clearing the message
-        time.sleep(0.15)
-
-        # call_soon_threadsafe should not have been called
-        app.app.loop.call_soon_threadsafe.assert_not_called()
-
-        # Message should still be there
-        assert app.mini_buffer_content.text == "Persistent message"
-
-    def test_stale_timeout_preserves_newer_message(self, temp_h5_file):
-        """Test that an old timeout cannot clear a newer message."""
-        from h5forest.h5_forest import H5Forest
-
-        app = H5Forest(temp_h5_file)
-        app.app.invalidate = MagicMock()
-        app.mini_buffer_content.text = "New error"
-
-        app._clear_mini_buffer("Old status")
-
-        assert app.mini_buffer_content.text == "New error"
-
-    def test_stale_timeout_preserves_repeated_message(self, temp_h5_file):
-        """Test that matching text from a newer print is not cleared early."""
-        from h5forest.h5_forest import H5Forest
-
-        app = H5Forest(temp_h5_file)
-        app.app.invalidate = MagicMock()
-        app.mini_buffer_content.text = "Repeated status"
-        app._mini_buffer_message_id = 2
-
-        app._clear_mini_buffer("Repeated status", message_id=1)
-
-        assert app.mini_buffer_content.text == "Repeated status"
-
-    def test_print_default_timeout(self, temp_h5_file):
-        """Test print with default timeout (5 seconds)."""
-        from h5forest.h5_forest import H5Forest
-
-        app = H5Forest(temp_h5_file)
-        app.app.invalidate = MagicMock()
-        app.app.loop = MagicMock()
-
-        # Print with default timeout (should be 5 seconds)
-        app.print("Default timeout message")
-
-        # Message should be set immediately
-        assert app.mini_buffer_content.text == "Default timeout message"
-        app.app.invalidate.assert_called()
-
-        # The thread should be started, but not cleared yet since we're not
-        # waiting 5 seconds, We'll just verify that the message is still there
-        # after a short time
-        time.sleep(0.15)
-        assert app.mini_buffer_content.text == "Default timeout message"
+        assert not app.bindings.filter_message_shown()
 
     def test_input_setup(self, temp_h5_file):
         """Test input method sets up correctly."""
@@ -1285,15 +1197,13 @@ class TestH5ForestSearchTextChanged:
                 # Call handler
                 app._on_search_text_changed(mock_event)
 
-                # Verify filter was called with the search query
-                app.tree.filter_tree.assert_called_with("search query")
-
-                # Verify call_soon_threadsafe was called to update display
+                # The timer hands the search to the UI thread
                 app.app.loop.call_soon_threadsafe.assert_called()
-
-                # Execute the callback that was passed to call_soon_threadsafe
                 callback = app.app.loop.call_soon_threadsafe.call_args[0][0]
                 callback()
+
+                # Verify filter was called with the search query
+                app.tree.filter_tree.assert_called_with("search query")
 
             # Verify document was updated
             assert app.tree_buffer.document.text == "filtered text"
@@ -1537,14 +1447,133 @@ class TestH5ForestPropertiesAdditional:
         app = H5Forest(temp_h5_file)
 
         # Mock the methods that should be called
-        with patch.object(
-            app, "update_hotkeys_panel"
-        ) as mock_hotkeys, patch.object(
-            app, "update_mode_title"
-        ) as mock_title:
+        with (
+            patch.object(app, "update_hotkeys_panel") as mock_hotkeys,
+            patch.object(app, "update_mode_title") as mock_title,
+        ):
             # Call refresh
             app.refresh(app.app)
 
             # Verify both methods were called
             mock_hotkeys.assert_called_once()
             mock_title.assert_called_once()
+
+
+def test_layout_widths_follow_terminal_resize(temp_h5_file):
+    """Panel widths are recomputed from the current terminal size."""
+    from h5forest.h5_forest import H5Forest
+
+    app = H5Forest(temp_h5_file)
+    app.flag_values_visible = True
+
+    with patch("h5forest.h5_forest.get_window_size", return_value=(24, 80)):
+        assert (
+            app.tree_frame.__pt_container__().preferred_width(200).preferred
+            == 40
+        )
+    with patch("h5forest.h5_forest.get_window_size", return_value=(24, 120)):
+        assert (
+            app.tree_frame.__pt_container__().preferred_width(200).preferred
+            == 60
+        )
+
+
+def test_hotkey_panel_kept_when_hotkeys_unchanged(temp_h5_file):
+    """Redraws reuse the hotkey panel unless the set of hotkeys changes."""
+    from h5forest.h5_forest import H5Forest
+
+    app = H5Forest(temp_h5_file)
+    app.update_hotkeys_panel()
+    panel = app.hotkeys_frame.body
+    app.update_hotkeys_panel()
+    assert app.hotkeys_frame.body is panel
+
+    app._flag_normal_mode = False
+    app._flag_dataset_mode = True
+    app.update_hotkeys_panel()
+    assert app.hotkeys_frame.body is not panel
+
+
+class TestBackgroundChildLoading:
+    """H5Forest.load_children_in_background edge cases (no event loop)."""
+
+    @staticmethod
+    def _app(tmp_path, n=30):
+        import h5py
+
+        from h5forest.h5_forest import H5Forest
+
+        path = tmp_path / "many.h5"
+        with h5py.File(path, "w") as hdf:
+            for i in range(n):
+                hdf.create_group(f"g{i:02d}")
+        with patch("h5forest.node.CHILD_PRELOAD", 10):
+            return H5Forest(str(path))
+
+    @staticmethod
+    def _load(app, node):
+        """Run the loader inline, returning its queued UI callbacks."""
+        from types import SimpleNamespace
+
+        class InlineThread:
+            def __init__(self, target, daemon=None):
+                self.target = target
+
+            def start(self):
+                self.target()
+
+            def is_alive(self):
+                return False
+
+        queued = []
+        app.call_in_ui = lambda f, *a: queued.append((f, a))
+        with patch(
+            "h5forest.h5_forest.threading",
+            SimpleNamespace(Thread=InlineThread),
+        ):
+            app.load_children_in_background(node)
+        return queued
+
+    def test_nothing_to_load_starts_no_thread(self, tmp_path):
+        app = self._app(tmp_path, n=3)
+        assert self._load(app, app.tree.root) == []
+        assert app._loaders == []
+
+    def test_batches_for_a_collapsed_group_are_dropped(self, tmp_path):
+        app = self._app(tmp_path)
+        queued = self._load(app, app.tree.root)
+        assert queued
+        app.tree.root.generation += 1  # collapsed after batches queued
+        rows = len(app.tree.nodes_by_row)
+        for func, args in queued:
+            func(*args)
+        assert len(app.tree.nodes_by_row) == rows
+
+    def test_batches_during_a_search_filter_change_nothing_shown(
+        self, tmp_path
+    ):
+        app = self._app(tmp_path)
+        queued = self._load(app, app.tree.root)
+        app.tree.original_tree_text = app.tree.tree_text  # filter active
+        text = app.tree_buffer.text
+        for func, args in queued:
+            func(*args)
+        assert app.tree_buffer.text == text
+        assert len(app.tree.root.children) == 30  # attached for restore
+
+
+def test_config_warnings_are_shown_in_message_box(temp_h5_file):
+    """Warnings from loading the config appear in the mini buffer."""
+    import warnings
+
+    from h5forest.config import ConfigManager
+    from h5forest.h5_forest import H5Forest
+
+    def warn_then_load(use_default=False):
+        warnings.warn("config looked odd")
+        return ConfigManager(use_default=True)
+
+    with patch("h5forest.h5_forest.ConfigManager", side_effect=warn_then_load):
+        app = H5Forest(temp_h5_file)
+
+    assert "config looked odd" in app.mini_buffer_content.text

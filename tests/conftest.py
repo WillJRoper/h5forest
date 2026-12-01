@@ -1,7 +1,9 @@
 """Shared pytest fixtures for h5forest tests."""
 
+import contextlib
 import os
 import tempfile
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import h5py
@@ -204,6 +206,7 @@ def add_config_mock(mock_app):
         ("normal_mode", "copy_path"): "c",
         ("normal_mode", "expand_attributes"): "A",
         ("normal_mode", "restore_tree"): "r",
+        ("normal_mode", "dismiss_message"): "escape",
         ("tree_navigation", "move_up"): "up",
         ("tree_navigation", "move_down"): "down",
         ("tree_navigation", "move_left"): "left",
@@ -270,6 +273,44 @@ def add_config_mock(mock_app):
 
     mock_app.config = MagicMock()
     mock_app.config.get_keymap = MagicMock(side_effect=get_keymap_side_effect)
+    mock_app.config.get_default_keymap = MagicMock(
+        side_effect=lambda mode, action: default_keymaps.get((mode, action))
+    )
     mock_app.config.is_vim_mode_enabled = MagicMock(return_value=False)
     mock_app.config.always_chunk_datasets = MagicMock(return_value=False)
+
+    # State a MagicMock would otherwise report as truthy
+    mock_app.flag_in_prompt = False
+    mock_app.scatter_plotter.busy = False
+    mock_app.histogram_plotter.busy = False
     return mock_app
+
+
+class _InlineThread:
+    """Stand-in for threading.Thread that runs its target on start()."""
+
+    def __init__(self, target, daemon=None):
+        self.target = target
+
+    def start(self):
+        self.target()
+
+
+_FAKE_THREADING = SimpleNamespace(Thread=_InlineThread)
+
+
+@contextlib.contextmanager
+def inline_range_wait(mock_app):
+    """Run after_range's waiter thread and UI hand-off inline."""
+
+    mock_app.call_in_ui.side_effect = lambda f, *a: f(*a)
+    with (
+        # Replace only this module's view of threading: patching
+        # threading.Thread itself would also hit Matplotlib's own threads
+        patch(
+            "h5forest.bindings.utils.threading",
+            SimpleNamespace(Thread=_InlineThread),
+        ),
+        patch("h5forest.bindings.utils.WaitIndicator"),
+    ):
+        yield

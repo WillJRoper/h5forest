@@ -22,6 +22,27 @@ import numpy as np
 from h5forest.errors import handle_plugins
 from h5forest.progress import ProgressBar
 
+# Children read synchronously when a group is opened (the root at start-up,
+# or a group the user expands): comfortably more than fit on screen. Any
+# more are loaded in the background (see H5Forest.load_children_in_background)
+CHILD_PRELOAD = 1000
+
+
+def chunk_slices(shape, chunks):
+    """Yield a tuple of slices selecting each chunk of a dataset in turn.
+
+    Args:
+        shape (tuple): The shape of the dataset.
+        chunks (tuple): The chunk shape of the dataset.
+    """
+    counts = [-(-s // c) for s, c in zip(shape, chunks)]
+    for index in np.ndindex(*counts):
+        yield tuple(
+            slice(i * c, min((i + 1) * c, s))
+            for i, c, s in zip(index, chunks, shape)
+        )
+
+
 try:
     import hdf5plugin as _  # noqa: F401 hdf5plugin is not used directly. Importing it is enough.
 except ImportError:
@@ -135,26 +156,32 @@ class Node:
         # Store the type of the obj
         self.obj_type = type(obj)
 
-        # Store whether the node is a group or dataset
-        if isinstance(obj, h5py.Group):
-            self.is_group = True
-            self.is_dataset = False
+        # Store whether the node is a dataset. Anything else (groups, but also
+        # named datatypes and broken links) is treated like a group, so the
+        # "not a Dataset" guards on dataset operations still apply to it
+        self.is_dataset = isinstance(obj, h5py.Dataset)
+        self.is_group = not self.is_dataset
+        if isinstance(obj, (h5py.Group, h5py.Dataset)):
+            self.kind = "Group" if self.is_group else "Dataset"
+        elif isinstance(obj, h5py.Datatype):
+            self.kind = "Datatype"
         else:
-            self.is_group = False
-            self.is_dataset = True
+            self.kind = "Broken link"
 
         # Does this node have children?
-        if self.is_group:
+        if isinstance(obj, h5py.Group):
             self.nr_child = len(obj.keys())
             self.has_children = bool(self.nr_child > 0)
         else:
             self.nr_child = 0
             self.has_children = False
 
-        # Does this node have attributes?
-        self.nr_attrs = len(obj.attrs.keys())
+        # Does this node have attributes? (link objects have none). Only
+        # count them here, the values are read on first use (see ``attrs``)
+        # so expanding a group with many children stays fast
+        self.nr_attrs = len(getattr(obj, "attrs", ()))
         self.has_attrs = bool(self.nr_attrs > 0)
-        self.attrs = {key: obj.attrs[key] for key in obj.attrs.keys()}
+        self._attrs = None
 
         # For a dataset we can get a bunch of metadata to display
         if self.is_dataset:
@@ -164,15 +191,7 @@ class Node:
             self.compression = obj.compression
             self.compression_opts = obj.compression_opts
             self.chunks = obj.chunks if obj.chunks is not None else obj.shape
-            self.is_chunked = obj.chunks != obj.shape
-            self.n_chunks = (
-                1
-                if not self.is_chunked
-                else (
-                    int(np.ceil(s / c))
-                    for s, c in zip(self.shape, self.chunks)
-                )
-            )
+            self.is_chunked = obj.chunks is not None
             self.fillvalue = obj.fillvalue
             self.nbytes = obj.nbytes
             self.ndim = obj.ndim
@@ -194,11 +213,34 @@ class Node:
 
         # Define a flags for syntax highlighting
         self.is_under_cursor = False
-        self.is_highlighted = False
 
         # Start with the root node open
+        # Children not read yet (see open_node), and a counter bumped each
+        # time this node is closed so a background load of its children can
+        # tell its results are stale
+        self.unloaded_keys = []
+        self.generation = 0
+
+        # Start with the root open; only the first CHILD_PRELOAD children are
+        # read now so files with huge numbers of root groups open quickly
         if self.depth == 0:
-            self.open_node()
+            self.open_lazily()
+
+    @property
+    def attrs(self):
+        """Return the node's attributes, reading them on first access.
+
+        Returns:
+            dict:
+                The attribute names and values.
+        """
+        if self._attrs is None:
+            if not self.has_attrs:
+                self._attrs = {}
+            else:
+                with h5py.File(self.filepath, "r") as hdf:
+                    self._attrs = dict(hdf[self.path].attrs.items())
+        return self._attrs
 
     @property
     def is_expanded(self):
@@ -247,18 +289,63 @@ class Node:
 
         return out
 
-    def open_node(self):
-        """Open the node of the HDF5 file."""
+    def _make_child(self, group, key):
+        """Return the child Node for ``key`` of the open h5py ``group``."""
+        # A dangling soft link or missing external file cannot be opened;
+        # show the link itself rather than aborting the expansion half way
+        try:
+            child = group[key]
+        except (KeyError, OSError):
+            child = group.get(key, getlink=True)
+        return Node(key, child, self.filepath, parent=self)
+
+    def open_node(self, limit=None):
+        """Open the node of the HDF5 file.
+
+        Args:
+            limit (int, optional):
+                Load at most this many children now. The keys of the rest
+                are kept in ``unloaded_keys`` for ``load_remaining_children``.
+        """
         if self.is_dataset:
             raise ValueError("Cannot open a dataset as a group.")
 
+        self.unloaded_keys = []
+        if self.nr_child == 0:
+            return
         with h5py.File(self.filepath, "r") as hdf:
-            if self.nr_child > 0:
-                for key in hdf[self.path].keys():
-                    child = hdf[f"{self.path}/{key}"]
-                    self.children.append(
-                        Node(key, child, self.filepath, parent=self)
-                    )
+            group = hdf[self.path]
+            keys = list(group.keys())
+            if limit is not None:
+                keys, self.unloaded_keys = keys[:limit], keys[limit:]
+            self.children.extend(self._make_child(group, key) for key in keys)
+
+    def open_lazily(self):
+        """Open the group reading only its first ``CHILD_PRELOAD`` children.
+
+        The rest are left in ``unloaded_keys`` for a background load.
+        """
+        self.open_node(limit=CHILD_PRELOAD)
+
+    def load_remaining_children(self, batch_size):
+        """Build the children ``open_node(limit=...)`` left unloaded.
+
+        Yields lists of at most ``batch_size`` new Nodes. They are *not*
+        attached to this node; the caller does that (on the UI thread), so
+        this generator can safely run in a worker thread.
+
+        Args:
+            batch_size (int):
+                The number of children per batch.
+        """
+        keys, self.unloaded_keys = self.unloaded_keys, []
+        with h5py.File(self.filepath, "r") as hdf:
+            group = hdf[self.path]
+            for start in range(0, len(keys), batch_size):
+                yield [
+                    self._make_child(group, key)
+                    for key in keys[start : start + batch_size]
+                ]
 
     def close_node(self):
         """Close the node of the HDF5 file."""
@@ -266,6 +353,8 @@ class Node:
         for child in self.children:
             child.close_node()
         self.children = []
+        self.unloaded_keys = []
+        self.generation += 1
 
     def _get_meta_text(self):
         """
@@ -275,10 +364,7 @@ class Node:
             str:
                 The metadata text for the node.
         """
-        if self.is_group:
-            text = f"Group:              {self.print_path}\n"
-        else:
-            text = f"Dataset:            {self.print_path}\n"
+        text = f"{self.kind + ':':<20}{self.print_path}\n"
 
         # For a group there isn't much to display
         if self.is_group:
@@ -394,26 +480,32 @@ class Node:
                     truncated = ""
 
                 else:
-                    # Divide the max count by the number of dimensions
-                    dim_count = max_count // dataset.ndim
-
-                    # Work out how many elements we can read and display
+                    # Share max_count between the axes, giving short axes
+                    # only what they have so e.g. (1, 10**6) shows 1000
+                    # values rather than 32
                     slices = []
-                    for dim in dataset.shape:
-                        slices.append(slice(0, dim_count))
-
-                    data_subset = dataset[tuple(slices)]
+                    remaining = max_count
+                    for i, dim in enumerate(dataset.shape):
+                        axes_left = dataset.ndim - i
+                        take = min(
+                            dim, max(1, round(remaining ** (1 / axes_left)))
+                        )
+                        slices.append(slice(0, take))
+                        remaining = max(1, remaining // take)
+                    slices = tuple(slices)
+                    data_subset = dataset[slices]
 
                     # Flag in the header we are only showing a truncated view
                     truncated = (
-                        f"\n\nShowing {max_count}/{dataset.size} elements."
+                        f"\n\nShowing {data_subset.size}/{dataset.size} "
+                        "elements."
                     )
 
                 # Combine path and data for output
                 return str(data_subset) + truncated
 
     @handle_plugins
-    def get_min_max(self):
+    def get_min_max(self, use_chunks=True):
         """
         Return the minimum and maximum values of the dataset.
 
@@ -423,57 +515,62 @@ class Node:
         and read in the data in manageable chunks and compute the
         minimum and maximum values on the fly.
 
+        Args:
+            use_chunks (bool):
+                Read chunk by chunk when the dataset is chunked. If False the
+                whole dataset is read at once.
+
         Returns:
             tuple:
                 The minimum and maximum values of the dataset.
         """
         if self.is_group:
             return None, None
+        elif self.size == 0:
+            return np.nan, np.nan
         else:
             with h5py.File(self.filepath, "r") as hdf:
                 dataset = hdf[self.path]
 
-                # If chunks and shape are equal just get the min and max
-                if not self.is_chunked:
-                    arr = dataset[:]
-                    return arr.min(), arr.max()
+                # Not chunking: read everything (``[()]`` also works for
+                # scalar datasets, unlike ``[:]``)
+                if not (use_chunks and self.is_chunked):
+                    arr = dataset[()]
+                    return np.nanmin(arr), np.nanmax(arr)
 
                 # OK, we have chunks, lets use them to avoid loading too
                 # much. behaviours
                 # based on dimensions
 
                 # For 1D arrays we can just loop getting the min and max.
-                # Define the initial min and max
-                min_val = np.inf
-                max_val = -np.inf
+                # Start from the first chunk rather than +/-inf so integer
+                # data keeps its exact dtype
+                min_val = None
+                max_val = None
 
                 # Loop over all possible chunks
                 with ProgressBar(total=self.size, description="Min/Max") as pb:
-                    for chunk_index in np.ndindex(*self.n_chunks):
-                        # Get the current slice for each dimension
-                        slices = tuple(
-                            slice(
-                                c_idx * c_size,
-                                min((c_idx + 1) * c_size, s),
-                            )
-                            for c_idx, c_size, s in zip(
-                                chunk_index, self.chunks, self.shape
-                            )
-                        )
-
+                    for slices in chunk_slices(self.shape, self.chunks):
                         # Read the chunk data
                         chunk_data = dataset[slices]
 
-                        # Get the minimum and maximum
-                        min_val = np.min((min_val, np.min(chunk_data)))
-                        max_val = np.max((max_val, np.max(chunk_data)))
+                        # Get the minimum and maximum, ignoring NaNs (fmin
+                        # and fmax prefer the non-NaN argument)
+                        if chunk_data.size:
+                            cmin = np.nanmin(chunk_data)
+                            cmax = np.nanmax(chunk_data)
+                            if min_val is None:
+                                min_val, max_val = cmin, cmax
+                            else:
+                                min_val = np.fmin(min_val, cmin)
+                                max_val = np.fmax(max_val, cmax)
 
                         pb.advance(step=chunk_data.size)
 
                 return min_val, max_val
 
     @handle_plugins
-    def get_mean(self):
+    def get_mean(self, use_chunks=True):
         """
         Return the mean of the dataset values.
 
@@ -483,20 +580,27 @@ class Node:
         and read in the data in manageable chunks and compute the mean value
         on the fly.
 
+        Args:
+            use_chunks (bool):
+                Read chunk by chunk when the dataset is chunked. If False the
+                whole dataset is read at once.
+
         Returns:
             float:
                 The mean of the dataset values.
         """
         if self.is_group:
             return None, None
+        elif self.size == 0:
+            return np.nan
         else:
             with h5py.File(self.filepath, "r") as hdf:
                 dataset = hdf[self.path]
 
-                # If chunks and shape are equal just get the min and max
-                if not self.is_chunked:
-                    arr = dataset[:]
-                    return arr.mean()
+                # Not chunking: read everything (``[()]`` also works for
+                # scalar datasets, unlike ``[:]``)
+                if not (use_chunks and self.is_chunked):
+                    return dataset[()].mean()
 
                 # OK, we have chunks, lets use them to make sure we don't load
                 # too much into memory. Now we need to have slightly
@@ -507,25 +611,12 @@ class Node:
 
                 # Loop over all possible chunks
                 with ProgressBar(total=self.size, description="Mean") as pb:
-                    for chunk_index in np.ndindex(*self.n_chunks):
-                        # Get the current slice for each dimension
-                        slices = tuple(
-                            slice(
-                                c_idx * c_size,
-                                min((c_idx + 1) * c_size, s),
-                            )
-                            for c_idx, c_size, s in zip(
-                                chunk_index, self.chunks, self.shape
-                            )
-                        )
-
+                    for slices in chunk_slices(self.shape, self.chunks):
                         # Read the chunk data
                         chunk_data = dataset[slices]
 
-                        # Get the sum
-                        val_sum += np.sum(
-                            chunk_data,
-                        )
+                        # Sum in float64 so small dtypes cannot overflow
+                        val_sum += np.sum(chunk_data, dtype=np.float64)
 
                         pb.advance(step=chunk_data.size)
 
@@ -533,7 +624,7 @@ class Node:
                 return val_sum / (self.size)
 
     @handle_plugins
-    def get_std(self):
+    def get_std(self, use_chunks=True):
         """
         Return the standard deviation of the dataset values.
 
@@ -544,52 +635,54 @@ class Node:
         and read in the data in manageable chunks and compute the standard
         deviation on the fly.
 
+        Args:
+            use_chunks (bool):
+                Read chunk by chunk when the dataset is chunked. If False the
+                whole dataset is read at once.
+
         Returns:
             float:
                 The standard deviation of the dataset values.
         """
         if self.is_group:
             return None, None
+        elif self.size == 0:
+            return np.nan
         else:
             with h5py.File(self.filepath, "r") as hdf:
                 dataset = hdf[self.path]
 
-                # If chunks and shape are equal just get the min and max
-                if not self.is_chunked:
-                    arr = dataset[:]
-                    return arr.std()
+                # Not chunking: read everything (``[()]`` also works for
+                # scalar datasets, unlike ``[:]``)
+                if not (use_chunks and self.is_chunked):
+                    return dataset[()].std()
 
                 # OK, we have chunks, lets use them to make sure we don't load
                 # too much into memory.
 
-                # Define initial sum
-                val_sum = 0
-                spu_val_sum = 0
+                # Combine per-chunk mean and variance (Chan et al.) in
+                # float64 so integer data cannot overflow and large offsets
+                # do not cancel catastrophically
+                count = 0
+                mean = 0.0
+                m2 = 0.0
 
                 # Loop over all possible chunks
                 with ProgressBar(total=self.size, description="StDev") as pb:
-                    for chunk_index in np.ndindex(*self.n_chunks):
-                        # Get the current slice for each dimension
-                        slices = tuple(
-                            slice(
-                                c_idx * c_size,
-                                min((c_idx + 1) * c_size, s),
-                            )
-                            for c_idx, c_size, s in zip(
-                                chunk_index, self.chunks, self.shape
-                            )
-                        )
+                    for slices in chunk_slices(self.shape, self.chunks):
+                        # Chunks are never empty: empty datasets returned
+                        # above
+                        chunk_data = dataset[slices].astype(np.float64)
+                        n = chunk_data.size
+                        chunk_mean = chunk_data.mean()
+                        delta = chunk_mean - mean
+                        total = count + n
+                        mean += delta * n / total
+                        m2 += ((chunk_data - chunk_mean) ** 2).sum()
+                        m2 += delta**2 * count * n / total
+                        count = total
 
-                        # Read the chunk data
-                        chunk_data = dataset[slices]
-
-                        # Get the sum and sum of squares
-                        val_sum += np.sum(chunk_data)
-                        spu_val_sum += np.sum(chunk_data**2)
-
-                        pb.advance(step=chunk_data.size)
+                        pb.advance(step=n)
 
                 # Return the standard deviation
-                return np.sqrt(
-                    (spu_val_sum / self.size) - (val_sum / self.size) ** 2
-                )
+                return np.sqrt(m2 / count)

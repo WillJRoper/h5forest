@@ -34,8 +34,6 @@ class TreeProcessor(Processor):
 
             if node.is_group:
                 style += " class:group"
-            if node.is_highlighted:
-                style += " class:highlighted"
             if node.is_under_cursor:
                 style += " class:under_cursor"
 
@@ -113,6 +111,8 @@ class Tree:
 
         # Store the original tree state for search restoration
         self.original_tree_text = None
+        # Groups opened by a search, closed again when the tree is restored
+        self.search_opened_nodes = []
         self.original_tree_text_split = None
         self.original_nodes_by_row = None
 
@@ -129,67 +129,15 @@ class Tree:
         """Return the height of the tree text."""
         return len(self.nodes_by_row)
 
-    @property
-    def width(self):
-        """
-        Return the width of the tree text.
-
-        Note that this works because every line is padded with spaces to
-        the same length.
-        """
-        return len(self.tree_text_split[0])
-
-    def parse_level(self, parent):
-        """
-        Open the parent group.
-
-        This will populate the children dict on the node which will be parsed
-        later when a text representation is requested updating the tree.
-
-        Args:
-            parent (Node):
-                The parent node to open.
-        """
-        # Open this group
-        parent.open_node()
-
-    def _get_tree_text_recursive(self, current_node, text, nodes_by_row):
-        """
-        Parse the open nodes to produce the text tree representation.
-
-        This will recurse through the open nodes constructing the output.
-
-        Args:
-            current_node (Node):
-                The current node to parse.
-            text (str):
-                The current text representation of the tree.
-            nodes_by_row (list):
-                A list containing the nodes where the index is the row
-                they are on in the text representation.
-
-        Returns:
-            str:
-                The text representation of the tree.
-            list:
-                A list containing the nodes where the index is the row
-                they are on in the text representation.
-        """
-        # Add this nodes representation
-        text += f"{current_node.to_tree_text()}\n"
-
-        # Append this node to the by row list
-        nodes_by_row.append(current_node)
-
-        # And include any children
-        for child in current_node.children:
-            text, nodes_by_row = self._get_tree_text_recursive(
-                child,
-                text,
-                nodes_by_row,
-            )
-
-        return text, nodes_by_row
+    def _visible_nodes(self):
+        """Yield the open nodes in display order (depth first)."""
+        # Iterative rather than recursive: deep files cannot hit the
+        # recursion limit, and nothing is re-copied per level
+        stack = [self.root]
+        while stack:
+            node = stack.pop()
+            yield node
+            stack.extend(reversed(node.children))
 
     def get_tree_text(self):
         """
@@ -204,22 +152,59 @@ class Tree:
             str:
                 The text representation of the tree.
         """
-        text = ""
-        nodes_by_row = []
-        text, nodes_by_row = self._get_tree_text_recursive(
-            self.root,
-            text,
-            nodes_by_row,
-        )
+        # Build a list of lines and join once; growing one string with +=
+        # was quadratic and took seconds for files with 100k+ root groups
+        self.nodes_by_row = list(self._visible_nodes())
+        self.tree_text_split = [
+            node.to_tree_text() for node in self.nodes_by_row
+        ]
+        self.tree_text = "\n".join(self.tree_text_split) + "\n"
+        self.tree_text_split.append("")
 
-        # Store the nodes by row
-        self.nodes_by_row = nodes_by_row
+        return self.tree_text
 
-        # Store the tree text
-        self.tree_text = text
-        self.tree_text_split = text.split("\n")
+    def append_children(self, parent, nodes):
+        """Attach children of ``parent`` that were loaded in the background.
 
-        return text
+        They go after the rows of the parent's subtree that are already
+        shown. While a search filter is shown they are only attached to the
+        parent, appearing when the search ends (restore_tree rebuilds).
+
+        Args:
+            parent (Node):
+                The open group the children belong to.
+            nodes (list):
+                The new child Nodes.
+
+        Returns:
+            int or None:
+                The row the new rows were inserted at, or None if the
+                displayed tree did not change.
+        """
+        parent.children.extend(nodes)
+        if self.original_tree_text is not None:
+            return None
+
+        rows = self.nodes_by_row
+        split = self.tree_text_split
+        # The text ends with a newline, i.e. a trailing empty line
+        last = len(split) - 1 if split and split[-1] == "" else len(split)
+
+        if parent is self.root:
+            # Root children always come last
+            end = last
+        else:
+            try:
+                end = rows.index(parent) + 1
+            except ValueError:
+                return None  # not displayed
+            while end < len(rows) and rows[end].depth > parent.depth:
+                end += 1
+
+        rows[end:end] = nodes
+        split[end:end] = [node.to_tree_text() for node in nodes]
+        self.tree_text = "\n".join(split)
+        return end
 
     def update_tree_text(self, parent, current_row):
         """
@@ -231,8 +216,9 @@ class Tree:
             current_row (int):
                 The row in the tree text where the parent is.
         """
-        # Open the parent
-        self.parse_level(parent)
+        # Open the parent (huge groups only load their first children now;
+        # H5Forest.load_children_in_background fetches the rest)
+        parent.open_lazily()
 
         # Update the parent node to reflect that it is now open
         self.tree_text_split[current_row] = parent.to_tree_text()
@@ -271,12 +257,15 @@ class Tree:
         # row list
 
         # We can do this by removing everything between the node and the next
-        # node at the same depth
-        for i, n in enumerate(self.nodes_by_row[current_row + 1 :]):
-            if n.depth <= node.depth:
-                break
-            del self.nodes_by_row[current_row + 1]
-            del self.tree_text_split[current_row + 1]
+        # node at the same depth (in one slice, not row by row)
+        end = current_row + 1
+        while (
+            end < len(self.nodes_by_row)
+            and self.nodes_by_row[end].depth > node.depth
+        ):
+            end += 1
+        del self.nodes_by_row[current_row + 1 : end]
+        del self.tree_text_split[current_row + 1 : end]
 
         # Update the parent node to reflect that it is now closed
         self.tree_text_split[current_row] = node.to_tree_text()
@@ -528,8 +517,9 @@ class Tree:
 
             # If this node is in paths to include and is a group, open it
             if node.depth == 0 or node_search_path in paths_to_include:
-                if node.is_group and not node.is_expanded:
+                if node.has_children and not node.is_expanded:
                     node.open_node()
+                    self.search_opened_nodes.append(node)
 
                 # Recursively process children
                 for child in node.children:
@@ -538,15 +528,16 @@ class Tree:
         _recursive_open(self.root)
 
     def restore_tree(self):
-        """Restore the original tree state before filtering."""
+        """Restore the unfiltered tree after a search."""
         if self.original_tree_text is not None:
-            self.tree_text = self.original_tree_text
-            self.tree_text_split = self.original_tree_text_split.copy()
-            self.nodes_by_row = self.original_nodes_by_row.copy()
-
-            # Clear all highlighting
-            for node in self.nodes_by_row:
-                node.is_highlighted = False
+            # Close groups the search opened, then rebuild from what is
+            # actually open. Groups the user opened or closed while the
+            # filtered view was shown are respected, and root children
+            # loaded in the background meanwhile are included.
+            for node in reversed(self.search_opened_nodes):
+                node.close_node()
+            self.search_opened_nodes = []
+            self.get_tree_text()
 
             # Clear saved state
             self.original_tree_text = None

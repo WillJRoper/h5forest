@@ -38,6 +38,9 @@ class ProgressBar:
             The text area to display the progress bar in.
     """
 
+    # Bars currently shown (only touched on the UI thread)
+    _active = 0
+
     def __init__(self, total, description=""):
         """
         Initialize the progress bar.
@@ -55,7 +58,9 @@ class ProgressBar:
         self.forest = H5Forest()
         self.text_area = self.forest.progress_bar_content
 
-        self.forest.flag_progress_bar = True
+        # Last whole percentage drawn (redraw only when it changes, so a
+        # dataset with very many chunks cannot flood the UI event loop)
+        self._shown_percent = None
 
     def update_progress(self, step):
         """
@@ -68,9 +73,18 @@ class ProgressBar:
         # Increment the step
         self.current_step += step
 
+        # An empty dataset has nothing to do, so it is immediately complete
+        fraction = (
+            self.current_step / self.total_steps if self.total_steps else 1.0
+        )
+        percent = int(fraction * 100)
+        if percent == self._shown_percent:
+            return
+        self._shown_percent = percent
+
         # Define the text that'll appear at the end
         back = (
-            f"{self.current_step / self.total_steps * 100:.2f}% "
+            f"{fraction * 100:.2f}% "
             f"({self.current_step}/{self.total_steps})"
             f" [{self.description}]"
         )
@@ -79,18 +93,35 @@ class ProgressBar:
         bar_length = self.max_length - len(back) - 3
 
         # Work out how many characters should be filled
-        filled_length = int(bar_length * self.current_step // self.total_steps)
+        filled_length = int(bar_length * fraction)
 
         # Define the bar
         bar = "█" * filled_length + " " * (bar_length - filled_length)
 
-        # Update the text area
-        self.text_area.text = f"{bar} | {back}"
+        # Update the text area (on the UI thread, we may be in a worker)
+        self.forest.call_in_ui(self._render, f"{bar} | {back}")
+
+    def _render(self, text):
+        """Show the bar text (UI thread only)."""
+        self.text_area.text = text
+        self.forest.app.invalidate()
+
+    def _set_visible(self, visible):
+        """Show or hide the progress panel (UI thread only).
+
+        Several bars can run at once (e.g. a statistic and a histogram), so
+        count them and only hide the panel when the last one finishes.
+        """
+        ProgressBar._active += 1 if visible else -1
+        ProgressBar._active = max(ProgressBar._active, 0)
+        self.forest.flag_progress_bar = ProgressBar._active > 0
         self.forest.app.invalidate()
 
     def __enter__(self):
         """Begin the progress bar."""
-        # Initialize the progress display
+        # Only show the bar once we are inside the block, so __exit__ is
+        # guaranteed to hide it again
+        self.forest.call_in_ui(self._set_visible, True)
         self.update_progress(step=0)
         return self
 
@@ -107,14 +138,14 @@ class ProgressBar:
                 The traceback.
         """
         # Ensure the progress bar shows as complete
-        self.update_progress(self.total_steps)
+        self.update_progress(self.total_steps - self.current_step)
 
         # Reset the progress bar for potential reuse
         self.current_step = 0
+        self._shown_percent = None
 
         # Cleanup and final update if necessary
-        self.forest.flag_progress_bar = False
-        self.forest.app.invalidate()
+        self.forest.call_in_ui(self._set_visible, False)
 
     def advance(self, step=1):
         """Advance the progress bar."""

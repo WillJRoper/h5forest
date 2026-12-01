@@ -39,6 +39,7 @@ from h5forest.bindings.jump_funcs import (
 from h5forest.bindings.normal_funcs import (
     copy_key,
     dataset_leader_mode,
+    dismiss_message,
     exit_app,
     exit_leader_mode,
     goto_leader_mode,
@@ -144,12 +145,28 @@ class H5KeyBindings:
             "normal_mode",
             "expand_attributes",
         )
+        self.dismiss_message_key = self.config.get_keymap(
+            "normal_mode",
+            "dismiss_message",
+        )
 
-        # Tree keys
+        # Tree keys. "expand/collapse" is the legacy name for "expand"; both
+        # are in every config (missing keys are filled in from defaults), so
+        # the legacy one only wins if the user changed it and not "expand"
         self.expand_collapse_key = self.config.get_keymap(
+            "tree_navigation",
+            "expand",
+        )
+        legacy_expand_key = self.config.get_keymap(
             "tree_navigation",
             "expand/collapse",
         )
+        if self.expand_collapse_key == self.config.get_default_keymap(
+            "tree_navigation", "expand"
+        ) and legacy_expand_key != self.config.get_default_keymap(
+            "tree_navigation", "expand/collapse"
+        ):
+            self.expand_collapse_key = legacy_expand_key
         self.jump_up_key = self.config.get_keymap(
             "tree_navigation",
             "jump_up_10",
@@ -383,9 +400,16 @@ class H5KeyBindings:
         self.expand_attrs_label = Label(
             f"{translate_key_label(self.toggle_attrs_key)} → Expand Attributes"
         )
+        self.dismiss_message_label = Label(
+            f"{translate_key_label(self.dismiss_message_key)} → "
+            "Dismiss Message"
+        )
         self.shrink_attrs_label = Label(
             f"{translate_key_label(self.toggle_attrs_key)} → Shrink Attributes"
         )
+
+        # Shown while a y/n question is open
+        self.prompt_answer_label = Label("y/n → Answer   ESC → Cancel")
 
         # Tree labels
         self.expand_collapse_label = Label(
@@ -531,7 +555,14 @@ class H5KeyBindings:
         # Normal mode filters
         self.filter_normal_mode = lambda: app.flag_normal_mode
         self.filter_not_normal_mode = lambda: not app.flag_normal_mode
-        self.filter_not_searching = lambda: not app.flag_search_mode
+        # Motion keys must not fire while the user is typing text, otherwise
+        # vim keys (h/j/k/l) can never be entered into a prompt
+        self.filter_not_searching = lambda: (
+            not (
+                app.flag_search_mode
+                or app.app.layout.has_focus(app.mini_buffer_content)
+            )
+        )
         self.filter_tree_focus = lambda: app.tree_has_focus
         self.filter_expanded_attrs = lambda: (
             app.flag_expanded_attrs and self.filter_tree_focus()
@@ -540,6 +571,13 @@ class H5KeyBindings:
             not app.flag_expanded_attrs and self.filter_tree_focus()
         )
         self.filter_dataset_mode = lambda: app.flag_dataset_mode
+        # A message is on screen and the user is not typing into a prompt
+        self.filter_message_shown = lambda: (
+            len(app.mini_buffer_content.text) > 0
+            and not app.app.layout.has_focus(app.mini_buffer_content)
+            and not app.flag_in_prompt
+            and not app._flag_search_mode
+        )
         self.filter_dataset_values_shown = lambda: (
             app.flag_dataset_mode and app.dataset_values_has_content
         )
@@ -576,7 +614,14 @@ class H5KeyBindings:
             filter_lambda (callable): A lambda function that returns a boolean
                 indicating whether the binding should be active.
         """
-        self.app.kb.add(key, filter=Condition(filter_lambda))(function)
+        # While a y/n question is open only its own keys (y/n/Esc) work, so
+        # e.g. "q" cannot leave the question half answered
+        self.app.kb.add(
+            key,
+            filter=Condition(
+                lambda: not self.app.flag_in_prompt and filter_lambda()
+            ),
+        )(function)
 
     def _init_normal_mode_bindings(self):
         """Initialise normal mode keybindings."""
@@ -640,6 +685,13 @@ class H5KeyBindings:
             self.quit_key,
             exit_leader_mode,
             self.filter_not_normal_mode,
+        )
+
+        # Bind dismissing the message box (active in any mode)
+        self.bind_function(
+            self.dismiss_message_key,
+            dismiss_message,
+            self.filter_message_shown,
         )
 
     def _init_motion_bindings(self):
@@ -983,6 +1035,10 @@ class H5KeyBindings:
 
     def get_current_hotkeys(self):
         """Get the current hotkeys based on application state."""
+        # While a y/n question is open only its answers apply
+        if self.app.flag_in_prompt:
+            return DynamicLabelLayout([self.prompt_answer_label])
+
         # Initialise a list in which we will store the hotkey labels to show
         # Note that order matters here as it defines the order in which the
         # hotkeys are shown in the UI
@@ -1083,6 +1139,10 @@ class H5KeyBindings:
             if self.filter_have_plot_data():
                 hotkeys.append(self.show_plot_label)
                 hotkeys.append(self.save_plot_label)
+
+        # Show how to close the message box while a message is visible
+        if self.filter_message_shown():
+            hotkeys.append(self.dismiss_message_label)
 
         # Show the quit key in normal mode
         if self.filter_normal_mode():

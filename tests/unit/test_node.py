@@ -229,14 +229,11 @@ class TestNodeState:
             root = Node("test_file", f, temp_h5_file)
 
             # Initial state
-            assert not root.is_highlighted
             assert not root.is_under_cursor
 
             # Can be set
-            root.is_highlighted = True
             root.is_under_cursor = True
 
-            assert root.is_highlighted
             assert root.is_under_cursor
 
     def test_root_node_auto_opens(self, temp_h5_file):

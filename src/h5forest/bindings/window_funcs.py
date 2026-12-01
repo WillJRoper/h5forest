@@ -45,6 +45,12 @@ def move_values(event):
     # Access the application instance
     app = H5Forest()
 
+    # Focusing a hidden pane would strand the user with no visible focus
+    if not app.flag_values_visible:
+        app.print("No values are shown (use dataset mode to show them)")
+        app.return_to_normal_mode()
+        return
+
     # Move focus to the values
     app.shift_focus(app.values_content)
     app.return_to_normal_mode()

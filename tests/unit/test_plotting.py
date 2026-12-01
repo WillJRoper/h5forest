@@ -1,6 +1,8 @@
 """Comprehensive unit tests for h5forest.plotting module."""
 
+import contextlib
 import tempfile
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import h5py
@@ -13,6 +15,37 @@ from h5forest.plotting import (
     PlotThread,
     ScatterPlotter,
 )
+
+
+class _InlineThread:
+    """Stand-in for threading.Thread that runs its target on start()."""
+
+    def __init__(self, target, daemon=None):
+        self.target = target
+
+    def start(self):
+        self.target()
+
+
+_FAKE_THREADING = SimpleNamespace(Thread=_InlineThread)
+
+
+@contextlib.contextmanager
+def inline_background(forest=None):
+    """Run background plotting inline: worker and UI hand-off both."""
+    forest = forest or Mock()
+    forest.call_in_ui.side_effect = lambda f, *a: f(*a)
+    with (
+        # Replace only this module's view of threading: patching
+        # threading.Thread itself would also hit Matplotlib's own threads
+        patch(
+            "h5forest.plotting.threading",
+            SimpleNamespace(Thread=_InlineThread),
+        ),
+        patch("h5forest.h5_forest.H5Forest", return_value=forest),
+        patch("h5forest.utils.WaitIndicator"),
+    ):
+        yield forest
 
 
 class TestPlotter:
@@ -224,62 +257,79 @@ class TestPlotter:
 
     @patch("h5forest.plotting.plt.show")
     def test_plot_and_show(self, mock_show):
-        """Test plot_and_show method."""
+        """Data is prepared in the worker, drawn and shown on the UI side."""
         plotter = Plotter()
-        plotter._plot = Mock()
+        plotter._prepare = Mock(return_value="data")
+        plotter._draw = Mock(return_value=True)
 
-        text = "test plot text"
-        plotter.plot_and_show(text, use_chunks=False)
+        with inline_background():
+            plotter.plot_and_show("test plot text", use_chunks=False)
 
-        plotter._plot.assert_called_once_with(text, use_chunks=False)
+        plotter._prepare.assert_called_once_with("test plot text", False)
+        plotter._draw.assert_called_once_with("test plot text", "data")
         mock_show.assert_called_once()
 
     @patch("h5forest.plotting.plt.show")
     def test_plot_and_show_skips_incomplete_plot(self, mock_show):
-        """Test that a validation failure does not open an empty figure."""
+        """Validation failures never open an empty figure."""
         plotter = Plotter()
-        plotter._plot = Mock(return_value=False)
+        plotter._prepare = Mock(return_value=None)
+        plotter._draw = Mock(return_value=True)
+        with inline_background():
+            plotter.plot_and_show("test plot text")
+        plotter._draw.assert_not_called()
 
-        plotter.plot_and_show("test plot text")
-
+        plotter._prepare = Mock(return_value="data")
+        plotter._draw = Mock(return_value=False)
+        with inline_background():
+            plotter.plot_and_show("test plot text")
         mock_show.assert_not_called()
 
     @patch("h5forest.plotting.plt.show")
-    @patch("h5forest.h5_forest.H5Forest")
-    def test_plot_and_show_catches_worker_error(
-        self, mock_forest_class, mock_show
-    ):
-        """Test that propagated worker errors reach the UI error handler."""
-        mock_forest = Mock()
-        mock_forest_class.return_value = mock_forest
+    def test_plot_and_show_catches_worker_error(self, mock_show):
+        """Errors in the worker are reported, not raised."""
         plotter = Plotter()
-        plotter._plot = Mock(side_effect=ValueError("worker failed"))
+        plotter._prepare = Mock(side_effect=ValueError("worker failed"))
 
-        plotter.plot_and_show("test plot text")
+        with inline_background() as forest:
+            plotter.plot_and_show("test plot text")
 
-        mock_forest.print.assert_called_once()
-        assert "worker failed" in mock_forest.print.call_args[0][0]
+        forest.print.assert_called_once()
+        assert "worker failed" in forest.print.call_args[0][0]
         mock_show.assert_not_called()
 
-    @patch("h5forest.plotting.Path.cwd")
-    @patch("h5forest.h5_forest.H5Forest")
-    def test_plot_and_save(self, mock_forest_class, mock_cwd):
-        """Test plot_and_save method."""
-        mock_cwd.return_value = Mock(__str__=Mock(return_value="/tmp"))
-        mock_forest = Mock()
-        mock_forest.user_input = "/tmp/test.png"
-        mock_forest_class.return_value = mock_forest
+    def test_plot_and_show_does_not_block(self):
+        """plot_and_show returns before the (slow) read finishes."""
+        import threading
 
+        release = threading.Event()
         plotter = Plotter()
-        plotter._plot = Mock()
-        plotter.fig = Mock()
-        plotter.fig.savefig = Mock()
+        plotter._prepare = Mock(side_effect=lambda *a: release.wait(5))
+        plotter._draw = Mock(return_value=False)
 
-        text = "test plot text"
-        plotter.plot_and_save(text, use_chunks=False)
+        forest = Mock()
+        with (
+            patch("h5forest.h5_forest.H5Forest", return_value=forest),
+            patch("h5forest.utils.WaitIndicator"),
+        ):
+            plotter.plot_and_show("text")
+            # Still reading in the background
+            plotter._draw.assert_not_called()
+            release.set()
 
-        plotter._plot.assert_called_once_with(text, use_chunks=False)
-        mock_forest.input.assert_called_once()
+    @patch("h5forest.plotting.Path.cwd")
+    def test_plot_and_save(self, mock_cwd):
+        """Test plot_and_save asks for a path once the figure is drawn."""
+        mock_cwd.return_value = Mock(__str__=Mock(return_value="/tmp"))
+        plotter = Plotter()
+        plotter._prepare = Mock(return_value="data")
+        plotter._draw = Mock(return_value=True)
+
+        with inline_background() as forest:
+            plotter.plot_and_save("test plot text", use_chunks=False)
+
+        plotter._prepare.assert_called_once_with("test plot text", False)
+        forest.input.assert_called_once()
 
 
 class TestScatterPlotter:
@@ -299,11 +349,8 @@ class TestScatterPlotter:
         assert plotter.x_max is None
         assert plotter.y_min is None
         assert plotter.y_max is None
-        assert plotter.x_data is None
-        assert plotter.y_data is None
         assert plotter.assignx_thread is None
         assert plotter.assigny_thread is None
-        assert plotter.plot_thread is None
 
     def test_configured_defaults(self):
         """Test scatter defaults loaded from plotting configuration."""
@@ -491,22 +538,16 @@ class TestScatterPlotter:
         # Set some state
         plotter.plot_params = {"x": "data1", "y": "data2"}
         plotter.plot_text = "modified text"
-        plotter.count_density = [1, 2, 3]
-        plotter.sum_density = [4, 5, 6]
-        plotter.mean_density = [7, 8, 9]
-        plotter.xs = [1, 2, 3]
-        plotter.ys = [4, 5, 6]
+        plotter.x_min, plotter.x_max = 1, 2
+        plotter.y_min, plotter.y_max = 3, 4
 
         result = plotter.reset()
 
         # Verify everything was reset
         assert result == plotter.default_plot_text
         assert plotter.plot_text == plotter.default_plot_text
-        assert plotter.count_density is None
-        assert plotter.sum_density is None
-        assert plotter.mean_density is None
-        assert plotter.xs is None
-        assert plotter.ys is None
+        assert plotter.x_min is None and plotter.x_max is None
+        assert plotter.y_min is None and plotter.y_max is None
         assert plotter.plot_params == {}
 
     @patch("h5forest.plotting.plt.figure")
@@ -700,9 +741,8 @@ class TestScatterPlotter:
 
         plotter._plot(text, use_chunks=True)
 
-        # Verify scatter was called 5 times (once per chunk)
-        # np.ndindex((5,)) gives (0,), (1,), (2,), (3,), (4,) = 5 iterations
-        assert mock_ax.scatter.call_count == 5
+        # Shape (10,) with chunks (5,) is two chunks, one scatter call each
+        assert mock_ax.scatter.call_count == 2
 
     @patch("h5forest.plotting.plt.figure")
     @patch("h5forest.plotting.h5py.File")
@@ -1084,10 +1124,11 @@ class TestScatterPlotterErrorHandling:
         assert "failed to determine y-axis data range" in error_msg
         assert "See error above for details" in error_msg
 
+    @patch("h5forest.plotting.h5py.File")
     @patch("h5forest.h5_forest.H5Forest")
     @patch("h5forest.plotting.plt.figure")
     def test_set_xscale_exception_handling(
-        self, mock_figure, mock_forest_class
+        self, mock_figure, mock_forest_class, mock_h5py_file
     ):
         """Test exception handling when set_xscale fails."""
         mock_forest = Mock()
@@ -1131,10 +1172,11 @@ class TestScatterPlotterErrorHandling:
         assert "Error setting x-scale" in error_msg
         assert "Invalid scale" in error_msg
 
+    @patch("h5forest.plotting.h5py.File")
     @patch("h5forest.h5_forest.H5Forest")
     @patch("h5forest.plotting.plt.figure")
     def test_set_yscale_exception_handling(
-        self, mock_figure, mock_forest_class
+        self, mock_figure, mock_forest_class, mock_h5py_file
     ):
         """Test exception handling when set_yscale fails."""
         mock_forest = Mock()
@@ -1182,15 +1224,9 @@ class TestScatterPlotterErrorHandling:
 class TestHistogramPlotterErrorHandling:
     """Test error handling in HistogramPlotter."""
 
-    @patch("h5forest.plotting.get_app")
     @patch("h5forest.plotting.h5py.File")
-    def test_compute_hist_with_negative_values_log_scale(
-        self, mock_h5py_file, mock_get_app
-    ):
+    def test_compute_hist_with_negative_values_log_scale(self, mock_h5py_file):
         """Test that negative log data propagates out of the worker."""
-        mock_app = Mock()
-        mock_get_app.return_value = mock_app
-
         plotter = HistogramPlotter()
 
         # Create mock node
@@ -1220,15 +1256,9 @@ class TestHistogramPlotterErrorHandling:
 
         assert plotter.compute_hist_thread is None
 
-    @patch("h5forest.plotting.get_app")
     @patch("h5forest.plotting.h5py.File")
-    def test_compute_hist_with_zero_values_log_scale(
-        self, mock_h5py_file, mock_get_app
-    ):
+    def test_compute_hist_with_zero_values_log_scale(self, mock_h5py_file):
         """Test that zero log data propagates out of the worker."""
-        mock_app = Mock()
-        mock_get_app.return_value = mock_app
-
         plotter = HistogramPlotter()
 
         # Create mock node
@@ -1328,13 +1358,9 @@ class TestHistogramPlotterErrorHandling:
         )
         mock_figure.assert_not_called()
 
-    @patch("h5forest.plotting.get_app")
     @patch("h5forest.plotting.h5py.File")
-    def test_compute_hist_with_none_values(self, mock_h5py_file, mock_get_app):
+    def test_compute_hist_with_none_values(self, mock_h5py_file):
         """Test that a missing range propagates out of the worker."""
-        mock_app = Mock()
-        mock_get_app.return_value = mock_app
-
         plotter = HistogramPlotter()
 
         # Create mock node
@@ -1578,16 +1604,9 @@ class TestHistogramPlotter:
         assert plotter.x_min == 0.0
         assert plotter.x_max == 100.0
 
-    @patch("h5forest.plotting.get_app")
     @patch("h5forest.plotting.h5py.File")
-    def test_compute_hist_non_chunked_linear(
-        self, mock_h5py_file, mock_get_app
-    ):
+    def test_compute_hist_non_chunked_linear(self, mock_h5py_file):
         """Test compute_hist with non-chunked data and linear scale."""
-        # Setup mock app
-        mock_app = Mock()
-        mock_get_app.return_value = mock_app
-
         plotter = HistogramPlotter()
 
         # Create mock node
@@ -1634,14 +1653,9 @@ class TestHistogramPlotter:
         assert plotter.widths is not None
         assert len(plotter.widths) == 10
 
-    @patch("h5forest.plotting.get_app")
     @patch("h5forest.plotting.h5py.File")
-    def test_compute_hist_non_chunked_log(self, mock_h5py_file, mock_get_app):
+    def test_compute_hist_non_chunked_log(self, mock_h5py_file):
         """Test compute_hist with non-chunked data and log scale."""
-        # Setup mock app
-        mock_app = Mock()
-        mock_get_app.return_value = mock_app
-
         plotter = HistogramPlotter()
 
         # Create mock node
@@ -1684,17 +1698,10 @@ class TestHistogramPlotter:
         assert plotter.hist is not None
         assert len(plotter.hist) == 5
 
-    @patch("h5forest.plotting.get_app")
     @patch("h5forest.plotting.h5py.File")
     @patch("h5forest.plotting.ProgressBar")
-    def test_compute_hist_chunked(
-        self, mock_progress_bar, mock_h5py_file, mock_get_app
-    ):
+    def test_compute_hist_chunked(self, mock_progress_bar, mock_h5py_file):
         """Test compute_hist with chunked data."""
-        # Setup mock app
-        mock_app = Mock()
-        mock_get_app.return_value = mock_app
-
         plotter = HistogramPlotter()
 
         # Create mock node with chunks
@@ -1989,7 +1996,8 @@ class TestPlotterIntegration:
 
         # Create plot
         text = plotter.plot_text
-        plotter.plot_and_show(text)
+        with inline_background():
+            plotter.plot_and_show(text)
 
         # Verify plot was shown
         mock_show.assert_called_once()
@@ -2049,8 +2057,8 @@ class TestPlotterIntegration:
             plotter.compute_hist_thread.join()
 
         # Create plot
-        plotter.plot_and_show(text, use_chunks=False)
-
+        with inline_background():
+            plotter.plot_and_show(text, use_chunks=False)
         # Verify plot was shown
         mock_show.assert_called_once()
 
@@ -2173,20 +2181,13 @@ class TestChunkedHistogramComputation:
             "y-scale:     linear\n"
         )
 
-        # Mock get_app and ProgressBar for the chunked computation
-        mock_app = MagicMock()
-        mock_app.mini_buffer_content = MagicMock()
-        mock_app.mini_buffer_content.text = ""
-
         # Create a mock progress bar
         mock_pb = MagicMock()
         mock_pb.__enter__ = MagicMock(return_value=mock_pb)
         mock_pb.__exit__ = MagicMock(return_value=False)
         mock_pb.advance = MagicMock()
 
-        with patch("h5forest.plotting.get_app", return_value=mock_app), patch(
-            "h5forest.plotting.ProgressBar", return_value=mock_pb
-        ):
+        with patch("h5forest.plotting.ProgressBar", return_value=mock_pb):
             # Compute histogram with chunks - this should execute lines 627-660
             plotter.compute_hist(text, use_chunks=True)
 
@@ -2259,11 +2260,6 @@ class TestChunkedHistogramComputation:
             "y-scale:     linear\n"
         )
 
-        # Mock get_app for the chunked computation
-        mock_app = MagicMock()
-        mock_app.mini_buffer_content = MagicMock()
-        mock_app.mini_buffer_content.text = ""
-
         # Create a mock progress bar
         mock_pb = MagicMock()
         mock_pb.__enter__ = MagicMock(return_value=mock_pb)
@@ -2271,9 +2267,7 @@ class TestChunkedHistogramComputation:
         mock_pb.advance = MagicMock()
 
         # Compute histogram with chunks and log scale
-        with patch("h5forest.plotting.get_app", return_value=mock_app), patch(
-            "h5forest.plotting.ProgressBar", return_value=mock_pb
-        ):
+        with patch("h5forest.plotting.ProgressBar", return_value=mock_pb):
             plotter.compute_hist(text, use_chunks=True)
 
             # Wait for thread to complete
@@ -2285,3 +2279,133 @@ class TestChunkedHistogramComputation:
         assert len(plotter.hist) == 20
         # Verify that some data was binned
         assert plotter.hist.sum() >= 0
+
+
+class TestPlottingRegressions:
+    """Regression tests for histogram ranges, figures and reselection."""
+
+    @staticmethod
+    def _node(tmp_path, data, name="d"):
+        from h5forest.node import Node
+
+        path = tmp_path / f"{name}.h5"
+        with h5py.File(path, "w") as hdf:
+            hdf.create_dataset(name, data=data)
+            root = Node("root", hdf, str(path))
+            return Node(name, hdf[name], str(path), parent=root)
+
+    def _hist(self, tmp_path, data):
+        plotter = HistogramPlotter()
+        plotter.set_data_key(self._node(tmp_path, data))
+        plotter.compute_hist(plotter.plot_text)
+        plotter._join_thread("compute_hist_thread")
+        return plotter
+
+    def test_histogram_ignores_nan(self, tmp_path):
+        """NaNs are skipped instead of producing NaN bin edges."""
+        plotter = self._hist(tmp_path, np.array([1.0, np.nan, 2.0, 3.0]))
+        assert np.isfinite(plotter.bin_edges).all()
+        assert plotter.hist.sum() == 3
+
+    def test_histogram_constant_data(self, tmp_path):
+        """Constant data gets a non-zero-width range."""
+        plotter = self._hist(tmp_path, np.full(10, 5.0))
+        assert plotter.bin_edges[0] < 5.0 < plotter.bin_edges[-1]
+        assert plotter.hist.sum() == 10
+
+    def test_histogram_constant_data_log_scale(self, tmp_path):
+        """Constant positive data on a log axis also gets a usable range."""
+        plotter = HistogramPlotter()
+        plotter.set_data_key(self._node(tmp_path, np.full(10, 5.0)))
+        text = plotter.plot_text.replace(
+            "x-scale:     linear", "x-scale:     log"
+        )
+        plotter.compute_hist(text)
+        plotter._join_thread("compute_hist_thread")
+        assert plotter.bin_edges[0] < 5.0 < plotter.bin_edges[-1]
+        assert plotter.hist.sum() == 10
+
+    def test_histogram_infinite_data_reports_error(self, tmp_path):
+        """Infinite data gives a clear error rather than garbage bins."""
+        with pytest.raises(ValueError, match="not finite"):
+            self._hist(tmp_path, np.array([1.0, np.inf]))
+
+    def test_reselect_axis_with_different_length(self, tmp_path):
+        """Replacing x with a different length works when y is unset."""
+        plotter = ScatterPlotter()
+        plotter.set_x_key(self._node(tmp_path, np.arange(10), "a"))
+        plotter.set_x_key(self._node(tmp_path, np.arange(20), "b"))
+        plotter._join_thread("assignx_thread")
+        assert plotter.plot_params["x"].shape == (20,)
+
+    def test_only_one_figure_kept_open(self):
+        """Creating a new figure closes the previous one."""
+        import matplotlib.pyplot as plt
+
+        plt.close("all")
+        plotter = HistogramPlotter()
+        plotter._create_figure()
+        plotter._create_figure()
+        assert len(plt.get_fignums()) == 1
+        plotter.reset()
+        assert plt.get_fignums() == []
+
+
+class TestBackgroundPlotGuards:
+    """Second review: one plot at a time, stale results dropped."""
+
+    def test_busy_while_preparing_and_cleared_after(self):
+        plotter = Plotter()
+        seen = {}
+        plotter._prepare = Mock(
+            side_effect=lambda *a: seen.setdefault("busy", plotter.busy)
+        )
+        plotter._draw = Mock(return_value=False)
+        with inline_background():
+            plotter.plot_and_show("text")
+        assert seen["busy"] is True
+        assert plotter.busy is False
+
+    def test_busy_cleared_when_prepare_fails(self):
+        plotter = Plotter()
+        plotter._prepare = Mock(side_effect=ValueError("boom"))
+        with inline_background():
+            plotter.plot_and_show("text")
+        assert plotter.busy is False
+
+    @patch("h5forest.plotting.plt.show")
+    def test_reset_during_read_drops_result(self, mock_show):
+        plotter = HistogramPlotter()
+
+        def prepare(*args):
+            plotter.reset()  # user resets while data is being read
+            return True
+
+        plotter._prepare = Mock(side_effect=prepare)
+        plotter._draw = Mock(return_value=True)
+        with inline_background() as forest:
+            plotter.plot_and_show("text")
+        plotter._draw.assert_not_called()
+        mock_show.assert_not_called()
+        forest.print.assert_not_called()
+
+    def test_reset_during_read_error_is_not_reported(self):
+        plotter = ScatterPlotter()
+
+        def prepare(*args):
+            plotter.reset()
+            raise KeyError("x")  # plot_params vanished mid-read
+
+        plotter._prepare = Mock(side_effect=prepare)
+        with inline_background() as forest:
+            plotter.plot_and_show("text")
+        forest.print.assert_not_called()
+
+
+def test_base_plotter_prepare_and_draw_are_abstract():
+    """Subclasses must provide the worker and UI halves of plotting."""
+    plotter = Plotter()
+    with pytest.raises(NotImplementedError):
+        plotter._prepare("text", False)
+    with pytest.raises(NotImplementedError):
+        plotter._draw("text", None)

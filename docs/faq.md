@@ -91,7 +91,7 @@ h5dump -H /path/to/your/file.h5
 
 ### Q: Large files are slow to open
 
-**A:** For now, if you have a large number of Groups at the root level this is expected behavior. We do plan to introduce asynchronous tree construction in a future release to address this.
+**A:** Groups with huge numbers of members open straight away: `h5forest` reads the first 1000 children of a group immediately (the root when the file opens, or any group you expand) and loads the rest in the background, adding them below as they arrive. For 100,000 groups this takes a few seconds, during which the interface may feel a little sluggish.
 
 ## Navigation and Interface
 
@@ -106,6 +106,10 @@ h5dump -H /path/to/your/file.h5
 ### Q: Keyboard shortcuts aren't working
 
 **A:** If the key is displayed in the hotkey panel but doesn't work, please raise an issue with details of the issue (including your OS, terminal, and `h5forest` version). If the key isn't displayed, you may be in the wrong mode - check the mode indicator at the bottom of the screen and use `q` to exit to Normal Mode.
+
+### Q: Copying a key (`c`) doesn't reach my clipboard
+
+**A:** `h5forest` uses `pbcopy` on macOS and `clip` on Windows. On Linux it tries `wl-copy` (Wayland), then `xclip`, then `xsel`, so install one of those for your desktop. If none of them work (for example over SSH), it asks the terminal itself to set the clipboard using the OSC 52 escape sequence. Most modern terminals support this, though some ask for permission first and `tmux` needs `set -g set-clipboard on`.
 
 ## Data Analysis
 

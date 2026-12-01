@@ -10,7 +10,7 @@ Example Usage:
 
 import argparse
 import threading
-import time
+import warnings
 
 from prompt_toolkit import Application
 from prompt_toolkit.application import get_app
@@ -19,7 +19,7 @@ from prompt_toolkit.document import Document
 from prompt_toolkit.filters import Condition
 from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.layout import ConditionalContainer, HSplit, VSplit
-from prompt_toolkit.layout.containers import ConditionalContainer, Window
+from prompt_toolkit.layout.containers import Window
 from prompt_toolkit.layout.controls import BufferControl
 from prompt_toolkit.layout.dimension import Dimension
 from prompt_toolkit.layout.layout import Layout
@@ -29,10 +29,14 @@ from prompt_toolkit.widgets import Frame, TextArea
 from h5forest._version import __version__
 from h5forest.bindings import H5KeyBindings
 from h5forest.config import ConfigManager
+from h5forest.errors import error_handler
 from h5forest.plotting import HistogramPlotter, ScatterPlotter
 from h5forest.styles import style
 from h5forest.tree import Tree, TreeProcessor
 from h5forest.utils import DynamicTitle, get_window_size
+
+# Children inserted per UI update when loading a huge group in the background
+CHILD_LOAD_BATCH = 1000
 
 
 class H5Forest:
@@ -144,8 +148,11 @@ class H5Forest:
             use_default_config (bool):
                 Whether to use the default configuration or load the users.
         """
-        # Load configuration
-        self.config = ConfigManager(use_default=use_default_config)
+        # Load configuration, keeping any warnings to show in the TUI (stderr
+        # is hidden behind the full screen interface)
+        with warnings.catch_warnings(record=True) as config_warnings:
+            warnings.simplefilter("always")
+            self.config = ConfigManager(use_default=use_default_config)
 
         # We do, set up the Tree with the file
         # This will parse the root of the HDF5 file ready to populate the
@@ -198,10 +205,13 @@ class H5Forest:
         self.attributes_content = None
         self.values_content = None
         self.mini_buffer_content = None
-        # Each status message gets a new id. Comparing the text alone is not
-        # quite enough here because the same message can be printed twice, and
-        # we do not want the first message's timer to clear the second one.
-        self._mini_buffer_message_id = 0
+        # A message that arrived while the user was typing in the mini buffer
+        self._pending_message = None
+        # Threads loading the children of huge groups in the background
+        self._loaders = []
+        self._loaders_stopped = False
+        # Prompts waiting for the current prompt to end (see input)
+        self._queued_prompts = []
         self.progress_bar_content = None
         self.plot_content = None
         self.hist_content = None
@@ -241,6 +251,10 @@ class H5Forest:
         self.bindings = H5KeyBindings(self)
         self.bindings._init_bindings()
 
+        # Surface config problems where the user will actually see them
+        if config_warnings:
+            self.print("\n".join(str(w.message) for w in config_warnings))
+
         # Update everything to start in a good state
         self.update_hotkeys_panel()
         self.update_mode_title()
@@ -248,7 +262,78 @@ class H5Forest:
 
     def run(self):
         """Run the application."""
-        self.app.run()
+        try:
+            self.app.run(
+                pre_run=lambda: self.load_children_in_background(
+                    self.tree.root
+                )
+            )
+        finally:
+            self.stop_loaders()
+
+    def stop_loaders(self):
+        """Stop background child loads and wait for them to finish.
+
+        A daemon thread frozen part way through an h5py call at interpreter
+        shutdown deadlocks HDF5's own clean up, so quitting while a large
+        group is still loading would hang without this.
+        """
+        self._loaders_stopped = True
+        for thread in self._loaders:
+            thread.join(timeout=5)
+        self._loaders = []
+
+    def load_children_in_background(self, node):
+        """Load the children ``node.open_node`` skipped, without blocking.
+
+        Groups can have hundreds of thousands of children. Only the first
+        ``h5forest.node.CHILD_PRELOAD`` are read when a group is opened (the
+        root at start-up, or one the user expands); the rest are read here
+        in a worker thread and inserted in batches on the UI thread. Must
+        be called with the event loop running.
+
+        Args:
+            node (Node):
+                The group that was just opened.
+        """
+        if not node.unloaded_keys:
+            return
+        tree = self.tree
+        generation = node.generation
+        batches = node.load_remaining_children(CHILD_LOAD_BATCH)
+
+        def stale():
+            # The group was collapsed (or rebuilt), or the app is quitting
+            return generation != node.generation or self._loaders_stopped
+
+        def insert(nodes):
+            if stale():
+                return
+            cursor = self.tree_buffer.cursor_position
+            row = tree.append_children(node, nodes)
+            if row is None:
+                return
+            # Rows inserted above the cursor push its text down: move the
+            # cursor with it so it stays on the same node
+            if row <= self.current_row:
+                cursor += sum(len(n.to_tree_text()) + 1 for n in nodes)
+            self.set_cursor_position(tree.tree_text, cursor)
+
+        @error_handler
+        def work():
+            try:
+                for nodes in batches:
+                    if stale():
+                        return
+                    self.call_in_ui(insert, nodes)
+            finally:
+                # Close the file the generator holds open, in this thread
+                batches.close()
+
+        thread = threading.Thread(target=work, daemon=True)
+        self._loaders = [t for t in self._loaders if t.is_alive()]
+        self._loaders.append(thread)
+        thread.start()
 
     @property
     def current_row(self):
@@ -604,23 +689,27 @@ class H5Forest:
 
     def _init_layout(self):
         """Initialise the layout."""
-        # Get the window size
-        rows, columns = get_window_size()
+
+        # Widths are callables so they are re-evaluated on every render and
+        # follow the terminal when it is resized
+        def half_width():
+            """Return half the current terminal width."""
+            return get_window_size()[1] // 2
 
         def tree_width():
             """Return the width of the tree."""
             # If values, hist, or plot are visible, the tree should fill half
             # the full width
-            if self.flag_values_visible:
-                return columns // 2
-            elif self.flag_plotting_mode or len(self.scatter_plotter) > 0:
-                return columns // 2
-            elif self.flag_hist_mode or len(self.histogram_plotter) > 0:
-                return columns // 2
-            elif self.flag_expanded_attrs:
-                return columns // 2
-            else:
-                return columns
+            if (
+                self.flag_values_visible
+                or self.flag_plotting_mode
+                or len(self.scatter_plotter) > 0
+                or self.flag_hist_mode
+                or len(self.histogram_plotter) > 0
+                or self.flag_expanded_attrs
+            ):
+                return half_width()
+            return get_window_size()[1]
 
         # Create each individual element of the UI before packaging it
         # all into the layout
@@ -643,7 +732,7 @@ class H5Forest:
                 self.attributes_content,
                 title="Attributes",
                 height=10,
-                width=columns // 2,
+                width=half_width,
             ),
             filter=Condition(lambda: not self.flag_expanded_attrs),
         )
@@ -651,7 +740,7 @@ class H5Forest:
             Frame(
                 self.attributes_content,
                 title="Attributes",
-                width=columns // 2,
+                width=half_width,
             ),
             filter=Condition(lambda: self.flag_expanded_attrs),
         )
@@ -668,7 +757,10 @@ class H5Forest:
         self.mini_buffer = ConditionalContainer(
             Frame(
                 self.mini_buffer_content,
-                height=3,
+                # Grow for multi-line messages, but never take over the screen
+                height=lambda: min(
+                    12, self.mini_buffer_content.text.count("\n") + 3
+                ),
             ),
             filter=Condition(lambda: len(self.mini_buffer_content.text) > 0),
         )
@@ -749,7 +841,9 @@ class H5Forest:
                                     self.plot_frame,
                                     self.hist_frame,
                                 ],
-                                width=Dimension(min=0, max=columns // 2),
+                                width=lambda: Dimension(
+                                    min=0, max=half_width()
+                                ),
                             ),
                         ]
                     ),
@@ -766,54 +860,65 @@ class H5Forest:
             )
         )
 
-    def print(self, *args, timeout=5.0):
+    def print(self, *args):
         """Print a single line to the mini buffer.
+
+        The message stays visible until it is replaced by another message or
+        dismissed by the user (see the ``dismiss_message`` keymap).
 
         Args:
             *args:
                 Variable arguments to print.
-            timeout (float, optional):
-                The message will be cleared after this many seconds. Defaults
-                to 5.0 seconds. Set to None to keep the message indefinitely.
-                Uses threading to clear the message without blocking.
         """
-        args = [str(a) for a in args]
-        message = " ".join(args)
-        self._mini_buffer_message_id += 1
-        message_id = self._mini_buffer_message_id
-        self.mini_buffer_content.text = message
+        self.call_in_ui(self._show_message, " ".join(str(a) for a in args))
+
+    def _show_message(self, text):
+        """Put text in the mini buffer (UI thread only).
+
+        The mini buffer doubles as the input line, so while the user is
+        typing a message is held back and shown once they finish rather
+        than overwriting what they typed.
+        """
+        if self.app.layout.has_focus(self.mini_buffer_content):
+            self._pending_message = text
+            return
+        self.mini_buffer_content.text = text
         self.app.invalidate()
 
-        # If timeout is provided, clear the message after the specified time
-        if timeout is not None:
+    def _prompt_active(self):
+        """Return whether a y/n question or text prompt is open."""
+        return self._flag_in_prompt or bool(
+            self.input_buffer_content.text
+            and self.app.layout.has_focus(self.mini_buffer_content)
+        )
 
-            def _clear_message():
-                """Clear the message after timeout."""
-                time.sleep(timeout)
-                # Use call_soon_threadsafe to safely update UI from
-                # background thread
-                self.app.loop.call_soon_threadsafe(
-                    lambda: self._clear_mini_buffer(message, message_id)
-                )
+    def _run_queued_prompt(self):
+        """Open the next prompt that was waiting for the last one to end."""
+        if self._queued_prompts and not self._prompt_active():
+            self._queued_prompts.pop(0)()
 
-            # Start the clearing thread
-            thread = threading.Thread(target=_clear_message, daemon=True)
-            thread.start()
+    def _show_pending_message(self):
+        """Show a message held back while the user was typing."""
+        if self._pending_message is not None:
+            text, self._pending_message = self._pending_message, None
+            self._show_message(text)
 
-    def _clear_mini_buffer(self, message=None, message_id=None):
-        """Clear the mini buffer content."""
-        # A newer status may have arrived while this timer was sleeping. In
-        # that case this callback belongs to an old message and should quietly
-        # leave the current one alone.
+    def call_in_ui(self, func, *args):
+        """Run ``func(*args)`` on the UI thread.
+
+        prompt_toolkit state must only be touched from the thread running the
+        event loop. Worker threads (statistics, plotting, search indexing)
+        route their UI updates through here so they never race the renderer.
+        Called from the UI thread (or before the app runs) it runs directly.
+        """
+        loop = self.app.loop
         if (
-            message_id is not None
-            and message_id != self._mini_buffer_message_id
+            loop is None
+            or threading.current_thread() is threading.main_thread()
         ):
-            return
-        if message is not None and self.mini_buffer_content.text != message:
-            return
-        self.mini_buffer_content.text = ""
-        self.app.invalidate()
+            func(*args)
+        else:
+            loop.call_soon_threadsafe(func, *args)
 
     def input(self, prompt, callback, mini_buffer_text=""):
         """Accept input from the user.
@@ -830,6 +935,14 @@ class H5Forest:
             callback (function):
                 The function using user input.
         """
+        # Only one prompt at a time: one opened from the background (e.g. a
+        # save that just finished) waits until the current prompt ends
+        if self._prompt_active():
+            self._queued_prompts.append(
+                lambda: self.input(prompt, callback, mini_buffer_text)
+            )
+            return
+
         # Store the current focus
         current_focus = self.app.layout.current_window
 
@@ -846,6 +959,11 @@ class H5Forest:
         # Shift focus to the mini buffer to await input
         self.shift_focus(self.mini_buffer_content)
 
+        def remove_bindings():
+            """Drop this prompt's temporary Enter/Escape bindings."""
+            for handler in (on_enter, on_esc):
+                self.kb.remove(handler)
+
         def on_enter(event):
             """Take the users input and process it."""
             # Read the text from the mini_buffer_content TextArea
@@ -853,35 +971,43 @@ class H5Forest:
 
             # Clear buffers_content TextArea after processing
             self.input_buffer_content.text = ""
+            remove_bindings()
 
-            # Run the callback function
-            callback()
+            # Run the callback, reporting any error rather than letting it
+            # escape the key handler and crash the application
+            try:
+                error_handler(callback)()
+            finally:
+                # If the callback neither moved focus nor opened another
+                # prompt, give focus back so the user is not stuck here
+                if not self.input_buffer_content.text and (
+                    self.app.layout.has_focus(self.mini_buffer_content)
+                ):
+                    self.shift_focus(current_focus)
+                self._show_pending_message()
+                self._run_queued_prompt()
 
         def on_esc(event):
             """Return to normal mode."""
             # Clear buffers_content TextArea after processing
             self.input_buffer_content.text = ""
+            remove_bindings()
             self.return_to_normal_mode()
             self.shift_focus(current_focus)
+            self._show_pending_message()
+            self._run_queued_prompt()
 
-        # Add a temporary keybinding for Enter specific to this input action
-        self.kb.add(
-            "enter",
-            filter=Condition(
-                lambda: self.app.layout.has_focus(self.mini_buffer_content)
-            ),
-        )(on_enter)
-        self.kb.add(
-            "escape",
-            filter=Condition(
-                lambda: self.app.layout.has_focus(self.mini_buffer_content)
-            ),
-        )(on_esc)
+        # Add temporary keybindings for Enter/Escape for this input action
+        has_focus = Condition(
+            lambda: self.app.layout.has_focus(self.mini_buffer_content)
+        )
+        self.kb.add("enter", filter=has_focus)(on_enter)
+        self.kb.add("escape", filter=has_focus)(on_esc)
 
         # Update the app
         get_app().invalidate()
 
-    def prompt_yn(self, prompt, on_yes, on_no):
+    def prompt_yn(self, prompt, on_yes, on_no, on_cancel=None):
         """Prompt user for yes/no with single keypress (no Enter needed).
 
         Args:
@@ -891,6 +1017,9 @@ class H5Forest:
                 Callback to execute when user presses 'y'.
             on_no (callable):
                 Callback to execute when user presses 'n'.
+            on_cancel (callable, optional):
+                Callback to execute when user presses Escape. Defaults to
+                on_no.
         """
         # Set the prompt flag to True
         self._flag_in_prompt = True
@@ -909,10 +1038,7 @@ class H5Forest:
             self._flag_in_prompt = False
 
             for handler in handlers_to_remove:
-                try:
-                    self.kb.bindings.remove(handler)
-                except (ValueError, AttributeError):
-                    pass
+                self.kb.remove(handler)
             self.input_buffer_content.text = ""
             self.app.invalidate()
 
@@ -920,21 +1046,22 @@ class H5Forest:
             """Handle 'y' keypress."""
             cleanup()
             on_yes()
+            self._run_queued_prompt()
 
         def handle_no(event):
             """Handle 'n' keypress."""
             cleanup()
             on_no()
+            self._run_queued_prompt()
 
         def handle_escape(event):
-            """Handle escape key - treat as 'no'."""
+            """Handle escape key (cancel, which defaults to 'no')."""
             cleanup()
-            on_no()
+            (on_cancel or on_no)()
+            self._run_queued_prompt()
 
         # Add temporary keybindings for y/n/escape with filter
         # These bindings are ONLY active when _flag_in_prompt is True
-        from prompt_toolkit.filters import Condition
-
         y_handler = self.kb.add(
             "y", filter=Condition(lambda: self._flag_in_prompt)
         )(handle_yes)
@@ -965,8 +1092,14 @@ class H5Forest:
 
     def update_hotkeys_panel(self):
         """Update the hotkeys panel to reflect current focus and state."""
-        # Reconstruct the hotkeys panel with fresh label layouts
-        self.hotkeys_frame.body = self.bindings.get_current_hotkeys()
+        # This runs on every redraw: only swap the panel when the set of
+        # hotkeys changed, so the cached layout is reused otherwise
+        hotkeys = self.bindings.get_current_hotkeys()
+        current = getattr(self.hotkeys_frame.body, "labels", None)
+        if current is None or [id(x) for x in current] != [
+            id(x) for x in hotkeys.labels
+        ]:
+            self.hotkeys_frame.body = hotkeys
 
     def update_mode_title(self):
         """Update the mode title based on the current mode."""
@@ -993,21 +1126,19 @@ class H5Forest:
         if self.search_timer is not None:
             self.search_timer.cancel()
 
-        # Define the search function to execute after delay
         def perform_search():
-            # Get the current search query
-            query = self.search_content.text
-
-            # Filter the tree based on the query
-            filtered_text = self.tree.filter_tree(query)
-
-            # Update the tree display on the main thread
-            self.app.loop.call_soon_threadsafe(
-                lambda: self._update_search_display(filtered_text)
-            )
+            """Filter on the UI thread so tree state is never shared."""
+            # The user may have accepted or cancelled while this timer was
+            # pending; filtering now would overwrite their result
+            if not self._flag_search_mode:
+                return
+            filtered_text = self.tree.filter_tree(self.search_content.text)
+            self._update_search_display(filtered_text)
 
         # Schedule the search to run after 50ms
-        self.search_timer = threading.Timer(0.05, perform_search)
+        self.search_timer = threading.Timer(
+            0.05, lambda: self.app.loop.call_soon_threadsafe(perform_search)
+        )
         self.search_timer.daemon = True
         self.search_timer.start()
 

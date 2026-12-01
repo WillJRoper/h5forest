@@ -527,7 +527,7 @@ class TestPlotBindings:
         mock_app.scatter_plotter.plot_and_save.assert_not_called()
 
     @patch("h5forest.h5_forest.H5Forest")
-    @patch("h5forest.bindings.plot_funcs.WaitIndicator")
+    @patch("h5forest.bindings.utils.WaitIndicator")
     @patch("h5forest.bindings.plot_funcs.prompt_for_chunking_preference")
     def test_plot_scatter_calls_default_focus(
         self,
@@ -890,7 +890,10 @@ class TestPlotBindings:
             if b.keys == ("X",) and b.filter is not None
         ]
         handler = bindings[0].handler
-        handler(mock_event)
+        from tests.conftest import inline_range_wait
+
+        with inline_range_wait(mock_app):
+            handler(mock_event)
         # Verify thread was joined
         mock_thread.join.assert_called_once()
         # Verify scale was toggled
@@ -913,7 +916,10 @@ class TestPlotBindings:
             if b.keys == ("Y",) and b.filter is not None
         ]
         handler = bindings[0].handler
-        handler(mock_event)
+        from tests.conftest import inline_range_wait
+
+        with inline_range_wait(mock_app):
+            handler(mock_event)
         # Verify thread was joined
         mock_thread.join.assert_called_once()
         # Verify scale was toggled
@@ -1028,3 +1034,17 @@ class TestPlotBindings:
         handler(mock_event)
         # Should jump back to tree when already in config
         mock_app.shift_focus.assert_called_once_with(mock_app.tree_content)
+
+
+def test_second_scatter_refused_while_busy():
+    """Pressing show again while a scatter plot is generating is refused."""
+    from h5forest.bindings.plot_funcs import plot_scatter
+    from tests.conftest import add_config_mock
+
+    app = add_config_mock(MagicMock())
+    app.scatter_plotter.busy = True
+    app.scatter_plotter.plot_params = {"x": MagicMock(), "y": MagicMock()}
+    with patch("h5forest.h5_forest.H5Forest", return_value=app):
+        plot_scatter(MagicMock())
+    app.scatter_plotter.plot_and_show.assert_not_called()
+    assert "Still generating" in app.print.call_args[0][0]

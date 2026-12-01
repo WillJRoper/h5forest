@@ -1,10 +1,9 @@
 """A module containing utility functions and classes for the HDF5 viewer."""
 
-import os
+import shutil
 import threading
 import time
 
-from prompt_toolkit.application import get_app
 from prompt_toolkit.layout import ConditionalContainer, HSplit, VSplit
 from prompt_toolkit.layout.containers import Window
 from prompt_toolkit.layout.controls import FormattedTextControl
@@ -50,8 +49,8 @@ def get_window_size():
     Returns:
         tuple: The number of lines and characters in the terminal window.
     """
-    rows, columns = os.popen("stty size", "r").read().split()
-    return int(rows), int(columns)
+    size = shutil.get_terminal_size()
+    return size.lines, size.columns
 
 
 class DynamicLabelLayout:
@@ -210,26 +209,29 @@ class DynamicLabelLayout:
         Returns:
             HSplit: Container with labels arranged in multiple rows.
         """
-        try:
-            # Try to get terminal width from shutil first (most reliable)
-            import shutil
-
-            available_width = shutil.get_terminal_size().columns
-        except Exception:
-            try:
-                # Fallback to prompt_toolkit's get_app
-                app = get_app()
-                output = app.output
-                size = output.get_size()
-                available_width = size.columns
-            except Exception:
-                # Final fallback
-                available_width = 80
+        available_width = get_window_size()[1]
 
         # Get current labels (call if callable, otherwise use as-is)
         current_labels = (
             self.labels() if callable(self.labels) else self.labels
         )
+
+        # prompt_toolkit asks for the container many times per key press and
+        # redraw (every layout walk); only rebuild when something changed
+        key = (
+            available_width,
+            tuple(self._get_label_text(label) for label in current_labels),
+        )
+        if key == getattr(self, "_cache_key", None):
+            return self._cache_container
+        self._cache_key = key
+        self._cache_container = self._build_container(
+            current_labels, available_width
+        )
+        return self._cache_container
+
+    def _build_container(self, current_labels, available_width):
+        """Build the rows of padded labels (see ``__pt_container__``)."""
 
         # Temporarily store current labels for distribution
         original_labels = self.labels
@@ -365,8 +367,11 @@ class WaitIndicator:
         # Frames are queued onto the prompt-toolkit event loop. The operation
         # may finish before a queued frame gets its turn, so check again here
         # rather than letting an old spinner overwrite the final result.
-        if self.running:
-            self.app.print(f"{char} {self.message}", timeout=None)
+        # Skip frames while the user is typing in the mini buffer: they
+        # would be held until the prompt ends and then left there for good
+        typing = self.app.app.layout.has_focus(self.app.mini_buffer_content)
+        if self.running and not typing:
+            self.app.print(f"{char} {self.message}")
 
     def _clear_frame(self):
         """Clear only this indicator, preserving newer status messages."""
@@ -378,7 +383,7 @@ class WaitIndicator:
             text == f"{char} {self.message}" for char in self.SPINNER_CHARS
         )
         if is_indicator:
-            self.app.print("", timeout=None)
+            self.app.print("")
 
     def start(self):
         """Start the spinning indicator."""

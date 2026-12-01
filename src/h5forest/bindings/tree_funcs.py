@@ -110,6 +110,8 @@ def expand_collapse_node(event):
             ),
             bypass_readonly=True,
         )
+        # Huge groups only show their first children now, fetch the rest
+        app.load_children_in_background(node)
 
 
 def expand_attributes(event):

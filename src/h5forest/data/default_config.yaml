@@ -68,6 +68,8 @@ keymaps:
     copy_path: c
     expand_attributes: A
     restore_tree: r
+    # Close the message box at the bottom of the screen (works in any mode)
+    dismiss_message: escape
 
   # Tree navigation - moving through the HDF5 structure
   # (Enabling vim_mode automatically adds h,j,k,l bindings)

@@ -227,7 +227,7 @@ class TestHistBindings:
 
     @patch("h5forest.h5_forest.H5Forest")
     @patch("h5forest.bindings.hist_funcs.prompt_for_chunking_preference")
-    @patch("h5forest.bindings.hist_funcs.WaitIndicator")
+    @patch("h5forest.bindings.utils.WaitIndicator")
     def test_plot_hist_with_existing_params(
         self,
         mock_wait_indicator,
@@ -315,7 +315,7 @@ class TestHistBindings:
 
     @patch("h5forest.h5_forest.H5Forest")
     @patch("h5forest.bindings.hist_funcs.prompt_for_chunking_preference")
-    @patch("h5forest.bindings.hist_funcs.WaitIndicator")
+    @patch("h5forest.bindings.utils.WaitIndicator")
     def test_save_hist(
         self,
         mock_wait_indicator,
@@ -794,7 +794,10 @@ class TestHistBindings:
             if b.keys == ("x",) and b.filter is not None
         ]
         handler = bindings[0].handler
-        handler(mock_event)
+        from tests.conftest import inline_range_wait
+
+        with inline_range_wait(mock_app):
+            handler(mock_event)
         # Verify thread was joined
         mock_thread.join.assert_called_once()
         # Verify scale was toggled
@@ -817,7 +820,10 @@ class TestHistBindings:
             if b.keys == ("b",) and b.filter is not None
         ]
         handler = bindings[0].handler
-        handler(mock_event)
+        from tests.conftest import inline_range_wait
+
+        with inline_range_wait(mock_app):
+            handler(mock_event)
         # Verify thread was joined
         mock_thread.join.assert_called_once()
         # Verify input was called (since x_min/x_max are valid)
@@ -840,7 +846,10 @@ class TestHistBindings:
             if b.keys == ("y",) and b.filter is not None
         ]
         handler = bindings[0].handler
-        handler(mock_event)
+        from tests.conftest import inline_range_wait
+
+        with inline_range_wait(mock_app):
+            handler(mock_event)
         # Verify thread was joined
         mock_thread.join.assert_called_once()
         # Verify scale was toggled
@@ -934,3 +943,17 @@ class TestHistBindings:
         )
         # Should not call compute_hist
         mock_app.histogram_plotter.compute_hist.assert_not_called()
+
+
+def test_second_plot_refused_while_busy():
+    """Pressing show again while a histogram is generating is refused."""
+    from h5forest.bindings.hist_funcs import plot_hist
+    from tests.conftest import add_config_mock
+
+    app = add_config_mock(MagicMock())
+    app.histogram_plotter.busy = True
+    app.histogram_plotter.plot_params = {"data": MagicMock()}
+    with patch("h5forest.h5_forest.H5Forest", return_value=app):
+        plot_hist(MagicMock())
+    app.histogram_plotter.compute_hist.assert_not_called()
+    assert "Still generating" in app.print.call_args[0][0]
