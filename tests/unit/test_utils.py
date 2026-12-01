@@ -348,120 +348,61 @@ class TestDynamicLabelLayout:
         total_items = sum(len(row) for row in rows)
         assert total_items == len(labels)
 
-    @patch("h5forest.utils.get_app")
-    def test_pt_container_method_exists(self, mock_get_app):
+    def test_pt_container_method_exists(self):
         """Test that __pt_container__ method exists and is callable."""
         labels = [Label("Test")]
         layout = DynamicLabelLayout(labels)
 
-        # Mock the app and output
-        mock_app = Mock()
-        mock_output = Mock()
-        mock_size = Mock()
-        mock_size.columns = 80
-        mock_output.get_size.return_value = mock_size
-        mock_app.output = mock_output
-        mock_get_app.return_value = mock_app
-
-        container = layout.__pt_container__()
+        with patch("h5forest.utils.get_window_size", return_value=(24, 80)):
+            container = layout.__pt_container__()
 
         # Should return an HSplit container
         assert isinstance(container, HSplit)
 
-    @patch("h5forest.utils.get_app")
-    def test_pt_container_returns_hsplit(self, mock_get_app):
+    def test_pt_container_returns_hsplit(self):
         """Test that __pt_container__ returns an HSplit."""
         labels = [Label("A"), Label("B"), Label("C")]
         layout = DynamicLabelLayout(labels)
 
-        # Mock the app
-        mock_app = Mock()
-        mock_output = Mock()
-        mock_size = Mock()
-        mock_size.columns = 100
-        mock_output.get_size.return_value = mock_size
-        mock_app.output = mock_output
-        mock_get_app.return_value = mock_app
-
-        container = layout.__pt_container__()
+        with patch("h5forest.utils.get_window_size", return_value=(24, 100)):
+            container = layout.__pt_container__()
 
         assert isinstance(container, HSplit)
         # Should have child containers
         assert len(container.get_children()) > 0
 
-    @patch("h5forest.utils.get_app")
-    def test_pt_container_with_exception(self, mock_get_app):
-        """Test __pt_container__ fallback when get_app raises exception."""
-        labels = [Label("Test")]
-        layout = DynamicLabelLayout(labels)
-
-        # Make get_app raise an exception
-        mock_get_app.side_effect = Exception("No app")
-
-        # Should still work with fallback width
-        container = layout.__pt_container__()
-
-        assert isinstance(container, HSplit)
-
-    @patch("h5forest.utils.get_app")
-    def test_pt_container_narrow_width(self, mock_get_app):
+    def test_pt_container_narrow_width(self):
         """Test __pt_container__ with narrow terminal width."""
         labels = [Label("Long Label Text"), Label("Another Long Label")]
         layout = DynamicLabelLayout(labels, min_rows=3)
 
-        # Mock narrow terminal
-        mock_app = Mock()
-        mock_output = Mock()
-        mock_size = Mock()
-        mock_size.columns = 20  # Very narrow
-        mock_output.get_size.return_value = mock_size
-        mock_app.output = mock_output
-        mock_get_app.return_value = mock_app
-
-        container = layout.__pt_container__()
+        with patch("h5forest.utils.get_window_size", return_value=(24, 20)):
+            container = layout.__pt_container__()
 
         assert isinstance(container, HSplit)
         # Should create multiple rows due to narrow width
         children = container.get_children()
         assert len(children) >= 3  # At least min_rows
 
-    @patch("h5forest.utils.get_app")
-    def test_pt_container_wide_width(self, mock_get_app):
+    def test_pt_container_wide_width(self):
         """Test __pt_container__ with wide terminal width."""
         labels = [Label("A"), Label("B"), Label("C")]
         layout = DynamicLabelLayout(labels, min_rows=3)
 
-        # Mock wide terminal
-        mock_app = Mock()
-        mock_output = Mock()
-        mock_size = Mock()
-        mock_size.columns = 200  # Very wide
-        mock_output.get_size.return_value = mock_size
-        mock_app.output = mock_output
-        mock_get_app.return_value = mock_app
-
-        container = layout.__pt_container__()
+        with patch("h5forest.utils.get_window_size", return_value=(24, 200)):
+            container = layout.__pt_container__()
 
         assert isinstance(container, HSplit)
         children = container.get_children()
         # Should have min_rows (3) even though all fit in one row
         assert len(children) == 3
 
-    @patch("h5forest.utils.get_app")
-    def test_pt_container_empty_labels(self, mock_get_app):
+    def test_pt_container_empty_labels(self):
         """Test __pt_container__ with empty label list."""
         layout = DynamicLabelLayout([], min_rows=3)
 
-        # Mock the app
-        mock_app = Mock()
-        mock_output = Mock()
-        mock_size = Mock()
-        mock_size.columns = 80
-        mock_output.get_size.return_value = mock_size
-        mock_app.output = mock_output
-        mock_get_app.return_value = mock_app
-
-        container = layout.__pt_container__()
+        with patch("h5forest.utils.get_window_size", return_value=(24, 80)):
+            container = layout.__pt_container__()
 
         assert isinstance(container, HSplit)
         children = container.get_children()
@@ -536,21 +477,13 @@ class TestDynamicLabelLayout:
         total_labels = sum(len(row) for row in rows)
         assert total_labels == len(labels)
 
-    @patch("h5forest.utils.get_app")
-    def test_integration_with_vsplit_children(self, mock_get_app):
+    def test_integration_with_vsplit_children(self):
         """Test that VSplit children are created correctly."""
         labels = [Label("A"), Label("B")]
         layout = DynamicLabelLayout(labels, min_rows=3)
 
-        mock_app = Mock()
-        mock_output = Mock()
-        mock_size = Mock()
-        mock_size.columns = 100
-        mock_output.get_size.return_value = mock_size
-        mock_app.output = mock_output
-        mock_get_app.return_value = mock_app
-
-        container = layout.__pt_container__()
+        with patch("h5forest.utils.get_window_size", return_value=(24, 100)):
+            container = layout.__pt_container__()
 
         # Check that we have the right number of children
         children = container.get_children()
@@ -684,22 +617,13 @@ class TestDynamicLabelLayout:
         assert len(padded.text) == 15
         assert padded.text == " " * 15  # All spaces
 
-    @patch("h5forest.utils.get_app")
-    def test_pt_container_with_padding(self, mock_get_app):
+    def test_pt_container_with_padding(self):
         """Test that __pt_container__ creates padded labels."""
         labels = [Label("A"), Label("Long Label"), Label("B")]
         layout = DynamicLabelLayout(labels)
 
-        # Mock the app
-        mock_app = Mock()
-        mock_output = Mock()
-        mock_size = Mock()
-        mock_size.columns = 100
-        mock_output.get_size.return_value = mock_size
-        mock_app.output = mock_output
-        mock_get_app.return_value = mock_app
-
-        container = layout.__pt_container__()
+        with patch("h5forest.utils.get_window_size", return_value=(24, 100)):
+            container = layout.__pt_container__()
 
         # Should create an HSplit
         assert isinstance(container, HSplit)
@@ -725,48 +649,6 @@ class TestDynamicLabelLayout:
                     assert all(len(t) == first_len for t in texts), (
                         "All labels should be padded to same width"
                     )
-
-    @patch("shutil.get_terminal_size")
-    @patch("h5forest.utils.get_app")
-    def test_pt_container_shutil_exception(
-        self, mock_get_app, mock_get_terminal_size
-    ):
-        """Test __pt_container__ fallback when shutil fails."""
-        labels = [Label("Test")]
-        layout = DynamicLabelLayout(labels)
-
-        # Make shutil.get_terminal_size raise an exception
-        mock_get_terminal_size.side_effect = Exception("No terminal")
-
-        # Mock get_app to provide fallback
-        mock_app = Mock()
-        mock_output = Mock()
-        mock_size = Mock()
-        mock_size.columns = 80
-        mock_output.get_size.return_value = mock_size
-        mock_app.output = mock_output
-        mock_get_app.return_value = mock_app
-
-        # Should fallback to get_app and still work
-        container = layout.__pt_container__()
-        assert isinstance(container, HSplit)
-
-    @patch("shutil.get_terminal_size")
-    @patch("h5forest.utils.get_app")
-    def test_pt_container_both_exceptions(
-        self, mock_get_app, mock_get_terminal_size
-    ):
-        """Test __pt_container__ final fallback when both methods fail."""
-        labels = [Label("Test")]
-        layout = DynamicLabelLayout(labels)
-
-        # Make both terminal size methods fail
-        mock_get_terminal_size.side_effect = Exception("No terminal")
-        mock_get_app.side_effect = Exception("No app")
-
-        # Should use final fallback width of 80
-        container = layout.__pt_container__()
-        assert isinstance(container, HSplit)
 
     def test_estimate_label_width_conditional_without_text(self):
         """Test width estimation for ConditionalContainer without text attr."""

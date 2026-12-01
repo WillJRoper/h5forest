@@ -13,12 +13,18 @@ def _run(temp_h5_file, start, keys, vim_mode=False):
     """Run the app headless, call start(app) then feed keys."""
     from h5forest.h5_forest import H5Forest
 
-    with create_pipe_input() as inp, create_app_session(
-        input=inp, output=DummyOutput()
+    with (
+        create_pipe_input() as inp,
+        create_app_session(input=inp, output=DummyOutput()),
     ):
-        with patch.object(
-            ConfigManager, "is_vim_mode_enabled", return_value=vim_mode
-        ), patch("h5forest.h5_forest.get_window_size", return_value=(40, 120)):
+        with (
+            patch.object(
+                ConfigManager, "is_vim_mode_enabled", return_value=vim_mode
+            ),
+            patch(
+                "h5forest.h5_forest.get_window_size", return_value=(40, 120)
+            ),
+        ):
             app = H5Forest(temp_h5_file)
 
         def begin():

@@ -364,47 +364,6 @@ class TestVimModeValidation:
         expected_keys = {"h", "j", "k", "l", "g", "G"}
         assert config.VIM_RESERVED_KEYS == expected_keys
 
-    def test_is_key_allowed_with_vim_mode(self, mock_home_dir):
-        """Test key validation with vim mode enabled."""
-        config_path = mock_home_dir / ".h5forest" / "config.yaml"
-        config_path.parent.mkdir(parents=True, exist_ok=True)
-
-        custom_config = {"configuration": {"vim_mode": True}}
-
-        with open(config_path, "w") as f:
-            yaml.dump(custom_config, f)
-
-        config = ConfigManager()
-
-        # Reserved keys should not be allowed
-        assert config.is_key_allowed("h") is False
-        assert config.is_key_allowed("j") is False
-        assert config.is_key_allowed("k") is False
-        assert config.is_key_allowed("l") is False
-
-        # Non-reserved keys should be allowed
-        assert config.is_key_allowed("q") is True
-        assert config.is_key_allowed("s") is True
-        assert config.is_key_allowed("A") is True
-
-    def test_is_key_allowed_without_vim_mode(self, mock_home_dir):
-        """Test key validation with vim mode disabled."""
-        config_path = mock_home_dir / ".h5forest" / "config.yaml"
-        config_path.parent.mkdir(parents=True, exist_ok=True)
-
-        custom_config = {"configuration": {"vim_mode": False}}
-
-        with open(config_path, "w") as f:
-            yaml.dump(custom_config, f)
-
-        config = ConfigManager()
-
-        # All keys should be allowed when vim mode is off
-        assert config.is_key_allowed("h") is True
-        assert config.is_key_allowed("j") is True
-        assert config.is_key_allowed("k") is True
-        assert config.is_key_allowed("l") is True
-
     def test_validates_config_on_load(self, mock_home_dir):
         """Test that config validation runs on load."""
         config_path = mock_home_dir / ".h5forest" / "config.yaml"
@@ -468,29 +427,6 @@ class TestConfigProperties:
 
 class TestConfigReload:
     """Test configuration reloading."""
-
-    def test_reload_updates_config(self, mock_home_dir):
-        """Test that reload updates configuration from file."""
-        config_path = mock_home_dir / ".h5forest" / "config.yaml"
-        config_path.parent.mkdir(parents=True, exist_ok=True)
-
-        # Initial config
-        initial_config = {"configuration": {"vim_mode": True}}
-        with open(config_path, "w") as f:
-            yaml.dump(initial_config, f)
-
-        config = ConfigManager()
-        assert config.is_vim_mode_enabled() is True
-
-        # Modify config file
-        updated_config = {"configuration": {"vim_mode": False}}
-        with open(config_path, "w") as f:
-            yaml.dump(updated_config, f)
-
-        # Reload
-        config.reload()
-
-        assert config.is_vim_mode_enabled() is False
 
 
 class TestDeepMerge:
@@ -811,109 +747,6 @@ class TestConfigErrorHandling:
 
 class TestConfigReloadMethod:
     """Test the reload() method thoroughly."""
-
-    def test_reload_picks_up_changes(self, mock_home_dir):
-        """Test that reload picks up changes made to config file."""
-        config_path = mock_home_dir / ".h5forest" / "config.yaml"
-        config_path.parent.mkdir(parents=True, exist_ok=True)
-
-        # Initial config
-        initial = {"version": __version__, "configuration": {"vim_mode": True}}
-        with open(config_path, "w") as f:
-            yaml.dump(initial, f)
-
-        config = ConfigManager()
-        assert config.is_vim_mode_enabled() is True
-
-        # Modify config file
-        modified = {
-            "version": __version__,
-            "configuration": {"vim_mode": False},
-        }
-        with open(config_path, "w") as f:
-            yaml.dump(modified, f)
-
-        # Before reload - still old value
-        assert config.is_vim_mode_enabled() is True
-
-        # After reload - new value
-        config.reload()
-        assert config.is_vim_mode_enabled() is False
-
-    def test_reload_handles_errors(self, mock_home_dir):
-        """Test that reload handles errors gracefully."""
-        config_path = mock_home_dir / ".h5forest" / "config.yaml"
-        config_path.parent.mkdir(parents=True, exist_ok=True)
-
-        initial = {"version": __version__, "configuration": {"vim_mode": True}}
-        with open(config_path, "w") as f:
-            yaml.dump(initial, f)
-
-        config = ConfigManager()
-
-        # Corrupt the config file after initial load
-        with open(config_path, "w") as f:
-            f.write("invalid: yaml: content: ][")
-
-        # Should emit a warning
-        with warnings.catch_warnings(record=True) as w:
-            warnings.simplefilter("always")
-            config.reload()
-
-            # Should have warning about failed config read
-            assert len(w) > 0
-            assert "Failed to read config" in str(w[0].message)
-
-
-class TestConfigKeyAllowed:
-    """Test is_key_allowed method edge cases."""
-
-    def test_key_allowed_when_vim_disabled(self, mock_home_dir):
-        """Test that all keys are allowed when vim mode is disabled."""
-        config_path = mock_home_dir / ".h5forest" / "config.yaml"
-        config_path.parent.mkdir(parents=True, exist_ok=True)
-
-        config_data = {
-            "version": __version__,
-            "configuration": {"vim_mode": False},
-        }
-
-        with open(config_path, "w") as f:
-            yaml.dump(config_data, f)
-
-        config = ConfigManager()
-
-        # All reserved keys should be allowed
-        for key in config.VIM_RESERVED_KEYS:
-            assert config.is_key_allowed(key) is True
-
-        # Non-reserved keys also allowed
-        assert config.is_key_allowed("q") is True
-        assert config.is_key_allowed("x") is True
-
-    def test_key_allowed_when_vim_enabled(self, mock_home_dir):
-        """Test key restrictions when vim mode is enabled."""
-        config_path = mock_home_dir / ".h5forest" / "config.yaml"
-        config_path.parent.mkdir(parents=True, exist_ok=True)
-
-        config_data = {
-            "version": __version__,
-            "configuration": {"vim_mode": True},
-        }
-
-        with open(config_path, "w") as f:
-            yaml.dump(config_data, f)
-
-        config = ConfigManager()
-
-        # Reserved keys should NOT be allowed
-        for key in config.VIM_RESERVED_KEYS:
-            assert config.is_key_allowed(key) is False
-
-        # Non-reserved keys should be allowed
-        assert config.is_key_allowed("q") is True
-        assert config.is_key_allowed("x") is True
-        assert config.is_key_allowed("A") is True
 
 
 class TestConfigValidationEdgeCases:

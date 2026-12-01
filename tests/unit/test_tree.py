@@ -102,26 +102,6 @@ class TestTreeTextGeneration:
 class TestTreeNavigation:
     """Test Tree navigation functionality."""
 
-    def test_parse_level_opens_node(self, complex_h5_file):
-        """Test that parse_level opens a node."""
-        tree = Tree(complex_h5_file)
-
-        # Find a group node that can be opened
-        tree.get_tree_text()
-
-        group_node = None
-        for node in tree.nodes_by_row:
-            if node.is_group and node.has_children:
-                group_node = node
-                break
-
-        if group_node:
-            initial_children = len(group_node.children)
-            tree.parse_level(group_node)
-
-            # Should have opened the node
-            assert len(group_node.children) >= initial_children
-
     def test_recursive_tree_building(self, complex_h5_file):
         """Test recursive tree text building."""
         tree = Tree(complex_h5_file)
@@ -194,7 +174,6 @@ class TestTreeProcessor:
 
         if tree.nodes_by_row:
             node = tree.nodes_by_row[0]
-            node.is_highlighted = True
             node.is_under_cursor = True
 
             mock_ti = Mock()
@@ -206,7 +185,7 @@ class TestTreeProcessor:
             # Should have applied styling
             if transformation.fragments:
                 style = transformation.fragments[0][0]
-                assert "highlighted" in style or "under_cursor" in style
+                assert "under_cursor" in style
 
 
 class TestTreeFileOperations:
@@ -257,16 +236,6 @@ class TestTreeProperties:
         assert isinstance(length, int)
         assert length == len(tree.tree_text)
 
-    def test_width_property(self, simple_h5_file):
-        """Test width property."""
-        tree = Tree(simple_h5_file)
-        tree.get_tree_text()
-
-        if tree.tree_text_split:
-            width = tree.width
-            assert isinstance(width, int)
-            assert width > 0
-
 
 class TestTreeIntegration:
     """Test Tree integration with Node objects."""
@@ -313,7 +282,7 @@ class TestTreeUpdates:
         # Find a group that can be expanded
         for node in tree.nodes_by_row:
             if node.is_group and node.has_children and not node.is_expanded:
-                tree.parse_level(node)
+                node.open_node()
                 break
 
         # Get updated text

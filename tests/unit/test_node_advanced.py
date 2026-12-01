@@ -198,28 +198,6 @@ class TestNodeProperties:
 class TestNodeStateMutations:
     """Test Node state changes and mutations."""
 
-    def test_node_highlighting_states(self, temp_h5_file):
-        """Test various highlighting state combinations."""
-        with h5py.File(temp_h5_file, "r") as f:
-            root = Node("test_file", f, temp_h5_file)
-
-            # Test all combinations
-            root.is_highlighted = False
-            root.is_under_cursor = False
-            assert not root.is_highlighted and not root.is_under_cursor
-
-            root.is_highlighted = True
-            root.is_under_cursor = False
-            assert root.is_highlighted and not root.is_under_cursor
-
-            root.is_highlighted = False
-            root.is_under_cursor = True
-            assert not root.is_highlighted and root.is_under_cursor
-
-            root.is_highlighted = True
-            root.is_under_cursor = True
-            assert root.is_highlighted and root.is_under_cursor
-
     def test_node_expansion_cycle(self, temp_h5_file):
         """Test multiple open/close cycles."""
         with h5py.File(temp_h5_file, "r") as f:

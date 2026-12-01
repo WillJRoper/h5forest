@@ -587,30 +587,6 @@ class ConfigManager:
         """
         return bool(self.get("configuration.always_chunk", False))
 
-    @error_handler
-    def is_key_allowed(self, key: str) -> bool:
-        """Return whether a key may be used when vim mode is enabled.
-
-        Args:
-            key: A key identifier (e.g., ``"up"``, ``"{"``, ``"G"``).
-
-        Returns:
-            bool: ``True`` if the key is allowed or vim mode is disabled;
-            otherwise ``False``.
-        """
-        if not self.is_vim_mode_enabled():
-            return True
-        return key not in self.VIM_RESERVED_KEYS
-
-    @error_handler
-    def reload(self) -> None:
-        """Reload configuration from disk.
-
-        Useful for testing or if the config file is modified while the
-        application is running.
-        """
-        self._load_config()
-
     @property
     def config_path(self) -> Path:
         """Path to the user's ``config.yaml``."""

@@ -1447,11 +1447,10 @@ class TestH5ForestPropertiesAdditional:
         app = H5Forest(temp_h5_file)
 
         # Mock the methods that should be called
-        with patch.object(
-            app, "update_hotkeys_panel"
-        ) as mock_hotkeys, patch.object(
-            app, "update_mode_title"
-        ) as mock_title:
+        with (
+            patch.object(app, "update_hotkeys_panel") as mock_hotkeys,
+            patch.object(app, "update_mode_title") as mock_title,
+        ):
             # Call refresh
             app.refresh(app.app)
 

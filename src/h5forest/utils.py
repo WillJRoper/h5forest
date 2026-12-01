@@ -4,7 +4,6 @@ import shutil
 import threading
 import time
 
-from prompt_toolkit.application import get_app
 from prompt_toolkit.layout import ConditionalContainer, HSplit, VSplit
 from prompt_toolkit.layout.containers import Window
 from prompt_toolkit.layout.controls import FormattedTextControl
@@ -210,21 +209,7 @@ class DynamicLabelLayout:
         Returns:
             HSplit: Container with labels arranged in multiple rows.
         """
-        try:
-            # Try to get terminal width from shutil first (most reliable)
-            import shutil
-
-            available_width = shutil.get_terminal_size().columns
-        except Exception:
-            try:
-                # Fallback to prompt_toolkit's get_app
-                app = get_app()
-                output = app.output
-                size = output.get_size()
-                available_width = size.columns
-            except Exception:
-                # Final fallback
-                available_width = 80
+        available_width = get_window_size()[1]
 
         # Get current labels (call if callable, otherwise use as-is)
         current_labels = (

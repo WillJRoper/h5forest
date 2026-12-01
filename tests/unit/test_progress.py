@@ -10,9 +10,10 @@ class TestProgressBar:
 
     def test_progress_bar_init(self):
         """Test ProgressBar initialization."""
-        with patch("h5forest.h5_forest.H5Forest") as mock_forest_class, patch(
-            "h5forest.progress.get_window_size"
-        ) as mock_get_window_size:
+        with (
+            patch("h5forest.h5_forest.H5Forest") as mock_forest_class,
+            patch("h5forest.progress.get_window_size") as mock_get_window_size,
+        ):
             mock_forest = Mock()
             mock_forest_class.return_value = mock_forest
             mock_get_window_size.return_value = (24, 80)
@@ -25,9 +26,10 @@ class TestProgressBar:
 
     def test_progress_bar_update(self):
         """Test ProgressBar update method."""
-        with patch("h5forest.h5_forest.H5Forest") as mock_forest_class, patch(
-            "h5forest.progress.get_window_size"
-        ) as mock_get_window_size:
+        with (
+            patch("h5forest.h5_forest.H5Forest") as mock_forest_class,
+            patch("h5forest.progress.get_window_size") as mock_get_window_size,
+        ):
             mock_forest = Mock()
             mock_forest_class.return_value = mock_forest
             mock_get_window_size.return_value = (24, 80)
@@ -41,9 +43,10 @@ class TestProgressBar:
 
     def test_progress_bar_advance(self):
         """Test ProgressBar advance method."""
-        with patch("h5forest.h5_forest.H5Forest") as mock_forest_class, patch(
-            "h5forest.progress.get_window_size"
-        ) as mock_get_window_size:
+        with (
+            patch("h5forest.h5_forest.H5Forest") as mock_forest_class,
+            patch("h5forest.progress.get_window_size") as mock_get_window_size,
+        ):
             mock_forest = Mock()
             mock_forest_class.return_value = mock_forest
             mock_get_window_size.return_value = (24, 80)
@@ -55,9 +58,10 @@ class TestProgressBar:
 
     def test_progress_bar_context_manager(self):
         """Test ProgressBar as context manager."""
-        with patch("h5forest.h5_forest.H5Forest") as mock_forest_class, patch(
-            "h5forest.progress.get_window_size"
-        ) as mock_get_window_size:
+        with (
+            patch("h5forest.h5_forest.H5Forest") as mock_forest_class,
+            patch("h5forest.progress.get_window_size") as mock_get_window_size,
+        ):
             mock_forest = Mock()
             mock_forest_class.return_value = mock_forest
             mock_get_window_size.return_value = (24, 80)
@@ -68,9 +72,10 @@ class TestProgressBar:
 
     def test_progress_bar_with_zero_total(self):
         """Test ProgressBar with zero total (edge case)."""
-        with patch("h5forest.h5_forest.H5Forest") as mock_forest_class, patch(
-            "h5forest.progress.get_window_size"
-        ) as mock_get_window_size:
+        with (
+            patch("h5forest.h5_forest.H5Forest") as mock_forest_class,
+            patch("h5forest.progress.get_window_size") as mock_get_window_size,
+        ):
             mock_forest = Mock()
             mock_forest_class.return_value = mock_forest
             mock_get_window_size.return_value = (24, 80)
@@ -85,9 +90,10 @@ class TestProgressBar:
 
     def test_progress_bar_description(self):
         """Test ProgressBar with description."""
-        with patch("h5forest.h5_forest.H5Forest") as mock_forest_class, patch(
-            "h5forest.progress.get_window_size"
-        ) as mock_get_window_size:
+        with (
+            patch("h5forest.h5_forest.H5Forest") as mock_forest_class,
+            patch("h5forest.progress.get_window_size") as mock_get_window_size,
+        ):
             mock_forest = Mock()
             mock_forest_class.return_value = mock_forest
             mock_get_window_size.return_value = (24, 80)
@@ -100,8 +106,9 @@ class TestProgressBar:
 
 def test_progress_flag_cleared_and_completes_at_100_percent():
     """The bar is hidden on exit and never reports more than 100%."""
-    with patch("h5forest.h5_forest.H5Forest") as forest_cls, patch(
-        "h5forest.progress.get_window_size", return_value=(24, 80)
+    with (
+        patch("h5forest.h5_forest.H5Forest") as forest_cls,
+        patch("h5forest.progress.get_window_size", return_value=(24, 80)),
     ):
         forest = forest_cls.return_value
         forest.flag_progress_bar = False

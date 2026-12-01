@@ -2176,8 +2176,9 @@ class TestChunkedHistogramComputation:
         mock_pb.__exit__ = MagicMock(return_value=False)
         mock_pb.advance = MagicMock()
 
-        with patch("h5forest.plotting.get_app", return_value=mock_app), patch(
-            "h5forest.plotting.ProgressBar", return_value=mock_pb
+        with (
+            patch("h5forest.plotting.get_app", return_value=mock_app),
+            patch("h5forest.plotting.ProgressBar", return_value=mock_pb),
         ):
             # Compute histogram with chunks - this should execute lines 627-660
             plotter.compute_hist(text, use_chunks=True)
@@ -2263,8 +2264,9 @@ class TestChunkedHistogramComputation:
         mock_pb.advance = MagicMock()
 
         # Compute histogram with chunks and log scale
-        with patch("h5forest.plotting.get_app", return_value=mock_app), patch(
-            "h5forest.plotting.ProgressBar", return_value=mock_pb
+        with (
+            patch("h5forest.plotting.get_app", return_value=mock_app),
+            patch("h5forest.plotting.ProgressBar", return_value=mock_pb),
         ):
             plotter.compute_hist(text, use_chunks=True)
 

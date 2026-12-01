@@ -34,8 +34,6 @@ class TreeProcessor(Processor):
 
             if node.is_group:
                 style += " class:group"
-            if node.is_highlighted:
-                style += " class:highlighted"
             if node.is_under_cursor:
                 style += " class:under_cursor"
 
@@ -131,30 +129,6 @@ class Tree:
         """Return the height of the tree text."""
         return len(self.nodes_by_row)
 
-    @property
-    def width(self):
-        """
-        Return the width of the tree text.
-
-        Note that this works because every line is padded with spaces to
-        the same length.
-        """
-        return len(self.tree_text_split[0])
-
-    def parse_level(self, parent):
-        """
-        Open the parent group.
-
-        This will populate the children dict on the node which will be parsed
-        later when a text representation is requested updating the tree.
-
-        Args:
-            parent (Node):
-                The parent node to open.
-        """
-        # Open this group
-        parent.open_node()
-
     def _get_tree_text_recursive(self, current_node, text, nodes_by_row):
         """
         Parse the open nodes to produce the text tree representation.
@@ -234,7 +208,7 @@ class Tree:
                 The row in the tree text where the parent is.
         """
         # Open the parent
-        self.parse_level(parent)
+        parent.open_node()
 
         # Update the parent node to reflect that it is now open
         self.tree_text_split[current_row] = parent.to_tree_text()
@@ -552,10 +526,6 @@ class Tree:
             for node in reversed(self.search_opened_nodes):
                 node.close_node()
             self.search_opened_nodes = []
-
-            # Clear all highlighting
-            for node in self.nodes_by_row:
-                node.is_highlighted = False
 
             # Clear saved state
             self.original_tree_text = None
