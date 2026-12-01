@@ -400,3 +400,42 @@ def test_pending_search_ignored_after_accept(temp_h5_file):
         app.app.loop.call_soon_threadsafe.call_args[0][0]()  # UI thread runs
 
     app.tree.filter_tree.assert_not_called()
+
+
+def test_index_ready_after_cancel_does_not_reopen_search():
+    """If search was left while the index built, its completion is ignored."""
+    from types import SimpleNamespace
+
+    from h5forest.bindings.search_funcs import search_leader_mode
+    from tests.conftest import add_config_mock
+
+    app = add_config_mock(MagicMock())
+    app._flag_search_mode = False
+    app.tree.index_building = True
+    app.app.loop.call_soon_threadsafe.side_effect = lambda f, *a: f(*a)
+
+    def user_leaves_search(*args, **kwargs):
+        app._flag_search_mode = False
+
+    app.tree.unpack_thread.join.side_effect = user_leaves_search
+
+    class InlineThread:
+        def __init__(self, target, daemon=None):
+            self.target = target
+
+        def start(self):
+            self.target()
+
+    with (
+        patch("h5forest.h5_forest.H5Forest", return_value=app),
+        patch(
+            "h5forest.bindings.search_funcs.threading",
+            SimpleNamespace(Thread=InlineThread),
+        ),
+        patch("h5forest.bindings.search_funcs.WaitIndicator"),
+    ):
+        search_leader_mode(MagicMock())
+
+    # Focus went to the search box once (on entering), never again
+    assert app.shift_focus.call_count == 1
+    app.tree.filter_tree.assert_not_called()

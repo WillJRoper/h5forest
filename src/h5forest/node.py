@@ -670,10 +670,10 @@ class Node:
                 # Loop over all possible chunks
                 with ProgressBar(total=self.size, description="StDev") as pb:
                     for slices in chunk_slices(self.shape, self.chunks):
+                        # Chunks are never empty: empty datasets returned
+                        # above
                         chunk_data = dataset[slices].astype(np.float64)
                         n = chunk_data.size
-                        if n == 0:
-                            continue
                         chunk_mean = chunk_data.mean()
                         delta = chunk_mean - mean
                         total = count + n

@@ -2313,6 +2313,18 @@ class TestPlottingRegressions:
         assert plotter.bin_edges[0] < 5.0 < plotter.bin_edges[-1]
         assert plotter.hist.sum() == 10
 
+    def test_histogram_constant_data_log_scale(self, tmp_path):
+        """Constant positive data on a log axis also gets a usable range."""
+        plotter = HistogramPlotter()
+        plotter.set_data_key(self._node(tmp_path, np.full(10, 5.0)))
+        text = plotter.plot_text.replace(
+            "x-scale:     linear", "x-scale:     log"
+        )
+        plotter.compute_hist(text)
+        plotter._join_thread("compute_hist_thread")
+        assert plotter.bin_edges[0] < 5.0 < plotter.bin_edges[-1]
+        assert plotter.hist.sum() == 10
+
     def test_histogram_infinite_data_reports_error(self, tmp_path):
         """Infinite data gives a clear error rather than garbage bins."""
         with pytest.raises(ValueError, match="not finite"):
@@ -2388,3 +2400,12 @@ class TestBackgroundPlotGuards:
         with inline_background() as forest:
             plotter.plot_and_show("text")
         forest.print.assert_not_called()
+
+
+def test_base_plotter_prepare_and_draw_are_abstract():
+    """Subclasses must provide the worker and UI halves of plotting."""
+    plotter = Plotter()
+    with pytest.raises(NotImplementedError):
+        plotter._prepare("text", False)
+    with pytest.raises(NotImplementedError):
+        plotter._draw("text", None)

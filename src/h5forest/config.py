@@ -295,12 +295,10 @@ class ConfigManager:
             return
 
         violations: List[str] = []
+        # Sections are mappings here: _add_missing_keys replaced any that
+        # were not with the defaults
         keymaps = self._config.get("keymaps", {})
-        if not isinstance(keymaps, dict):
-            return
         for mode, bindings in keymaps.items():
-            if not isinstance(bindings, dict):
-                continue
             for action, key in bindings.items():
                 default_for_action = (
                     self._defaults_plain.get("keymaps", {})

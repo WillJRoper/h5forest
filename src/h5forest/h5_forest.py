@@ -962,10 +962,7 @@ class H5Forest:
         def remove_bindings():
             """Drop this prompt's temporary Enter/Escape bindings."""
             for handler in (on_enter, on_esc):
-                try:
-                    self.kb.remove(handler)
-                except ValueError:
-                    pass
+                self.kb.remove(handler)
 
         def on_enter(event):
             """Take the users input and process it."""
@@ -1041,10 +1038,7 @@ class H5Forest:
             self._flag_in_prompt = False
 
             for handler in handlers_to_remove:
-                try:
-                    self.kb.remove(handler)
-                except ValueError:
-                    pass
+                self.kb.remove(handler)
             self.input_buffer_content.text = ""
             self.app.invalidate()
 

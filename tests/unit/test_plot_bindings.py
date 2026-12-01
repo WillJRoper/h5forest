@@ -1034,3 +1034,17 @@ class TestPlotBindings:
         handler(mock_event)
         # Should jump back to tree when already in config
         mock_app.shift_focus.assert_called_once_with(mock_app.tree_content)
+
+
+def test_second_scatter_refused_while_busy():
+    """Pressing show again while a scatter plot is generating is refused."""
+    from h5forest.bindings.plot_funcs import plot_scatter
+    from tests.conftest import add_config_mock
+
+    app = add_config_mock(MagicMock())
+    app.scatter_plotter.busy = True
+    app.scatter_plotter.plot_params = {"x": MagicMock(), "y": MagicMock()}
+    with patch("h5forest.h5_forest.H5Forest", return_value=app):
+        plot_scatter(MagicMock())
+    app.scatter_plotter.plot_and_show.assert_not_called()
+    assert "Still generating" in app.print.call_args[0][0]

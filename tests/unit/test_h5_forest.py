@@ -1492,3 +1492,88 @@ def test_hotkey_panel_kept_when_hotkeys_unchanged(temp_h5_file):
     app._flag_dataset_mode = True
     app.update_hotkeys_panel()
     assert app.hotkeys_frame.body is not panel
+
+
+class TestBackgroundChildLoading:
+    """H5Forest.load_children_in_background edge cases (no event loop)."""
+
+    @staticmethod
+    def _app(tmp_path, n=30):
+        import h5py
+
+        from h5forest.h5_forest import H5Forest
+
+        path = tmp_path / "many.h5"
+        with h5py.File(path, "w") as hdf:
+            for i in range(n):
+                hdf.create_group(f"g{i:02d}")
+        with patch("h5forest.node.CHILD_PRELOAD", 10):
+            return H5Forest(str(path))
+
+    @staticmethod
+    def _load(app, node):
+        """Run the loader inline, returning its queued UI callbacks."""
+        from types import SimpleNamespace
+
+        class InlineThread:
+            def __init__(self, target, daemon=None):
+                self.target = target
+
+            def start(self):
+                self.target()
+
+            def is_alive(self):
+                return False
+
+        queued = []
+        app.call_in_ui = lambda f, *a: queued.append((f, a))
+        with patch(
+            "h5forest.h5_forest.threading",
+            SimpleNamespace(Thread=InlineThread),
+        ):
+            app.load_children_in_background(node)
+        return queued
+
+    def test_nothing_to_load_starts_no_thread(self, tmp_path):
+        app = self._app(tmp_path, n=3)
+        assert self._load(app, app.tree.root) == []
+        assert app._loaders == []
+
+    def test_batches_for_a_collapsed_group_are_dropped(self, tmp_path):
+        app = self._app(tmp_path)
+        queued = self._load(app, app.tree.root)
+        assert queued
+        app.tree.root.generation += 1  # collapsed after batches queued
+        rows = len(app.tree.nodes_by_row)
+        for func, args in queued:
+            func(*args)
+        assert len(app.tree.nodes_by_row) == rows
+
+    def test_batches_during_a_search_filter_change_nothing_shown(
+        self, tmp_path
+    ):
+        app = self._app(tmp_path)
+        queued = self._load(app, app.tree.root)
+        app.tree.original_tree_text = app.tree.tree_text  # filter active
+        text = app.tree_buffer.text
+        for func, args in queued:
+            func(*args)
+        assert app.tree_buffer.text == text
+        assert len(app.tree.root.children) == 30  # attached for restore
+
+
+def test_config_warnings_are_shown_in_message_box(temp_h5_file):
+    """Warnings from loading the config appear in the mini buffer."""
+    import warnings
+
+    from h5forest.config import ConfigManager
+    from h5forest.h5_forest import H5Forest
+
+    def warn_then_load(use_default=False):
+        warnings.warn("config looked odd")
+        return ConfigManager(use_default=True)
+
+    with patch("h5forest.h5_forest.ConfigManager", side_effect=warn_then_load):
+        app = H5Forest(temp_h5_file)
+
+    assert "config looked odd" in app.mini_buffer_content.text

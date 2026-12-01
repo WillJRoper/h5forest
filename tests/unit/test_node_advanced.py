@@ -697,3 +697,32 @@ def test_value_view_fills_skinny_arrays(tmp_path):
         node = Node("d", hdf["d"], str(path), parent=root)
 
     assert "Showing 1000/100000 elements." in node.get_value_text()
+
+
+def test_append_children_ignored_when_not_shown(tmp_path):
+    """Batches for a filtered view or an undisplayed group change nothing."""
+    import h5py
+
+    from h5forest.tree import Tree
+
+    path = tmp_path / "append.h5"
+    with h5py.File(path, "w") as hdf:
+        hdf["A/a"] = np.arange(3)
+        hdf["B"] = np.arange(3)
+
+    tree = Tree(str(path))
+    tree.get_tree_text()
+    before = tree.tree_text
+    a = tree.nodes_by_row[[n.name for n in tree.nodes_by_row].index("A")]
+    extra = tree.root.children[-1]
+
+    # A's children are loaded but A's rows were never added to the tree,
+    # so its child is not displayed
+    a.open_node()
+    assert tree.append_children(a.children[0], [extra]) is None
+    assert tree.tree_text == before
+
+    # While a search filter is shown, rows only attach to the parent
+    tree.original_tree_text = before
+    assert tree.append_children(tree.root, [extra]) is None
+    assert tree.tree_text == before
