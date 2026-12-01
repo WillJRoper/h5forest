@@ -18,7 +18,7 @@ from prompt_toolkit.document import Document
 from prompt_toolkit.filters import Condition
 from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.layout import ConditionalContainer, HSplit, VSplit
-from prompt_toolkit.layout.containers import ConditionalContainer, Window
+from prompt_toolkit.layout.containers import Window
 from prompt_toolkit.layout.controls import BufferControl
 from prompt_toolkit.layout.dimension import Dimension
 from prompt_toolkit.layout.layout import Layout
@@ -28,6 +28,7 @@ from prompt_toolkit.widgets import Frame, TextArea
 from h5forest._version import __version__
 from h5forest.bindings import H5KeyBindings
 from h5forest.config import ConfigManager
+from h5forest.errors import error_handler
 from h5forest.plotting import HistogramPlotter, ScatterPlotter
 from h5forest.styles import style
 from h5forest.tree import Tree, TreeProcessor
@@ -805,6 +806,14 @@ class H5Forest:
         # Shift focus to the mini buffer to await input
         self.shift_focus(self.mini_buffer_content)
 
+        def remove_bindings():
+            """Drop this prompt's temporary Enter/Escape bindings."""
+            for handler in (on_enter, on_esc):
+                try:
+                    self.kb.remove(handler)
+                except ValueError:
+                    pass
+
         def on_enter(event):
             """Take the users input and process it."""
             # Read the text from the mini_buffer_content TextArea
@@ -812,30 +821,34 @@ class H5Forest:
 
             # Clear buffers_content TextArea after processing
             self.input_buffer_content.text = ""
+            remove_bindings()
 
-            # Run the callback function
-            callback()
+            # Run the callback, reporting any error rather than letting it
+            # escape the key handler and crash the application
+            try:
+                error_handler(callback)()
+            finally:
+                # If the callback neither moved focus nor opened another
+                # prompt, give focus back so the user is not stuck here
+                if not self.input_buffer_content.text and (
+                    self.app.layout.has_focus(self.mini_buffer_content)
+                ):
+                    self.shift_focus(current_focus)
 
         def on_esc(event):
             """Return to normal mode."""
             # Clear buffers_content TextArea after processing
             self.input_buffer_content.text = ""
+            remove_bindings()
             self.return_to_normal_mode()
             self.shift_focus(current_focus)
 
-        # Add a temporary keybinding for Enter specific to this input action
-        self.kb.add(
-            "enter",
-            filter=Condition(
-                lambda: self.app.layout.has_focus(self.mini_buffer_content)
-            ),
-        )(on_enter)
-        self.kb.add(
-            "escape",
-            filter=Condition(
-                lambda: self.app.layout.has_focus(self.mini_buffer_content)
-            ),
-        )(on_esc)
+        # Add temporary keybindings for Enter/Escape for this input action
+        has_focus = Condition(
+            lambda: self.app.layout.has_focus(self.mini_buffer_content)
+        )
+        self.kb.add("enter", filter=has_focus)(on_enter)
+        self.kb.add("escape", filter=has_focus)(on_esc)
 
         # Update the app
         get_app().invalidate()
@@ -869,8 +882,8 @@ class H5Forest:
 
             for handler in handlers_to_remove:
                 try:
-                    self.kb.bindings.remove(handler)
-                except (ValueError, AttributeError):
+                    self.kb.remove(handler)
+                except ValueError:
                     pass
             self.input_buffer_content.text = ""
             self.app.invalidate()
@@ -892,8 +905,6 @@ class H5Forest:
 
         # Add temporary keybindings for y/n/escape with filter
         # These bindings are ONLY active when _flag_in_prompt is True
-        from prompt_toolkit.filters import Condition
-
         y_handler = self.kb.add(
             "y", filter=Condition(lambda: self._flag_in_prompt)
         )(handle_yes)

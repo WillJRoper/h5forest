@@ -540,7 +540,14 @@ class H5KeyBindings:
         # Normal mode filters
         self.filter_normal_mode = lambda: app.flag_normal_mode
         self.filter_not_normal_mode = lambda: not app.flag_normal_mode
-        self.filter_not_searching = lambda: not app.flag_search_mode
+        # Motion keys must not fire while the user is typing text, otherwise
+        # vim keys (h/j/k/l) can never be entered into a prompt
+        self.filter_not_searching = lambda: (
+            not (
+                app.flag_search_mode
+                or app.app.layout.has_focus(app.mini_buffer_content)
+            )
+        )
         self.filter_tree_focus = lambda: app.tree_has_focus
         self.filter_expanded_attrs = lambda: (
             app.flag_expanded_attrs and self.filter_tree_focus()

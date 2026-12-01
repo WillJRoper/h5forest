@@ -203,7 +203,8 @@ def edit_plot_entry(event):
 
         # And put the cursor back where it was
         app.plot_content.document = Document(
-            text=app.plot_content.text, cursor_position=current_pos
+            text=app.plot_content.text,
+            cursor_position=min(current_pos, len(app.plot_content.text)),
         )
         app.scatter_plotter.plot_text = app.plot_content.text
 
@@ -230,7 +231,8 @@ def edit_plot_entry(event):
 
         # And put the cursor back where it was
         app.plot_content.document = Document(
-            text=app.plot_content.text, cursor_position=current_pos
+            text=app.plot_content.text,
+            cursor_position=min(current_pos, len(app.plot_content.text)),
         )
 
     # Get the modified entry from the user

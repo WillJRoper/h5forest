@@ -235,7 +235,8 @@ def edit_hist_entry(event):
 
         # And put the cursor back where it was
         app.hist_content.document = Document(
-            text=app.hist_content.text, cursor_position=current_pos
+            text=app.hist_content.text,
+            cursor_position=min(current_pos, len(app.hist_content.text)),
         )
         app.histogram_plotter.plot_text = app.hist_content.text
 
@@ -262,7 +263,8 @@ def edit_hist_entry(event):
 
         # And put the cursor back where it was
         app.hist_content.document = Document(
-            text=app.hist_content.text, cursor_position=current_pos
+            text=app.hist_content.text,
+            cursor_position=min(current_pos, len(app.hist_content.text)),
         )
 
     # Get the modified entry from the user

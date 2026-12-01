@@ -4,6 +4,7 @@ This is only ever called from the h5forest module and is not intended to be
 used directly by the user.
 """
 
+import os
 import threading
 import warnings
 from pathlib import Path
@@ -218,7 +219,7 @@ class Plotter:
         def save_callback():
             """Get the filepath and save the plot."""
             # Strip the user input
-            out_path = H5Forest().user_input.strip()
+            out_path = os.path.expanduser(H5Forest().user_input.strip())
 
             self.fig.savefig(
                 out_path,

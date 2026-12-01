@@ -80,7 +80,7 @@ def show_values_in_range(event):
         try:
             start_index = int(string_values[0])
             end_index = int(string_values[1])
-        except ValueError:
+        except (ValueError, IndexError):
             app.print(
                 "Invalid input! Input must be a integers "
                 f"separated by -, not ({app.user_input})"
