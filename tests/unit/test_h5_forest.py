@@ -1574,6 +1574,35 @@ def test_reset_panel_sizes(window_app):
     assert app.flag_window_mode
 
 
+def test_toggle_info_row(window_app):
+    """'i' hides/shows the metadata/attributes row, refusing focus on it."""
+    app = window_app
+    app.shift_focus(app.attributes_content)
+    _press(app, "i")
+    assert app.flag_info_hidden
+    assert app.app.layout.has_focus(app.tree_content)
+    assert app.flag_window_mode
+
+    # Hidden attributes can't be focused, unless expanded to the right
+    with patch.object(app, "print") as mock_print:
+        _press(app, "a")
+    mock_print.assert_called_once()
+    assert app.app.layout.has_focus(app.tree_content)
+    app.flag_expanded_attrs = True
+    app._flag_normal_mode = False
+    app._flag_window_mode = True
+    _press(app, "a")
+    assert app.app.layout.has_focus(app.attributes_content)
+
+    # Expanded attributes stay focused when the row is shown and hidden
+    app._flag_normal_mode = False
+    app._flag_window_mode = True
+    _press(app, "i")
+    _press(app, "i")
+    assert app.app.layout.has_focus(app.attributes_content)
+    assert app.flag_info_hidden
+
+
 def test_resize_without_right_panel(window_app):
     """With no right panel the tree stays full width; the size is kept."""
     app = window_app
@@ -1594,6 +1623,7 @@ def test_window_mode_shows_resize_hotkeys(window_app):
     assert ">/< → Wider/Narrower" in texts
     assert "+/- → Taller/Shorter" in texts
     assert "= → Reset Sizes" in texts
+    assert "i → Hide/Show Info" in texts
 
 
 def test_hotkey_panel_kept_when_hotkeys_unchanged(temp_h5_file):
