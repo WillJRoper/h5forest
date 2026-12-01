@@ -95,6 +95,29 @@ def exit_leader_mode(event):
 
 
 @error_handler
+def show_help(event):
+    """Open the help page listing every mode's key bindings."""
+    # Avoid circular imports
+    from h5forest.h5_forest import H5Forest
+
+    app = H5Forest()
+    app.help_content.text = app.bindings.get_help_text()
+    app.flag_help_visible = True
+    app.shift_focus(app.help_content)
+
+
+@error_handler
+def close_help(event):
+    """Close the help page and return to the tree."""
+    # Avoid circular imports
+    from h5forest.h5_forest import H5Forest
+
+    app = H5Forest()
+    app.flag_help_visible = False
+    app.default_focus()
+
+
+@error_handler
 def dismiss_message(event):
     """Clear the message shown in the mini buffer."""
     # Avoid circular imports

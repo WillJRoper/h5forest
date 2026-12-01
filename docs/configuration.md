@@ -117,6 +117,7 @@ keymaps:
     next_match: n # only while search results are shown
     prev_match: N
     dismiss_message: escape
+    help: "?"
 
   # Tree navigation - moving through the HDF5 structure
   # (Enabling vim_mode automatically adds h,j,k,l bindings)
@@ -150,6 +151,7 @@ keymaps:
     min_max: m
     mean: M
     std_dev: s
+    summary: S
 
   # Window mode - focus management (press 'w' to enter)
   window_mode:

@@ -166,6 +166,7 @@ class H5Forest:
         self.flag_values_visible = False
         self.flag_progress_bar = False
         self.flag_expanded_attrs = False
+        self.flag_help_visible = False
 
         # Define the leader key mode flags
         # NOTE: These must be unset when the leader mode is exited, and in
@@ -637,6 +638,14 @@ class H5Forest:
             self._on_search_text_changed
         )
 
+        # The help page (filled with the key bindings when it is opened)
+        self.help_content = TextArea(
+            text="",
+            scrollbar=True,
+            focusable=True,
+            read_only=True,
+        )
+
         self.plot_content = TextArea(
             text=self.scatter_plotter.default_plot_text,
             scrollbar=True,
@@ -815,6 +824,13 @@ class H5Forest:
             ),
         )
 
+        # The help page replaces the tree and its panels while open
+        self.help_frame = ConditionalContainer(
+            Frame(self.help_content, title="Help"),
+            filter=Condition(lambda: self.flag_help_visible),
+        )
+        not_help = Condition(lambda: not self.flag_help_visible)
+
         # Set up the progress bar and buffer conditional containers
         self.progress_frame = ConditionalContainer(
             Frame(self.progress_bar_content, height=3),
@@ -832,28 +848,35 @@ class H5Forest:
         self.layout = Layout(
             HSplit(
                 [
-                    VSplit(
-                        [
-                            self.tree_frame,
-                            HSplit(
-                                [
-                                    self.expanded_attrs_frame,
-                                    self.values_frame,
-                                    self.plot_frame,
-                                    self.hist_frame,
-                                ],
-                                width=lambda: Dimension(
-                                    min=0, max=half_width()
+                    ConditionalContainer(
+                        VSplit(
+                            [
+                                self.tree_frame,
+                                HSplit(
+                                    [
+                                        self.expanded_attrs_frame,
+                                        self.values_frame,
+                                        self.plot_frame,
+                                        self.hist_frame,
+                                    ],
+                                    width=lambda: Dimension(
+                                        min=0, max=half_width()
+                                    ),
                                 ),
-                            ),
-                        ]
+                            ]
+                        ),
+                        filter=not_help,
                     ),
-                    VSplit(
-                        [
-                            self.metadata_frame,
-                            self.attrs_frame,
-                        ],
+                    ConditionalContainer(
+                        VSplit(
+                            [
+                                self.metadata_frame,
+                                self.attrs_frame,
+                            ],
+                        ),
+                        filter=not_help,
                     ),
+                    self.help_frame,
                     self.hotkeys_frame,
                     self.progress_frame,
                     buffers,

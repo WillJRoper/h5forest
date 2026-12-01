@@ -16,6 +16,7 @@ from h5forest.bindings.dataset_funcs import (
     show_values,
     show_values_in_range,
     std,
+    summary,
 )
 from h5forest.bindings.hist_funcs import (
     edit_bins,
@@ -37,6 +38,7 @@ from h5forest.bindings.jump_funcs import (
     jump_to_key,
 )
 from h5forest.bindings.normal_funcs import (
+    close_help,
     copy_key,
     dataset_leader_mode,
     dismiss_message,
@@ -46,6 +48,7 @@ from h5forest.bindings.normal_funcs import (
     hist_leader_mode,
     plotting_leader_mode,
     restore_tree_to_initial,
+    show_help,
     window_leader_mode,
 )
 from h5forest.bindings.plot_funcs import (
@@ -159,6 +162,10 @@ class H5KeyBindings:
             "normal_mode",
             "dismiss_message",
         )
+        self.help_key = self.config.get_keymap(
+            "normal_mode",
+            "help",
+        )
 
         # Tree keys. "expand/collapse" is the legacy name for "expand"; both
         # are in every config (missing keys are filled in from defaults), so
@@ -232,6 +239,10 @@ class H5KeyBindings:
         self.std_key = self.config.get_keymap(
             "dataset_mode",
             "std_dev",
+        )
+        self.summary_key = self.config.get_keymap(
+            "dataset_mode",
+            "summary",
         )
 
         # Search mode keys
@@ -421,6 +432,11 @@ class H5KeyBindings:
         self.shrink_attrs_label = Label(
             f"{translate_key_label(self.toggle_attrs_key)} → Shrink Attributes"
         )
+        self.help_label = Label(f"{translate_key_label(self.help_key)} → Help")
+        self.close_help_label = Label(
+            f"{translate_key_label(self.help_key)}/"
+            f"{translate_key_label(self.quit_key)}/ESC → Close Help"
+        )
 
         # Shown while a y/n question is open
         self.prompt_answer_label = Label("y/n → Answer   ESC → Cancel")
@@ -454,6 +470,9 @@ class H5KeyBindings:
         )
         self.std_label = Label(
             f"{translate_key_label(self.std_key)} → Get Standard Deviation"
+        )
+        self.summary_label = Label(
+            f"{translate_key_label(self.summary_key)} → Get Summary"
         )
 
         # Search mode labels
@@ -633,11 +652,16 @@ class H5KeyBindings:
                 indicating whether the binding should be active.
         """
         # While a y/n question is open only its own keys (y/n/Esc) work, so
-        # e.g. "q" cannot leave the question half answered
+        # e.g. "q" cannot leave the question half answered. Likewise only
+        # the close keys work while the help page is open
         self.app.kb.add(
             key,
             filter=Condition(
-                lambda: not self.app.flag_in_prompt and filter_lambda()
+                lambda: (
+                    not self.app.flag_in_prompt
+                    and not self.app.flag_help_visible
+                    and filter_lambda()
+                )
             ),
         )(function)
 
@@ -723,6 +747,13 @@ class H5KeyBindings:
             dismiss_message,
             self.filter_message_shown,
         )
+
+        # Bind opening the help page, and closing it again (these bypass
+        # bind_function, which blocks every key while help is open)
+        self.bind_function(self.help_key, show_help, self.filter_normal_mode)
+        help_open = Condition(lambda: self.app.flag_help_visible)
+        for key in (self.help_key, self.quit_key, "escape"):
+            self.app.kb.add(key, filter=help_open)(close_help)
 
     def _init_motion_bindings(self):
         """Initialise motion keybindings."""
@@ -853,6 +884,11 @@ class H5KeyBindings:
         self.bind_function(
             self.std_key,
             std,
+            self.filter_dataset_mode,
+        )
+        self.bind_function(
+            self.summary_key,
+            summary,
             self.filter_dataset_mode,
         )
 
@@ -1069,6 +1105,10 @@ class H5KeyBindings:
         if self.app.flag_in_prompt:
             return DynamicLabelLayout([self.prompt_answer_label])
 
+        # While the help page is open only its close keys apply
+        if self.app.flag_help_visible:
+            return DynamicLabelLayout([self.close_help_label])
+
         # Initialise a list in which we will store the hotkey labels to show
         # Note that order matters here as it defines the order in which the
         # hotkeys are shown in the UI
@@ -1122,6 +1162,7 @@ class H5KeyBindings:
             hotkeys.append(self.min_max_label)
             hotkeys.append(self.mean_label)
             hotkeys.append(self.std_label)
+            hotkeys.append(self.summary_label)
 
         # Show the search mode keys if in search mode
         if self.filter_search_mode():
@@ -1178,8 +1219,9 @@ class H5KeyBindings:
         if self.filter_message_shown():
             hotkeys.append(self.dismiss_message_label)
 
-        # Show the quit key in normal mode
+        # Show the help and quit keys in normal mode
         if self.filter_normal_mode():
+            hotkeys.append(self.help_label)
             hotkeys.append(self.exit_label)
 
         # We have special text for cancelling/exiting search mode
@@ -1191,6 +1233,91 @@ class H5KeyBindings:
             hotkeys.append(self.exit_mode_label)
 
         return DynamicLabelLayout(hotkeys)
+
+    def get_help_text(self):
+        """Return the help page text: every mode's (live) key bindings."""
+        k = translate_key_label
+        move = (
+            f"{k(self.move_up_key)}/{k(self.move_down_key)}/"
+            f"{k(self.move_left_key)}/{k(self.move_right_key)} → Move"
+        )
+        if self.vim_mode_enabled:
+            move += " (or k/j/h/l)"
+        sections = {
+            "Normal": [
+                self.goto_mode_label,
+                self.dataset_mode_label,
+                self.window_mode_label,
+                self.hist_mode_label,
+                self.plotting_mode_label,
+                self.search_label,
+                self.restore_tree_label,
+                self.copy_key_label,
+                self.expand_attrs_label,
+                self.dismiss_message_label,
+                self.help_label,
+                self.exit_label,
+            ],
+            "Tree navigation": [
+                move,
+                self.expand_collapse_label,
+                self.move_ten_label,
+            ],
+            "Goto": [
+                self.goto_top_label,
+                self.goto_bottom_label,
+                self.goto_parent_label,
+                f"{k(self.next_sibling_key)} → Go to Next Sibling",
+                self.jump_to_key_label,
+            ],
+            "Dataset": [
+                self.view_values_label,
+                self.view_range_label,
+                self.close_values_label,
+                self.min_max_label,
+                self.mean_label,
+                self.std_label,
+            ],
+            "Window": [
+                self.focus_tree_label,
+                self.focus_attrs_label,
+                self.focus_values_label,
+                self.focus_plot_label,
+                self.focus_hist_label,
+            ],
+            "Plot": [
+                self.edit_plot_config_label,
+                self.edit_plot_entry_label,
+                self.select_x_data_label,
+                self.select_y_data_label,
+                self.toggle_x_log_scale_label,
+                self.toggle_y_log_scale_label,
+                self.reset_plot_label,
+                self.show_plot_label,
+                self.save_plot_label,
+            ],
+            "Histogram": [
+                self.edit_config_label,
+                self.edit_entry_label,
+                self.select_data_label,
+                self.edit_bins_label,
+                self.toggle_x_scale_label,
+                self.toggle_y_scale_label,
+                self.reset_hist_label,
+                self.show_hist_label,
+                self.save_hist_label,
+            ],
+            "Search": [self.accept_search_label, self.cancel_search_label],
+        }
+        exit_mode = self.exit_mode_label.text
+        lines = []
+        for mode, entries in sections.items():
+            if mode not in ("Normal", "Tree navigation", "Search"):
+                entries = entries + [exit_mode]
+            lines.append(mode)
+            lines += [f"  {getattr(e, 'text', e)}" for e in entries]
+            lines.append("")
+        return "\n".join(lines).rstrip()
 
     def get_mode_title(self):
         """Get the current mode title based on application state."""

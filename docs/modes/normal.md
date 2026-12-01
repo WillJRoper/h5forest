@@ -42,6 +42,7 @@ Normal Mode is designed for:
 | **`r`**      | Restore Tree      | Reset tree to initial state (collapses all, clears search results) |
 | **`n`/`N`**  | Next/Prev Match   | Jump between search matches (only while search results are shown)  |
 | **`Esc`**    | Dismiss Message   | Close the message box (messages stay until dismissed or replaced)  |
+| **`?`**      | Help              | Show every mode's key bindings (`?`, `q` or `Esc` closes it)       |
 | **`q`**      | Quit              | Exit application                                                   |
 | **`Ctrl+Q`** | Force Quit        | Force exit application                                             |
 
