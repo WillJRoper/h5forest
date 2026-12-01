@@ -158,17 +158,13 @@ class ConfigManager:
           5. If changed, write the updated doc back to disk.
           6. Cache a plain-dict mirror for fast lookups and validation.
 
-        On YAML parse errors, a warning is emitted and a fresh default config
-        is written to the user's config path.
+        On YAML parse errors, the broken file is moved to ``config.yaml.bak``,
+        a warning is emitted and a fresh default config is written.
 
         Raises:
             OSError: If reading or writing the config file fails.
         """
-        # The user's config file exists right?
-        if not self._config_path.exists():
-            self._create_default_config()
-
-        # If we're forcing default config load, skip reading from disk and
+        # If we're forcing default config load, skip the disk entirely and
         # just load the default template.
         if self._use_default:
             default_doc = self._load_default_template()
@@ -177,14 +173,21 @@ class ConfigManager:
             self._defaults_plain = self._to_plain(default_doc)
             return
 
+        # The user's config file exists right?
+        if not self._config_path.exists():
+            self._create_default_config()
+
         # Load user config, recreating on parse errors.
         try:
             with self._config_path.open("r", encoding="utf-8") as f:
                 user_doc = self._yaml.load(f) or {}
         except Exception as exc:
+            # Keep the user's broken file so their edits are not lost
+            backup = self._config_path.with_suffix(".yaml.bak")
+            self._config_path.replace(backup)
             warnings.warn(
                 f"Failed to read config at '{self._config_path}': {exc}. "
-                "Using default configuration."
+                f"Moved it to '{backup}' and using default configuration."
             )
             self._create_default_config()
             with self._config_path.open("r", encoding="utf-8") as f:
@@ -237,7 +240,11 @@ class ConfigManager:
             return changed
 
         for key, ref_val in reference.items():
-            if key not in target:
+            # A section left empty (e.g. every entry commented out) loads as
+            # None; treat it as missing rather than keeping a null section
+            if key not in target or (
+                target[key] is None and isinstance(ref_val, dict)
+            ):
                 target[key] = copy.deepcopy(ref_val)
                 changed = True
             else:
@@ -267,10 +274,11 @@ class ConfigManager:
     def _validate_config(self) -> None:
         """Validate configuration and protect reserved keys in vim mode.
 
-        Emits a warning if the user attempts to remap a reserved key to an
-        action that is not mapped to that key in the defaults.
+        If the user maps a reserved key to an action that does not use that
+        key by default, the binding falls back to the default and a warning
+        is emitted.
 
-        Reserved keys: ``h, j, k, l, {, }, g, G``.
+        Reserved keys: ``h, j, k, l, g, G``.
         """
         vim_mode = self.get("configuration.vim_mode", False)
         if not vim_mode:
@@ -293,11 +301,12 @@ class ConfigManager:
                     and key != default_for_action
                 ):
                     violations.append(f"{mode}.{action} = '{key}'")
+                    bindings[action] = default_for_action
 
         if violations:
             warnings.warn(
-                "The following keybindings conflict with vim_mode and will "
-                "be ignored:\n"
+                "The following keybindings conflict with vim_mode and have "
+                "been reset to their defaults:\n"
                 + "\n".join(f"  - {v}" for v in violations)
                 + "\n\nVim reserved keys: "
                 + ", ".join(sorted(self.VIM_RESERVED_KEYS))
@@ -352,6 +361,14 @@ class ConfigManager:
             'q'
         """
         v = self.get(f"keymaps.{mode}.{action}")
+
+        # An entry left blank in the user's file falls back to the default
+        if v is None:
+            v = (
+                self._defaults_plain.get("keymaps", {})
+                .get(mode, {})
+                .get(action)
+            )
 
         # Ensure the result is a string if found, otherwise throw an error.
         if v is None:

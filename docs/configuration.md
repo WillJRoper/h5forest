@@ -93,6 +93,10 @@ h5forest validates plotting option types and ranges when it starts. Invalid
 values produce a warning and fall back to the packaged default; matplotlib
 performs final validation of color, marker, and linestyle names.
 
+If the config file cannot be parsed at all, h5forest moves it to
+`~/.h5forest/config.yaml.bak`, writes a fresh default config and shows a
+warning in the message box, so you can fix your edits and copy them back.
+
 The scatter marker and histogram bin count initialize their respective TUI
 configuration panels and can still be changed for an individual plot. The
 remaining appearance settings are persistent defaults read when h5forest

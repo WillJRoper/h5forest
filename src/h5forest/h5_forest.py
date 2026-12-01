@@ -10,6 +10,7 @@ Example Usage:
 
 import argparse
 import threading
+import warnings
 
 from prompt_toolkit import Application
 from prompt_toolkit.application import get_app
@@ -144,8 +145,11 @@ class H5Forest:
             use_default_config (bool):
                 Whether to use the default configuration or load the users.
         """
-        # Load configuration
-        self.config = ConfigManager(use_default=use_default_config)
+        # Load configuration, keeping any warnings to show in the TUI (stderr
+        # is hidden behind the full screen interface)
+        with warnings.catch_warnings(record=True) as config_warnings:
+            warnings.simplefilter("always")
+            self.config = ConfigManager(use_default=use_default_config)
 
         # We do, set up the Tree with the file
         # This will parse the root of the HDF5 file ready to populate the
@@ -236,6 +240,10 @@ class H5Forest:
         # because we need to pass the app instance to the bindings)
         self.bindings = H5KeyBindings(self)
         self.bindings._init_bindings()
+
+        # Surface config problems where the user will actually see them
+        if config_warnings:
+            self.print("\n".join(str(w.message) for w in config_warnings))
 
         # Update everything to start in a good state
         self.update_hotkeys_panel()
@@ -668,7 +676,10 @@ class H5Forest:
         self.mini_buffer = ConditionalContainer(
             Frame(
                 self.mini_buffer_content,
-                height=3,
+                # Grow for multi-line messages, but never take over the screen
+                height=lambda: min(
+                    12, self.mini_buffer_content.text.count("\n") + 3
+                ),
             ),
             filter=Condition(lambda: len(self.mini_buffer_content.text) > 0),
         )

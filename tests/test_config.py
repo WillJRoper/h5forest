@@ -1143,3 +1143,55 @@ class TestConfigManagerEdgeCases:
             except (ValueError, TypeError):
                 # Expected - ValueError or TypeError from H5Forest
                 pass
+
+
+class TestConfigRegressions:
+    """Regression tests for config loading edge cases."""
+
+    def _write(self, home, text):
+        path = home / ".h5forest" / "config.yaml"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        return path
+
+    def test_invalid_yaml_is_backed_up(self, mock_home_dir):
+        """A config that fails to parse is kept as a .bak, not destroyed."""
+        bad = "invalid: yaml: content: ]["
+        path = self._write(mock_home_dir, bad)
+
+        with warnings.catch_warnings(record=True):
+            warnings.simplefilter("always")
+            ConfigManager()
+
+        assert path.with_suffix(".yaml.bak").read_text() == bad
+        assert "keymaps" in path.read_text()
+
+    def test_use_default_does_not_touch_disk(self, mock_home_dir):
+        """use_default=True must not create a config file."""
+        ConfigManager(use_default=True)
+        assert not (mock_home_dir / ".h5forest" / "config.yaml").exists()
+
+    def test_vim_conflict_reset_to_default(self, mock_home_dir):
+        """A binding that clashes with vim keys really is ignored."""
+        self._write(
+            mock_home_dir,
+            "configuration:\n  vim_mode: true\n"
+            "keymaps:\n  normal_mode:\n    quit: j\n",
+        )
+        with warnings.catch_warnings(record=True) as w:
+            warnings.simplefilter("always")
+            config = ConfigManager()
+
+        assert config.get_keymap("normal_mode", "quit") == "q"
+        assert any("reset to their defaults" in str(x.message) for x in w)
+
+    def test_blank_keymaps_fall_back_to_defaults(self, mock_home_dir):
+        """Empty sections and blank entries use the default keys."""
+        self._write(
+            mock_home_dir,
+            "keymaps:\n  normal_mode:\n    quit:\n  jump_mode:\n",
+        )
+        config = ConfigManager()
+
+        assert config.get_keymap("normal_mode", "quit") == "q"
+        assert config.get_keymap("jump_mode", "leader") == "g"

@@ -480,3 +480,32 @@ class TestTreeBindings:
         assert any("'d'" in call for call in add_calls), (
             "Custom right key 'd' not bound"
         )
+
+
+def test_remapped_expand_key_is_bound():
+    """Remapping tree_navigation.expand binds the new key as well."""
+    from unittest.mock import MagicMock
+
+    from prompt_toolkit.key_binding import KeyBindings
+
+    from h5forest.bindings.bindings import H5KeyBindings
+    from h5forest.bindings.tree_funcs import expand_collapse_node
+    from tests.conftest import add_config_mock
+
+    app = add_config_mock(MagicMock())
+    app.kb = KeyBindings()
+    default = app.config.get_keymap.side_effect
+
+    def keymap(mode, action):
+        if (mode, action) == ("tree_navigation", "expand"):
+            return "e"
+        return default(mode, action)
+
+    app.config.get_keymap.side_effect = keymap
+    bindings = H5KeyBindings(app)
+    bindings._init_tree_bindings()
+
+    keys = {
+        b.keys[0] for b in app.kb.bindings if b.handler is expand_collapse_node
+    }
+    assert keys == {"e", "c-m"}
