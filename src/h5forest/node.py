@@ -22,6 +22,22 @@ import numpy as np
 from h5forest.errors import handle_plugins
 from h5forest.progress import ProgressBar
 
+
+def chunk_slices(shape, chunks):
+    """Yield a tuple of slices selecting each chunk of a dataset in turn.
+
+    Args:
+        shape (tuple): The shape of the dataset.
+        chunks (tuple): The chunk shape of the dataset.
+    """
+    counts = [-(-s // c) for s, c in zip(shape, chunks)]
+    for index in np.ndindex(*counts):
+        yield tuple(
+            slice(i * c, min((i + 1) * c, s))
+            for i, c, s in zip(index, chunks, shape)
+        )
+
+
 try:
     import hdf5plugin as _  # noqa: F401 hdf5plugin is not used directly. Importing it is enough.
 except ImportError:
@@ -164,15 +180,7 @@ class Node:
             self.compression = obj.compression
             self.compression_opts = obj.compression_opts
             self.chunks = obj.chunks if obj.chunks is not None else obj.shape
-            self.is_chunked = obj.chunks != obj.shape
-            self.n_chunks = (
-                1
-                if not self.is_chunked
-                else (
-                    int(np.ceil(s / c))
-                    for s, c in zip(self.shape, self.chunks)
-                )
-            )
+            self.is_chunked = obj.chunks is not None
             self.fillvalue = obj.fillvalue
             self.nbytes = obj.nbytes
             self.ndim = obj.ndim
@@ -449,18 +457,7 @@ class Node:
 
                 # Loop over all possible chunks
                 with ProgressBar(total=self.size, description="Min/Max") as pb:
-                    for chunk_index in np.ndindex(*self.n_chunks):
-                        # Get the current slice for each dimension
-                        slices = tuple(
-                            slice(
-                                c_idx * c_size,
-                                min((c_idx + 1) * c_size, s),
-                            )
-                            for c_idx, c_size, s in zip(
-                                chunk_index, self.chunks, self.shape
-                            )
-                        )
-
+                    for slices in chunk_slices(self.shape, self.chunks):
                         # Read the chunk data
                         chunk_data = dataset[slices]
 
@@ -507,18 +504,7 @@ class Node:
 
                 # Loop over all possible chunks
                 with ProgressBar(total=self.size, description="Mean") as pb:
-                    for chunk_index in np.ndindex(*self.n_chunks):
-                        # Get the current slice for each dimension
-                        slices = tuple(
-                            slice(
-                                c_idx * c_size,
-                                min((c_idx + 1) * c_size, s),
-                            )
-                            for c_idx, c_size, s in zip(
-                                chunk_index, self.chunks, self.shape
-                            )
-                        )
-
+                    for slices in chunk_slices(self.shape, self.chunks):
                         # Read the chunk data
                         chunk_data = dataset[slices]
 
@@ -562,34 +548,29 @@ class Node:
                 # OK, we have chunks, lets use them to make sure we don't load
                 # too much into memory.
 
-                # Define initial sum
-                val_sum = 0
-                spu_val_sum = 0
+                # Combine per-chunk mean and variance (Chan et al.) in
+                # float64 so integer data cannot overflow and large offsets
+                # do not cancel catastrophically
+                count = 0
+                mean = 0.0
+                m2 = 0.0
 
                 # Loop over all possible chunks
                 with ProgressBar(total=self.size, description="StDev") as pb:
-                    for chunk_index in np.ndindex(*self.n_chunks):
-                        # Get the current slice for each dimension
-                        slices = tuple(
-                            slice(
-                                c_idx * c_size,
-                                min((c_idx + 1) * c_size, s),
-                            )
-                            for c_idx, c_size, s in zip(
-                                chunk_index, self.chunks, self.shape
-                            )
-                        )
+                    for slices in chunk_slices(self.shape, self.chunks):
+                        chunk_data = dataset[slices].astype(np.float64)
+                        n = chunk_data.size
+                        if n == 0:
+                            continue
+                        chunk_mean = chunk_data.mean()
+                        delta = chunk_mean - mean
+                        total = count + n
+                        mean += delta * n / total
+                        m2 += ((chunk_data - chunk_mean) ** 2).sum()
+                        m2 += delta**2 * count * n / total
+                        count = total
 
-                        # Read the chunk data
-                        chunk_data = dataset[slices]
-
-                        # Get the sum and sum of squares
-                        val_sum += np.sum(chunk_data)
-                        spu_val_sum += np.sum(chunk_data**2)
-
-                        pb.advance(step=chunk_data.size)
+                        pb.advance(step=n)
 
                 # Return the standard deviation
-                return np.sqrt(
-                    (spu_val_sum / self.size) - (val_sum / self.size) ** 2
-                )
+                return np.sqrt(m2 / count)

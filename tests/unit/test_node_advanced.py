@@ -504,3 +504,40 @@ class TestNodeLargeDatasetTruncation:
             # Should contain truncation message
             assert "Showing" in value_text
             assert "elements" in value_text
+
+
+class TestChunkedReads:
+    """Regression tests for chunked dataset reads."""
+
+    def test_chunk_slices_cover_dataset(self):
+        """Every element is covered exactly once, including ragged edges."""
+        from h5forest.node import chunk_slices
+
+        covered = np.zeros((7, 5), dtype=int)
+        for slices in chunk_slices((7, 5), (3, 2)):
+            covered[slices] += 1
+        assert (covered == 1).all()
+
+    def test_chunked_stats_match_numpy(self, tmp_path):
+        """Chunked stats agree with numpy, can repeat, and handle int16."""
+        import h5py
+
+        from h5forest.node import Node
+
+        data = np.arange(1000, dtype=np.int16)
+        path = tmp_path / "chunked.h5"
+        with h5py.File(path, "w") as hdf:
+            hdf.create_dataset("d", data=data, chunks=(64,))
+            hdf.create_dataset("c", data=data)
+            with patch("h5forest.node.ProgressBar"):
+                root = Node("root", hdf, str(path))
+                node = Node("d", hdf["d"], str(path), parent=root)
+                contiguous = Node("c", hdf["c"], str(path), parent=root)
+
+                assert node.is_chunked
+                assert not contiguous.is_chunked
+                # Repeated calls must not exhaust any chunk iterator
+                assert node.get_min_max() == (0, 999)
+                assert node.get_min_max() == (0, 999)
+                assert np.isclose(node.get_mean(), data.mean())
+                assert np.isclose(node.get_std(), data.std())

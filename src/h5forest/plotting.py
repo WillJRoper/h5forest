@@ -14,6 +14,7 @@ import numpy as np
 from prompt_toolkit.application import get_app
 
 from h5forest.errors import error_handler
+from h5forest.node import chunk_slices
 from h5forest.progress import ProgressBar
 
 # Supress warnings related to numpy
@@ -537,15 +538,9 @@ class ScatterPlotter(Plotter):
         def run_in_thread():
             # Now lets plot the data
             # Use chunk preference to determine if we should load in chunks
-            # Conditions for loading all at once:
-            # 1. User preference is to not use chunking (use_chunks == False)
-            # 2. Neither dataset is chunked
-            # 3. Datasets have incompatible chunk layouts
-            should_load_all = (
-                not use_chunks
-                or (x_node.chunks == (1,) and y_node.chunks == (1,))
-                or x_node.chunks != y_node.chunks
-            )
+            # Load all at once unless the user wants chunking and x is
+            # chunked (y is read with x's chunk slices, shapes match)
+            should_load_all = not use_chunks or not x_node.is_chunked
 
             if should_load_all:
                 # Get the data all at once
@@ -562,18 +557,9 @@ class ScatterPlotter(Plotter):
                     with ProgressBar(
                         total=x_node.size, description="Scatter"
                     ) as pb:
-                        for chunk_index in np.ndindex(*x_node.chunks):
-                            # Get the current slice for each dimension
-                            slices = tuple(
-                                slice(
-                                    c_idx * c_size,
-                                    min((c_idx + 1) * c_size, s),
-                                )
-                                for c_idx, c_size, s in zip(
-                                    chunk_index, x_node.chunks, x_node.shape
-                                )
-                            )
-
+                        for slices in chunk_slices(
+                            x_node.shape, x_node.chunks
+                        ):
                             # Get the data
                             x_data = hdf[x_node.path][slices]
                             y_data = hdf[y_node.path][slices]
@@ -866,18 +852,7 @@ class HistogramPlotter(Plotter):
                     with ProgressBar(
                         total=node.size, description="Hist"
                     ) as pb:
-                        for chunk_index in np.ndindex(*node.n_chunks):
-                            # Get the current slice for each dimension
-                            slices = tuple(
-                                slice(
-                                    c_idx * c_size,
-                                    min((c_idx + 1) * c_size, s),
-                                )
-                                for c_idx, c_size, s in zip(
-                                    chunk_index, node.chunks, node.shape
-                                )
-                            )
-
+                        for slices in chunk_slices(node.shape, node.chunks):
                             # Get the chunk
                             chunk_data = data[slices]
 

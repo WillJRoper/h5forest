@@ -700,9 +700,8 @@ class TestScatterPlotter:
 
         plotter._plot(text, use_chunks=True)
 
-        # Verify scatter was called 5 times (once per chunk)
-        # np.ndindex((5,)) gives (0,), (1,), (2,), (3,), (4,) = 5 iterations
-        assert mock_ax.scatter.call_count == 5
+        # Shape (10,) with chunks (5,) is two chunks, one scatter call each
+        assert mock_ax.scatter.call_count == 2
 
     @patch("h5forest.plotting.plt.figure")
     @patch("h5forest.plotting.h5py.File")
