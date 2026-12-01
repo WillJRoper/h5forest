@@ -1458,3 +1458,22 @@ class TestH5ForestPropertiesAdditional:
             # Verify both methods were called
             mock_hotkeys.assert_called_once()
             mock_title.assert_called_once()
+
+
+def test_layout_widths_follow_terminal_resize(temp_h5_file):
+    """Panel widths are recomputed from the current terminal size."""
+    from h5forest.h5_forest import H5Forest
+
+    app = H5Forest(temp_h5_file)
+    app.flag_values_visible = True
+
+    with patch("h5forest.h5_forest.get_window_size", return_value=(24, 80)):
+        assert (
+            app.tree_frame.__pt_container__().preferred_width(200).preferred
+            == 40
+        )
+    with patch("h5forest.h5_forest.get_window_size", return_value=(24, 120)):
+        assert (
+            app.tree_frame.__pt_container__().preferred_width(200).preferred
+            == 60
+        )

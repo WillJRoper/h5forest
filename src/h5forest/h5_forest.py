@@ -600,23 +600,27 @@ class H5Forest:
 
     def _init_layout(self):
         """Initialise the layout."""
-        # Get the window size
-        rows, columns = get_window_size()
+
+        # Widths are callables so they are re-evaluated on every render and
+        # follow the terminal when it is resized
+        def half_width():
+            """Return half the current terminal width."""
+            return get_window_size()[1] // 2
 
         def tree_width():
             """Return the width of the tree."""
             # If values, hist, or plot are visible, the tree should fill half
             # the full width
-            if self.flag_values_visible:
-                return columns // 2
-            elif self.flag_plotting_mode or len(self.scatter_plotter) > 0:
-                return columns // 2
-            elif self.flag_hist_mode or len(self.histogram_plotter) > 0:
-                return columns // 2
-            elif self.flag_expanded_attrs:
-                return columns // 2
-            else:
-                return columns
+            if (
+                self.flag_values_visible
+                or self.flag_plotting_mode
+                or len(self.scatter_plotter) > 0
+                or self.flag_hist_mode
+                or len(self.histogram_plotter) > 0
+                or self.flag_expanded_attrs
+            ):
+                return half_width()
+            return get_window_size()[1]
 
         # Create each individual element of the UI before packaging it
         # all into the layout
@@ -639,7 +643,7 @@ class H5Forest:
                 self.attributes_content,
                 title="Attributes",
                 height=10,
-                width=columns // 2,
+                width=half_width,
             ),
             filter=Condition(lambda: not self.flag_expanded_attrs),
         )
@@ -647,7 +651,7 @@ class H5Forest:
             Frame(
                 self.attributes_content,
                 title="Attributes",
-                width=columns // 2,
+                width=half_width,
             ),
             filter=Condition(lambda: self.flag_expanded_attrs),
         )
@@ -745,7 +749,9 @@ class H5Forest:
                                     self.plot_frame,
                                     self.hist_frame,
                                 ],
-                                width=Dimension(min=0, max=columns // 2),
+                                width=lambda: Dimension(
+                                    min=0, max=half_width()
+                                ),
                             ),
                         ]
                     ),

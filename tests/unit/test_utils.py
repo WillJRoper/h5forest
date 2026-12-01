@@ -63,19 +63,20 @@ class TestDynamicTitle:
 class TestGetWindowSizeSimple:
     """Simple tests for get_window_size function with proper mocking."""
 
-    @patch("os.popen")
-    def test_get_window_size_with_mocked_popen(self, mock_popen):
-        """Test get_window_size with mocked os.popen."""
-        # Create a mock file object that returns "24 80"
-        mock_file = MagicMock()
-        mock_file.read.return_value = "24 80"
-        mock_popen.return_value = mock_file
+    def test_get_window_size_uses_terminal_size(self):
+        """get_window_size reports the terminal size as (rows, columns)."""
+        import os
 
+        with patch(
+            "shutil.get_terminal_size",
+            return_value=os.terminal_size((80, 24)),
+        ):
+            assert get_window_size() == (24, 80)
+
+    def test_get_window_size_without_tty(self):
+        """get_window_size works when not attached to a terminal."""
         rows, cols = get_window_size()
-
-        assert rows == 24
-        assert cols == 80
-        mock_popen.assert_called_once_with("stty size", "r")
+        assert rows > 0 and cols > 0
 
     @patch("h5forest.utils.get_window_size")
     def test_get_window_size_mocked(self, mock_get_window_size):

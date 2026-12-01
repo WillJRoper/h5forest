@@ -1,6 +1,6 @@
 """A module containing utility functions and classes for the HDF5 viewer."""
 
-import os
+import shutil
 import threading
 import time
 
@@ -50,8 +50,8 @@ def get_window_size():
     Returns:
         tuple: The number of lines and characters in the terminal window.
     """
-    rows, columns = os.popen("stty size", "r").read().split()
-    return int(rows), int(columns)
+    size = shutil.get_terminal_size()
+    return size.lines, size.columns
 
 
 class DynamicLabelLayout:
