@@ -49,12 +49,14 @@ cycles through the panes currently on screen. Remap these keys under `keymaps.pa
 | **`+`** | Taller Row     | Make the metadata/attributes row two lines taller                                   |
 | **`-`** | Shorter Row    | Make the metadata/attributes row two lines shorter                                  |
 | **`=`** | Reset Sizes    | Restore the default sizes (50/50 split, 10-line metadata/attributes row)            |
+| **`i`** | Hide/Show Info | Hide the metadata/attributes row to give the tree the full height, or show it again |
 
 Window Mode stays active after a resize so you can press a key repeatedly.
 The right-hand panel takes between 20% and 80% of the width, and the
 metadata/attributes row between 3 lines and half the terminal height. Sizes
 last for the session. If no right-hand panel is open the tree keeps the full
-width; the chosen split applies once a panel opens.
+width; the chosen split applies once a panel opens. While the row is hidden
+**`2`** is refused unless the attributes are expanded into the right-hand panel.
 
 ### Mode Control
 

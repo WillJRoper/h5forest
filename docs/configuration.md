@@ -173,6 +173,7 @@ keymaps:
     grow_height: "+"    # taller metadata/attributes row
     shrink_height: "-"  # shorter metadata/attributes row
     reset_sizes: "="    # restore the default pane sizes
+    toggle_info: i      # hide/show the metadata/attributes row
 
   # Pane navigation - works in any mode while not typing. Panes are numbered
   # in their titles; tab/s-tab cycle through the visible panes
