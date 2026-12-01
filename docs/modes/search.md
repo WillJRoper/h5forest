@@ -44,6 +44,21 @@ The search uses intelligent fuzzy matching:
 - **Subsequence matching**: All query characters must appear in order
 - **Smart scoring**: Shorter paths with consecutive matches rank higher
 
+### Searching Attributes
+
+Start the query with **`@`** to search attributes instead of paths. Groups
+and datasets with a matching attribute are shown just like path matches.
+
+- **`@name`**: fuzzy matches attribute names, e.g. `@redshift` finds every
+  object with a `Redshift` attribute
+- **`@name=value`**: fuzzy matches the attribute's name and value as text,
+  e.g. `@Redshift=0.5` or `@Units=Msun` (`@=0.5` matches the value alone)
+- A bare `@` leaves the tree unfiltered
+
+Only small attribute values (up to 16 elements, first 64 characters of their
+text) are searchable; larger array attributes are matched by name only.
+Attributes on the file's root are not indexed.
+
 ### Using The Search Results
 
 **Accept Results (Enter)**:

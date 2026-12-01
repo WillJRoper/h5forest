@@ -10,6 +10,7 @@ Example usage:
     print(tree.get_tree_text())
 """
 
+import math
 import threading
 from pathlib import Path
 
@@ -17,6 +18,40 @@ import h5py
 from prompt_toolkit.layout.processors import Processor, Transformation
 
 from h5forest.node import Node
+
+# Attribute values with more elements than this are indexed by name only
+MAX_INDEXED_ATTR_SIZE = 16
+
+# Indexed attribute value text is cut to this many characters
+MAX_INDEXED_ATTR_TEXT = 64
+
+
+def attr_value_text(attrs, key):
+    """
+    Get a short text form of a small attribute value for the search index.
+
+    Args:
+        attrs (h5py.AttributeManager):
+            The attributes of an HDF5 object.
+        key (str):
+            The attribute name.
+
+    Returns:
+        str or None:
+            The value as text (truncated), or None if the value is too large
+            or cannot be read.
+    """
+    try:
+        # Check the size before reading so large arrays are never loaded
+        shape = attrs.get_id(key).shape or ()
+        if math.prod(shape) > MAX_INDEXED_ATTR_SIZE:
+            return None
+        value = attrs[key]
+        if isinstance(value, bytes):
+            value = value.decode(errors="replace")
+        return str(value)[:MAX_INDEXED_ATTR_TEXT]
+    except Exception:
+        return None
 
 
 class TreeProcessor(Processor):
@@ -99,6 +134,16 @@ class Tree:
         # facilitate searches (lazy initialization - only when search is used)
         self.unpack_thread = None  # we'll do the unpacking on this thread
         self.all_node_paths = []
+        # Attribute index: "name" and "name=value" text -> object paths,
+        # built lazily by get_all_attrs on the first "@" query. The app sets
+        # on_attr_index_ready to re-run the search once it is complete.
+        self.attr_names = {}
+        self.attr_values = {}
+        self.attr_thread = None
+        self.attrs_ready = False
+        self.on_attr_index_ready = None
+        # Set when the app quits so background indexing stops promptly
+        self.stop_indexing = False
         self.all_node_paths_lock = (
             threading.Lock()
         )  # Protect concurrent access
@@ -316,6 +361,9 @@ class Tree:
                 with h5py.File(self.filepath, "r") as hdf:
 
                     def visitor(name, obj):
+                        # A non-None return stops visititems early
+                        if self.stop_indexing:
+                            return True
                         with self.all_node_paths_lock:
                             self.all_node_paths.append(name)
 
@@ -332,6 +380,54 @@ class Tree:
         # We'll join this thread in the filter function (filter_tree)
         # to ensure we have all the paths before we start searching without
         # holding things up here
+
+    def stop_index_threads(self):
+        """Stop the background index passes and wait for them to finish.
+
+        A daemon thread frozen inside an h5py call at interpreter shutdown
+        deadlocks HDF5's clean up, so quitting mid-index would hang.
+        """
+        self.stop_indexing = True
+        for thread in (self.unpack_thread, self.attr_thread):
+            if thread is not None:
+                thread.join(timeout=5)
+
+    def get_all_attrs(self):
+        """Index attribute names and small values (lazy, background).
+
+        Kept separate from the path index: reading every object's
+        attributes roughly doubles the indexing time, so it only happens
+        once an attribute ("@") query is first made.
+        """
+        if self.attr_thread is not None:
+            return
+
+        def run_in_thread():
+            names, values = {}, {}
+            try:
+                with h5py.File(self.filepath, "r") as hdf:
+
+                    def visitor(name, obj):
+                        if self.stop_indexing:
+                            return True
+                        for key in obj.attrs:
+                            names.setdefault(key, []).append(name)
+                            text = attr_value_text(obj.attrs, key)
+                            if text is not None:
+                                values.setdefault(f"{key}={text}", []).append(
+                                    name
+                                )
+
+                    hdf.visititems(visitor)
+            finally:
+                with self.all_node_paths_lock:
+                    self.attr_names, self.attr_values = names, values
+                    self.attrs_ready = True
+                if self.on_attr_index_ready is not None:
+                    self.on_attr_index_ready()
+
+        self.attr_thread = threading.Thread(target=run_in_thread, daemon=True)
+        self.attr_thread.start()
 
     def filter_tree(self, query):
         """
@@ -351,8 +447,8 @@ class Tree:
         """
         from h5forest.fuzzy import search_paths
 
-        # If query is empty, restore original tree
-        if not query:
+        # If query is empty (or a bare "@"), restore original tree
+        if not query or query == "@":
             if self.original_tree_text is not None:
                 self.restore_tree()
             return self.tree_text
@@ -375,26 +471,67 @@ class Tree:
         if self.original_tree_text is None:
             self._save_tree_state()
 
+        # Attribute queries need the attribute index; build it on first use
+        # and show the unfiltered tree until it is ready
+        if query.startswith("@") and not self.attrs_ready:
+            self.get_all_attrs()
+            self.attr_thread.join(timeout=0.1)
+            if not self.attrs_ready:
+                return self.tree_text
+
         # Search for matching paths (limit to top 100 to avoid UI freeze)
-        # Use lock to safely read all_node_paths
+        # Use lock to safely read the index
         with self.all_node_paths_lock:
-            matches = search_paths(query, self.all_node_paths, limit=100)
+            if query.startswith("@"):
+                matching_paths = self._search_attrs(query[1:])
+            else:
+                matching_paths = [
+                    path
+                    for path, score in search_paths(
+                        query, self.all_node_paths, limit=100
+                    )
+                ]
 
         # If no matches, show empty tree
-        if not matches:
+        if not matching_paths:
             self.tree_text = ""
             self.tree_text_split = []
             self.nodes_by_row = []
             self.filtered_node_rows = []
             return self.tree_text
 
-        # Extract just the paths from matches
-        matching_paths = [path for path, score in matches]
-
         # Build filtered tree with matches and their parents
         self._build_filtered_tree(matching_paths)
 
         return self.tree_text
+
+    def _search_attrs(self, query, limit=100):
+        """
+        Find the paths of objects with an attribute matching the query.
+
+        A query without "=" fuzzy matches attribute names, a query with "="
+        fuzzy matches "name=value" text (e.g. "Redshift=0.5").
+
+        Args:
+            query (str):
+                The attribute query (without the leading "@").
+            limit (int):
+                Maximum number of paths to return.
+
+        Returns:
+            list:
+                Matching object paths, best attribute matches first.
+        """
+        from h5forest.fuzzy import search_paths
+
+        index = self.attr_values if "=" in query else self.attr_names
+        paths = {}
+        for entry, score in search_paths(query, list(index), limit=limit):
+            for path in index[entry]:
+                paths[path] = None
+                if len(paths) >= limit:
+                    return list(paths)
+        return list(paths)
 
     def _save_tree_state(self):
         """Save the current tree state for later restoration."""
