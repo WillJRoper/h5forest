@@ -181,9 +181,19 @@ class ConfigManager:
         try:
             with self._config_path.open("r", encoding="utf-8") as f:
                 user_doc = self._yaml.load(f) or {}
+            if not isinstance(user_doc, dict):
+                raise ValueError(
+                    "the top level must be a mapping of sections, not "
+                    f"{type(user_doc).__name__}"
+                )
         except Exception as exc:
-            # Keep the user's broken file so their edits are not lost
+            # Keep the user's broken file so their edits are not lost, without
+            # overwriting a backup kept from an earlier failure
             backup = self._config_path.with_suffix(".yaml.bak")
+            n = 1
+            while backup.exists():
+                backup = self._config_path.with_suffix(f".yaml.bak.{n}")
+                n += 1
             self._config_path.replace(backup)
             warnings.warn(
                 f"Failed to read config at '{self._config_path}': {exc}. "
@@ -240,10 +250,10 @@ class ConfigManager:
             return changed
 
         for key, ref_val in reference.items():
-            # A section left empty (e.g. every entry commented out) loads as
-            # None; treat it as missing rather than keeping a null section
+            # A section that is empty (None) or not a mapping at all (e.g.
+            # ``keymaps: 5``) is unusable, so it is replaced by the defaults
             if key not in target or (
-                target[key] is None and isinstance(ref_val, dict)
+                isinstance(ref_val, dict) and not isinstance(target[key], dict)
             ):
                 target[key] = copy.deepcopy(ref_val)
                 changed = True
@@ -286,6 +296,8 @@ class ConfigManager:
 
         violations: List[str] = []
         keymaps = self._config.get("keymaps", {})
+        if not isinstance(keymaps, dict):
+            return
         for mode, bindings in keymaps.items():
             if not isinstance(bindings, dict):
                 continue
@@ -381,6 +393,20 @@ class ConfigManager:
                 f"Keymap for mode '{mode}' action '{action}' is not a string."
             )
         return v
+
+    def get_default_keymap(self, mode: str, action: str) -> Optional[str]:
+        """Return the packaged default key for a mode and action.
+
+        Args:
+            mode: Mode name (e.g., ``"tree_navigation"``).
+            action: Action name (e.g., ``"expand"``).
+
+        Returns:
+            Optional[str]: The default key binding, or ``None``.
+        """
+        return (
+            self._defaults_plain.get("keymaps", {}).get(mode, {}).get(action)
+        )
 
     @staticmethod
     def _is_number(value: Any) -> bool:

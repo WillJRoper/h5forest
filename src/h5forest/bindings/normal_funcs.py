@@ -161,6 +161,15 @@ def _clipboard_commands():
     ]
 
 
+def _encode_for(command, text):
+    """Encode text the way the clipboard command expects."""
+    # Windows' clip decodes stdin with the console code page unless given
+    # UTF-16 with a byte order mark, which garbles non-ASCII names
+    if command[0] == "clip":
+        return b"\xff\xfe" + text.encode("utf-16-le")
+    return text.encode("utf-8")
+
+
 def copy_to_clipboard(text, output):
     """Copy text to the system clipboard.
 
@@ -182,7 +191,7 @@ def copy_to_clipboard(text, output):
             # selection alive, and a pipe it inherited would block us forever
             result = subprocess.run(
                 command,
-                input=text.encode("utf-8"),
+                input=_encode_for(command, text),
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 timeout=2,

@@ -1028,3 +1028,41 @@ class TestConfigRegressions:
 
         assert config.get_keymap("normal_mode", "quit") == "q"
         assert config.get_keymap("jump_mode", "leader") == "g"
+
+
+class TestConfigShapeRegressions:
+    """Second review: valid YAML with the wrong shape, repeated failures."""
+
+    def _write(self, home, text):
+        path = home / ".h5forest" / "config.yaml"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        return path
+
+    @pytest.mark.parametrize("text", ["just a string\n", "- a\n- list\n"])
+    def test_top_level_not_a_mapping_falls_back(self, mock_home_dir, text):
+        path = self._write(mock_home_dir, text)
+        with warnings.catch_warnings(record=True):
+            warnings.simplefilter("always")
+            config = ConfigManager()
+        assert config.get_keymap("normal_mode", "quit") == "q"
+        assert path.with_suffix(".yaml.bak").read_text() == text
+
+    def test_section_not_a_mapping_uses_defaults(self, mock_home_dir):
+        self._write(
+            mock_home_dir, "configuration:\n  vim_mode: true\nkeymaps: 5\n"
+        )
+        config = ConfigManager()
+        assert config.get_keymap("normal_mode", "quit") == "q"
+
+    def test_second_failure_keeps_first_backup(self, mock_home_dir):
+        path = self._write(mock_home_dir, "first: [")
+        with warnings.catch_warnings(record=True):
+            warnings.simplefilter("always")
+            ConfigManager()
+            ConfigManager._instance = None
+            ConfigManager._initialized = False
+            path.write_text("second: [")
+            ConfigManager()
+        assert path.with_suffix(".yaml.bak").read_text() == "first: ["
+        assert path.with_suffix(".yaml.bak.1").read_text() == "second: ["

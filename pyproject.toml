@@ -118,7 +118,7 @@ line-length = 79
 indent-width = 4
 
 
-# Assume Python 3.8 by default regardless
+# Match requires-python
 target-version = "py39"
 
 [tool.ruff.lint]

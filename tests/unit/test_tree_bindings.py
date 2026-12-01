@@ -482,8 +482,17 @@ class TestTreeBindings:
         )
 
 
-def test_remapped_expand_key_is_bound():
-    """Remapping tree_navigation.expand binds the new key as well."""
+@pytest.mark.parametrize(
+    "expand, legacy, bound",
+    [
+        ("enter", "enter", "c-m"),  # defaults
+        ("e", "enter", "e"),  # remapped: Enter must no longer expand
+        ("enter", "o", "o"),  # old config that remapped the legacy name
+        ("e", "o", "e"),  # both changed: the current name wins
+    ],
+)
+def test_expand_key_resolution(expand, legacy, bound):
+    """Exactly one expand key is bound, honouring the legacy name."""
     from unittest.mock import MagicMock
 
     from prompt_toolkit.key_binding import KeyBindings
@@ -495,17 +504,17 @@ def test_remapped_expand_key_is_bound():
     app = add_config_mock(MagicMock())
     app.kb = KeyBindings()
     default = app.config.get_keymap.side_effect
-
-    def keymap(mode, action):
-        if (mode, action) == ("tree_navigation", "expand"):
-            return "e"
-        return default(mode, action)
-
-    app.config.get_keymap.side_effect = keymap
+    overrides = {
+        ("tree_navigation", "expand"): expand,
+        ("tree_navigation", "expand/collapse"): legacy,
+    }
+    app.config.get_keymap.side_effect = lambda mode, action: overrides.get(
+        (mode, action), default(mode, action)
+    )
     bindings = H5KeyBindings(app)
     bindings._init_tree_bindings()
 
-    keys = {
+    keys = [
         b.keys[0] for b in app.kb.bindings if b.handler is expand_collapse_node
-    }
-    assert keys == {"e", "c-m"}
+    ]
+    assert keys == [bound]

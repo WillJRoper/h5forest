@@ -466,10 +466,19 @@ class Node:
                     truncated = ""
 
                 else:
-                    # Take the same number of leading elements along every
-                    # axis so the total stays around max_count
-                    dim_count = max(1, round(max_count ** (1 / dataset.ndim)))
-                    slices = tuple(slice(0, dim_count) for _ in dataset.shape)
+                    # Share max_count between the axes, giving short axes
+                    # only what they have so e.g. (1, 10**6) shows 1000
+                    # values rather than 32
+                    slices = []
+                    remaining = max_count
+                    for i, dim in enumerate(dataset.shape):
+                        axes_left = dataset.ndim - i
+                        take = min(
+                            dim, max(1, round(remaining ** (1 / axes_left)))
+                        )
+                        slices.append(slice(0, take))
+                        remaining = max(1, remaining // take)
+                    slices = tuple(slices)
                     data_subset = dataset[slices]
 
                     # Flag in the header we are only showing a truncated view

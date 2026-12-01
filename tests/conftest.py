@@ -271,6 +271,9 @@ def add_config_mock(mock_app):
 
     mock_app.config = MagicMock()
     mock_app.config.get_keymap = MagicMock(side_effect=get_keymap_side_effect)
+    mock_app.config.get_default_keymap = MagicMock(
+        side_effect=lambda mode, action: default_keymaps.get((mode, action))
+    )
     mock_app.config.is_vim_mode_enabled = MagicMock(return_value=False)
     mock_app.config.always_chunk_datasets = MagicMock(return_value=False)
 

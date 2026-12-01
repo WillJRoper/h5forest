@@ -36,7 +36,9 @@ def test_uses_platform_tool(system, command):
 
     args, kwargs = run.call_args
     assert args[0] == command
-    assert kwargs["input"] == b"a/b"
+    # clip wants UTF-16 with a BOM, everything else UTF-8
+    expected = b"\xff\xfea\x00/\x00b\x00" if system == "Windows" else b"a/b"
+    assert kwargs["input"] == expected
     # Never pipe output (xclip's forked child would hold it open forever)
     assert kwargs["stdout"] is subprocess.DEVNULL
     assert kwargs["stderr"] is subprocess.DEVNULL

@@ -682,3 +682,18 @@ class TestStatisticEdgeCases:
         # the type and compare as Python ints
         assert isinstance(vmax, np.integer)
         assert (int(vmin), int(vmax)) == (1, big)
+
+
+def test_value_view_fills_skinny_arrays(tmp_path):
+    """A (1, N) dataset shows ~1000 values, not round(sqrt(1000))."""
+    import h5py
+
+    from h5forest.node import Node
+
+    path = tmp_path / "skinny.h5"
+    with h5py.File(path, "w") as hdf:
+        hdf["d"] = np.zeros((1, 100_000), dtype=np.int8)
+        root = Node("root", hdf, str(path))
+        node = Node("d", hdf["d"], str(path), parent=root)
+
+    assert "Showing 1000/100000 elements." in node.get_value_text()

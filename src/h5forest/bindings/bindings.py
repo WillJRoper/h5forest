@@ -150,16 +150,23 @@ class H5KeyBindings:
             "dismiss_message",
         )
 
-        # Tree keys ("expand/collapse" is the legacy name for "expand", both
-        # are bound so remapping either one works)
+        # Tree keys. "expand/collapse" is the legacy name for "expand"; both
+        # are in every config (missing keys are filled in from defaults), so
+        # the legacy one only wins if the user changed it and not "expand"
         self.expand_collapse_key = self.config.get_keymap(
             "tree_navigation",
             "expand",
         )
-        self.legacy_expand_key = self.config.get_keymap(
+        legacy_expand_key = self.config.get_keymap(
             "tree_navigation",
             "expand/collapse",
         )
+        if self.expand_collapse_key == self.config.get_default_keymap(
+            "tree_navigation", "expand"
+        ) and legacy_expand_key != self.config.get_default_keymap(
+            "tree_navigation", "expand/collapse"
+        ):
+            self.expand_collapse_key = legacy_expand_key
         self.jump_up_key = self.config.get_keymap(
             "tree_navigation",
             "jump_up_10",
@@ -760,12 +767,6 @@ class H5KeyBindings:
             expand_collapse_node,
             self.filter_tree_focus,
         )
-        if self.legacy_expand_key != self.expand_collapse_key:
-            self.bind_function(
-                self.legacy_expand_key,
-                expand_collapse_node,
-                self.filter_tree_focus,
-            )
 
         # Bind jump keys
         self.bind_function(
