@@ -2,7 +2,7 @@
 
 ## Requirements
 
-`h5forest` requires Python 3.8 or higher and works on Linux, macOS, and Windows.
+`h5forest` requires Python 3.10 or higher and works on Linux, macOS, and Windows.
 
 ## Install from PyPI
 
