@@ -21,8 +21,26 @@ From Normal Mode, navigate to any dataset and press **`d`** to enter Dataset Mod
 | Key     | Action       | Description                                             |
 | ------- | ------------ | ------------------------------------------------------- |
 | **`v`** | View Values  | Show dataset values (truncated for large arrays)        |
-| **`V`** | View Range   | Show values in specific index range (prompts for input) |
+| **`V`** | View Range   | Show values for an index expression (prompts for input) |
 | **`c`** | Close Values | Hide the values panel                                   |
+
+### Selecting Values
+
+**`V`** prompts for a numpy-style index expression (brackets optional):
+
+| Input          | Selects                                    |
+| -------------- | ------------------------------------------ |
+| `[100:200]`    | Elements 100 to 199                        |
+| `[100:200, 0]` | Rows 100 to 199 of column 0                |
+| `[::1000]`     | Every 1000th element                       |
+| `[5]`          | Element (or row) 5                         |
+| `[:, 2]`       | Column 2                                   |
+| `[-10:]`       | The last 10 elements                       |
+| `100-200`      | The original range form, same as `100:200` |
+
+Omitted trailing axes are taken whole, as in numpy. Steps must be
+positive. Large selections are truncated to roughly 1000 values; the
+footer shows how many elements are displayed and which part was read.
 
 ### Statistical Analysis
 
@@ -31,6 +49,17 @@ From Normal Mode, navigate to any dataset and press **`d`** to enter Dataset Mod
 | **`m`** | Min/Max            | Calculate minimum and maximum values |
 | **`M`** | Mean               | Calculate mean (average) value       |
 | **`s`** | Standard Deviation | Calculate standard deviation         |
+| **`S`** | Summary            | Counts, range, moments, percentiles  |
+
+The summary reads the data once and reports the element count, NaN,
++/-inf and zero counts, then the min, max, mean, standard deviation,
+median and 5th/95th percentiles of the finite values. Percentiles are
+exact when the dataset is read whole; when read chunk by chunk they are
+estimated from a random sample of 100,000 values and marked with `~`.
+
+For a 2D dataset these first prompt for a column (e.g. `1`) and compute the
+statistic over that column only; the result is labelled with it, e.g.
+`/path/to/dataset[:, 1]: Mean = 9.5`. Other dimensionalities use every value.
 
 ### Mode Control
 

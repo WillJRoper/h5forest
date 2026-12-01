@@ -146,6 +146,7 @@ class TestDatasetBindings:
         node = MagicMock()
         node.is_group = False
         node.path = "/dataset"
+        node.shape = (100,)
         node.get_value_text = MagicMock(return_value="range values")
         mock_app.tree.get_current_node = MagicMock(return_value=node)
         bindings = [
@@ -159,10 +160,33 @@ class TestDatasetBindings:
         callback = mock_app.input.call_args[0][1]
         mock_app.user_input = "10 - 20"
         callback()
-        node.get_value_text.assert_called_once_with(
-            start_index=10, end_index=20
-        )
+        node.get_value_text.assert_called_once_with(index=(slice(10, 20),))
         assert mock_app.values_content.text == "range values"
+
+    @patch("h5forest.h5_forest.H5Forest")
+    def test_show_values_in_range_numpy_syntax(
+        self, mock_h5forest_class, mock_app, mock_event
+    ):
+        """Numpy-style index expressions are parsed and passed through."""
+        mock_h5forest_class.return_value = mock_app
+        _init_dataset_bindings(mock_app)
+        node = MagicMock()
+        node.is_group = False
+        node.path = "/dataset"
+        node.shape = (300, 4)
+        node.get_value_text = MagicMock(return_value="values")
+        mock_app.tree.get_current_node = MagicMock(return_value=node)
+        bindings = [
+            b
+            for b in mock_app.kb.bindings
+            if b.keys == ("V",) and b.filter is not None
+        ]
+        bindings[0].handler(mock_event)
+        callback = mock_app.input.call_args[0][1]
+        mock_app.user_input = "[100:200, 0]"
+        callback()
+        node.get_value_text.assert_called_once_with(index=(slice(100, 200), 0))
+        assert mock_app.flag_values_visible is True
 
     @patch("h5forest.h5_forest.H5Forest")
     def test_show_values_in_range_invalid_input(
@@ -173,6 +197,7 @@ class TestDatasetBindings:
         _init_dataset_bindings(mock_app)
         node = MagicMock()
         node.is_group = False
+        node.shape = (100,)
         mock_app.tree.get_current_node = MagicMock(return_value=node)
         bindings = [
             b
@@ -184,8 +209,12 @@ class TestDatasetBindings:
         callback = mock_app.input.call_args[0][1]
         mock_app.user_input = "invalid"
         callback()
-        mock_app.print.assert_called_once()
+        mock_app.print.assert_called_once_with(
+            "Invalid index (invalid): 'invalid' is not an integer"
+        )
         mock_app.default_focus.assert_called_once()
+        mock_app.return_to_normal_mode.assert_called_once()
+        node.get_value_text.assert_not_called()
 
     @patch("h5forest.h5_forest.H5Forest")
     def test_show_values_in_range_with_group(
@@ -218,6 +247,7 @@ class TestDatasetBindings:
         node = MagicMock()
         node.is_group = False
         node.path = "/dataset"
+        node.shape = (100,)
         node.get_value_text = MagicMock(return_value="")
         mock_app.tree.get_current_node = MagicMock(return_value=node)
         bindings = [
@@ -230,9 +260,7 @@ class TestDatasetBindings:
         callback = mock_app.input.call_args[0][1]
         mock_app.user_input = "10 - 20"
         callback()
-        node.get_value_text.assert_called_once_with(
-            start_index=10, end_index=20
-        )
+        node.get_value_text.assert_called_once_with(index=(slice(10, 20),))
         # Should return early without setting flag_values_visible
         assert mock_app.flag_values_visible is False
 
@@ -436,7 +464,7 @@ class TestDatasetBindings:
         """Test that all expected keys are bound."""
         mock_h5forest_class.return_value = mock_app
         _init_dataset_bindings(mock_app)
-        for key in ["v", "V", "c", "m", "M", "s"]:
+        for key in ["v", "V", "c", "m", "M", "s", "S"]:
             bindings = [b for b in mock_app.kb.bindings if key in str(b.keys)]
             assert len(bindings) > 0, f"Key '{key}' not bound"
 

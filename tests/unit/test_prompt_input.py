@@ -2,6 +2,7 @@
 
 from unittest.mock import patch
 
+import pytest
 from prompt_toolkit.application import create_app_session
 from prompt_toolkit.input import create_pipe_input
 from prompt_toolkit.output import DummyOutput
@@ -615,3 +616,74 @@ def test_mark_on_missing_node_keeps_cursor(temp_h5_file):
     assert "nested_data" in _names(app)  # opened on the way
     assert app.tree_buffer.text == app.tree.tree_text  # and redrawn
     assert app.jump_back == []
+
+
+def _check_after(app, delay, check):
+    """Run check(app) after delay seconds, then exit the app."""
+    app.app.loop.call_later(delay, lambda: (check(app), app.app.exit()))
+
+
+def test_help_page_shows_live_keys_and_blocks_mode_keys(temp_h5_file):
+    """'?' opens the help page; remapped keys show and mode keys are dead."""
+    seen = []
+    original = ConfigManager.get_keymap
+
+    def remapped(self, mode, action):
+        if (mode, action) == ("dataset_mode", "view_values"):
+            return "z"
+        return original(self, mode, action)
+
+    def check(app):
+        seen.append(
+            (
+                app.flag_help_visible,
+                app.app.layout.has_focus(app.help_content),
+                app._flag_dataset_mode,
+                [x.text for x in app.bindings.get_current_hotkeys().labels],
+            )
+        )
+
+    with patch.object(ConfigManager, "get_keymap", remapped):
+        app = _run(
+            temp_h5_file, lambda app: _check_after(app, 0.5, check), "?d"
+        )
+    assert seen == [(True, True, False, ["?/q/ESC → Close Help"])]
+    text = app.help_content.text
+    for mode in ("Normal", "Tree navigation", "Goto", "Dataset", "Window"):
+        assert f"\n{mode}\n" in f"\n{text}\n"
+    for mode in ("Plot", "Histogram", "Search"):
+        assert f"\n{mode}\n" in text
+    assert "z → Show Values" in text
+    assert "ESC/Ctrl+C → Cancel" in text
+
+
+# A lone Esc is only acted on once prompt_toolkit's key timeout (1s) passes
+@pytest.mark.parametrize(
+    "close_key, delay", [("?", 0.5), ("q", 0.5), ("\x1b", 1.8)]
+)
+def test_help_page_closes_back_to_tree(temp_h5_file, close_key, delay):
+    """?, q and Esc close help (q does not quit) and refocus the tree."""
+    seen = []
+
+    def check(app):
+        seen.append((app.flag_help_visible, app.tree_has_focus))
+
+    _run(
+        temp_h5_file,
+        lambda app: _check_after(app, delay, check),
+        "?" + close_key,
+    )
+    assert seen == [(False, True)]
+
+
+def test_help_key_shown_in_normal_mode_hotkeys(temp_h5_file):
+    """The normal mode hotkeys advertise the help key."""
+    app = _run(temp_h5_file, lambda app: app.app.exit(), "")
+    labels = [x.text for x in app.bindings.get_current_hotkeys().labels]
+    assert "? → Help" in labels
+
+
+def test_help_page_mentions_vim_motions(temp_h5_file):
+    """With vim mode on, the help page lists the h/j/k/l motions too."""
+    app = _run(temp_h5_file, lambda app: app.app.exit(), "", vim_mode=True)
+    assert "↑/↓/←/→ → Move (or k/j/h/l)" in app.bindings.get_help_text()

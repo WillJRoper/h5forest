@@ -118,6 +118,8 @@ keymaps:
     set_mark: m # then a letter a-z to mark the item under the cursor
     jump_mark: "'" # then a letter a-z to jump back to that mark
 
+    help: "?"
+
   # Tree navigation - moving through the HDF5 structure
   # (Enabling vim_mode automatically adds h,j,k,l bindings)
   tree_navigation:
@@ -152,6 +154,7 @@ keymaps:
     min_max: m
     mean: M
     std_dev: s
+    summary: S
 
   # Window mode - focus management (press 'w' to enter)
   window_mode:

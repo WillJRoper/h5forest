@@ -726,3 +726,58 @@ def test_append_children_ignored_when_not_shown(tmp_path):
     tree.original_tree_text = before
     assert tree.append_children(tree.root, [extra]) is None
     assert tree.tree_text == before
+
+
+def _value_node(tmp_path, data):
+    """Write data to a file and return a Node for it."""
+    path = tmp_path / "values.h5"
+    with h5py.File(path, "w") as hdf:
+        hdf["d"] = data
+        root = Node("root", hdf, str(path))
+        return Node("d", hdf["d"], str(path), parent=root)
+
+
+def test_value_view_slices_1d(tmp_path):
+    """A 1-D selection reads only the selected values."""
+    node = _value_node(tmp_path, np.arange(100))
+    text = node.get_value_text(index=(slice(10, 20, 3),))
+    assert text.startswith(str(np.arange(100)[10:20:3]))
+    assert text.endswith("Showing 4/100 elements ([10:20:3]).")
+
+
+def test_value_view_slices_2d(tmp_path):
+    """A 2-D selection with an int index drops that axis."""
+    data = np.arange(300 * 4).reshape(300, 4)
+    node = _value_node(tmp_path, data)
+    text = node.get_value_text(index=(slice(100, 105), 0))
+    assert text.startswith(str(data[100:105, 0]))
+    assert text.endswith("Showing 5/1200 elements ([100:105, 0]).")
+
+    # Negative ints/slices and missing trailing axes behave like numpy
+    text = node.get_value_text(index=(-1,))
+    assert text.startswith(str(data[-1]))
+    assert text.endswith("Showing 4/1200 elements ([299, 0:4]).")
+
+
+def test_value_view_legacy_range(tmp_path):
+    """The old start/end arguments still select along the first axis."""
+    node = _value_node(tmp_path, np.arange(100))
+    text = node.get_value_text(start_index=5, end_index=8)
+    assert text == str(np.arange(5, 8)) + "\n\nShowing 3/100 elements ([5:8])."
+
+
+def test_value_view_truncates_large_selection(tmp_path):
+    """A large selection is capped at ~1000 values, not read in full."""
+    data = np.arange(100_000)
+    node = _value_node(tmp_path, data)
+    text = node.get_value_text(index=(slice(None, None, 10),))
+    assert text.startswith(str(data[:10_000:10]))
+    assert text.endswith(
+        "Showing 1000/100000 elements ([0:10000:10]), "
+        "truncated from a selection of 10000."
+    )
+
+    # 2-D selections share the cap between the selected axes
+    node = _value_node(tmp_path, np.zeros((2000, 2000), dtype=np.int8))
+    text = node.get_value_text(index=(slice(None), slice(None)))
+    assert "Showing 992/4000000 elements ([0:32, 0:31])" in text

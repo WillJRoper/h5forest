@@ -1,5 +1,6 @@
 """A module containing utility functions and classes for the HDF5 viewer."""
 
+import re
 import shutil
 import threading
 import time
@@ -410,3 +411,63 @@ class WaitIndicator:
         """Context manager exit - stop the indicator."""
         self.stop()
         return False  # Don't suppress exceptions
+
+
+# The original "start-end" range form, e.g. "10-20" or "10 - 20"
+_LEGACY_RANGE = re.compile(r"^\s*(\d+)\s*-\s*(\d+)\s*$")
+
+
+def parse_index(text, shape):
+    """
+    Parse a numpy-style index expression without evaluating it.
+
+    Accepts e.g. "[100:200, 0]", "100:200", "[::1000]", "[5]", "[:, 2]"
+    or "[-10:]" (brackets optional), plus the legacy "start-end" form.
+    Fewer indices than axes leaves the trailing axes whole, as in numpy.
+
+    Args:
+        text (str): The expression typed by the user.
+        shape (tuple): The shape of the dataset being indexed.
+
+    Returns:
+        tuple: One int or slice per index given.
+
+    Raises:
+        ValueError: If the expression is malformed or doesn't fit shape.
+    """
+    legacy = _LEGACY_RANGE.match(text)
+    if legacy:
+        text = f"{legacy[1]}:{legacy[2]}"
+    text = text.strip()
+    if text.startswith("[") and text.endswith("]"):
+        text = text[1:-1]
+    parts = [part.strip() for part in text.split(",")]
+    if len(parts) > len(shape):
+        raise ValueError(
+            f"{len(parts)} indices given for a {len(shape)}-D dataset"
+        )
+
+    def to_int(bit):
+        try:
+            return int(bit)
+        except ValueError:
+            raise ValueError(f"'{bit}' is not an integer") from None
+
+    index = []
+    for part, dim in zip(parts, shape):
+        if ":" not in part:
+            i = to_int(part)
+            if not -dim <= i < dim:
+                raise ValueError(f"index {i} out of range for axis of {dim}")
+            index.append(i)
+            continue
+        bits = part.split(":")
+        if len(bits) > 3:
+            raise ValueError(f"'{part}' is not a valid slice")
+        start, stop, step = [
+            to_int(b) if b.strip() else None for b in bits
+        ] + [None] * (3 - len(bits))
+        if step is not None and step < 1:
+            raise ValueError("slice step must be positive")
+        index.append(slice(start, stop, step))
+    return tuple(index)

@@ -391,7 +391,7 @@ class TestScatterPlotter:
         result = plotter.set_x_key(node)
 
         # Verify plot params were set
-        assert plotter.plot_params["x"] == node
+        assert plotter.plot_params["x"] == (node, None)
 
         # Verify plot text was updated
         assert "/data/x_values" in result
@@ -440,7 +440,7 @@ class TestScatterPlotter:
         # Add existing data with different shape
         existing_node = Mock()
         existing_node.shape = (50,)
-        plotter.plot_params["y"] = existing_node
+        plotter.plot_params["y"] = (existing_node, None)
 
         # Create mock node with incompatible shape
         node = Mock()
@@ -471,7 +471,7 @@ class TestScatterPlotter:
         result = plotter.set_y_key(node)
 
         # Verify plot params were set
-        assert plotter.plot_params["y"] == node
+        assert plotter.plot_params["y"] == (node, None)
 
         # Verify plot text was updated
         assert "/data/y_values" in result
@@ -517,7 +517,7 @@ class TestScatterPlotter:
         # Add existing data with different shape
         existing_node = Mock()
         existing_node.shape = (50,)
-        plotter.plot_params["x"] = existing_node
+        plotter.plot_params["x"] = (existing_node, None)
 
         # Create mock node with incompatible shape
         node = Mock()
@@ -576,7 +576,7 @@ class TestScatterPlotter:
         y_node.filepath = "/tmp/test.h5"
         y_node.path = "/y_data"
 
-        plotter.plot_params = {"x": x_node, "y": y_node}
+        plotter.plot_params = {"x": (x_node, None), "y": (y_node, None)}
 
         # Set min/max values (normally computed in set_x_key/set_y_key)
         plotter.x_min = 1.0
@@ -668,7 +668,7 @@ class TestScatterPlotter:
         y_node.shape = (10,)
         y_node.size = 10
 
-        plotter.plot_params = {"x": x_node, "y": y_node}
+        plotter.plot_params = {"x": (x_node, None), "y": (y_node, None)}
 
         # Set min/max values (normally computed in set_x_key/set_y_key)
         plotter.x_min = 1.0
@@ -761,7 +761,7 @@ class TestScatterPlotter:
         y_node.filepath = "/tmp/test.h5"
         y_node.path = "/y_data"
 
-        plotter.plot_params = {"x": x_node, "y": y_node}
+        plotter.plot_params = {"x": (x_node, None), "y": (y_node, None)}
 
         # Set min/max values (normally computed in set_x_key/set_y_key)
         plotter.x_min = 1.0
@@ -823,7 +823,7 @@ class TestScatterPlotter:
         y_node.filepath = "/tmp/test.h5"
         y_node.path = "/y_data"
 
-        plotter.plot_params = {"x": x_node, "y": y_node}
+        plotter.plot_params = {"x": (x_node, None), "y": (y_node, None)}
 
         # Set min/max values (normally computed in set_x_key/set_y_key)
         plotter.x_min = 1.0
@@ -895,7 +895,7 @@ class TestScatterPlotterErrorHandling:
         y_node = Mock()
         y_node.chunks = (1,)
 
-        plotter.plot_params = {"x": x_node, "y": y_node}
+        plotter.plot_params = {"x": (x_node, None), "y": (y_node, None)}
 
         # Setup mock figure
         mock_fig = Mock()
@@ -948,7 +948,7 @@ class TestScatterPlotterErrorHandling:
         y_node = Mock()
         y_node.chunks = (1,)
 
-        plotter.plot_params = {"x": x_node, "y": y_node}
+        plotter.plot_params = {"x": (x_node, None), "y": (y_node, None)}
 
         # Setup mock figure
         mock_fig = Mock()
@@ -998,7 +998,7 @@ class TestScatterPlotterErrorHandling:
         y_node = Mock()
         y_node.chunks = (1,)
 
-        plotter.plot_params = {"x": x_node, "y": y_node}
+        plotter.plot_params = {"x": (x_node, None), "y": (y_node, None)}
 
         # Setup mock figure
         mock_fig = Mock()
@@ -1049,7 +1049,7 @@ class TestScatterPlotterErrorHandling:
         y_node = Mock()
         y_node.chunks = (1,)
 
-        plotter.plot_params = {"x": x_node, "y": y_node}
+        plotter.plot_params = {"x": (x_node, None), "y": (y_node, None)}
 
         # Setup mock figure
         mock_fig = Mock()
@@ -1097,7 +1097,7 @@ class TestScatterPlotterErrorHandling:
         y_node = Mock()
         y_node.chunks = (1,)
 
-        plotter.plot_params = {"x": x_node, "y": y_node}
+        plotter.plot_params = {"x": (x_node, None), "y": (y_node, None)}
 
         # Setup mock figure
         mock_fig = Mock()
@@ -1145,7 +1145,7 @@ class TestScatterPlotterErrorHandling:
         x_node.chunks = (1,)
         y_node = Mock()
         y_node.chunks = (1,)
-        plotter.plot_params = {"x": x_node, "y": y_node}
+        plotter.plot_params = {"x": (x_node, None), "y": (y_node, None)}
 
         # Setup mock figure with ax that raises exception on set_xscale
         mock_fig = Mock()
@@ -1193,7 +1193,7 @@ class TestScatterPlotterErrorHandling:
         x_node.chunks = (1,)
         y_node = Mock()
         y_node.chunks = (1,)
-        plotter.plot_params = {"x": x_node, "y": y_node}
+        plotter.plot_params = {"x": (x_node, None), "y": (y_node, None)}
 
         # Setup mock figure with ax that raises exception on set_yscale
         mock_fig = Mock()
@@ -1236,7 +1236,7 @@ class TestHistogramPlotterErrorHandling:
         node.chunks = 1
         node.is_chunked = False
 
-        plotter.plot_params = {"data": node}
+        plotter.plot_params = {"data": (node, None)}
         plotter.x_min = -10.0  # Negative minimum
         plotter.x_max = 100.0
 
@@ -1268,7 +1268,7 @@ class TestHistogramPlotterErrorHandling:
         node.chunks = 1
         node.is_chunked = False
 
-        plotter.plot_params = {"data": node}
+        plotter.plot_params = {"data": (node, None)}
         plotter.x_min = 0.0  # Zero minimum
         plotter.x_max = 100.0
 
@@ -1370,7 +1370,7 @@ class TestHistogramPlotterErrorHandling:
         node.chunks = 1
         node.is_chunked = False
 
-        plotter.plot_params = {"data": node}
+        plotter.plot_params = {"data": (node, None)}
         plotter.x_min = None  # Not yet computed
         plotter.x_max = None
 
@@ -1590,7 +1590,7 @@ class TestHistogramPlotter:
         result = plotter.set_data_key(node)
 
         # Verify plot params were set
-        assert plotter.plot_params["data"] == node
+        assert plotter.plot_params["data"] == (node, None)
 
         # Verify plot text was updated
         assert "/histogram/data" in result
@@ -1616,7 +1616,7 @@ class TestHistogramPlotter:
         node.chunks = 1
         node.is_chunked = False
 
-        plotter.plot_params = {"data": node}
+        plotter.plot_params = {"data": (node, None)}
         plotter.x_min = 0.0
         plotter.x_max = 10.0
 
@@ -1665,7 +1665,7 @@ class TestHistogramPlotter:
         node.chunks = 1
         node.is_chunked = False
 
-        plotter.plot_params = {"data": node}
+        plotter.plot_params = {"data": (node, None)}
         plotter.x_min = 1.0
         plotter.x_max = 1000.0
 
@@ -1714,7 +1714,7 @@ class TestHistogramPlotter:
         node.shape = (10,)
         node.size = 10
 
-        plotter.plot_params = {"data": node}
+        plotter.plot_params = {"data": (node, None)}
         plotter.x_min = 0.0
         plotter.x_max = 10.0
 
@@ -2336,7 +2336,7 @@ class TestPlottingRegressions:
         plotter.set_x_key(self._node(tmp_path, np.arange(10), "a"))
         plotter.set_x_key(self._node(tmp_path, np.arange(20), "b"))
         plotter._join_thread("assignx_thread")
-        assert plotter.plot_params["x"].shape == (20,)
+        assert plotter.plot_params["x"][0].shape == (20,)
 
     def test_only_one_figure_kept_open(self):
         """Creating a new figure closes the previous one."""
