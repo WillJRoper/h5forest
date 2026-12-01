@@ -303,7 +303,6 @@ class TestScatterPlotter:
         assert plotter.y_data is None
         assert plotter.assignx_thread is None
         assert plotter.assigny_thread is None
-        assert plotter.plot_thread is None
 
     def test_configured_defaults(self):
         """Test scatter defaults loaded from plotting configuration."""
@@ -491,22 +490,16 @@ class TestScatterPlotter:
         # Set some state
         plotter.plot_params = {"x": "data1", "y": "data2"}
         plotter.plot_text = "modified text"
-        plotter.count_density = [1, 2, 3]
-        plotter.sum_density = [4, 5, 6]
-        plotter.mean_density = [7, 8, 9]
-        plotter.xs = [1, 2, 3]
-        plotter.ys = [4, 5, 6]
+        plotter.x_min, plotter.x_max = 1, 2
+        plotter.y_min, plotter.y_max = 3, 4
 
         result = plotter.reset()
 
         # Verify everything was reset
         assert result == plotter.default_plot_text
         assert plotter.plot_text == plotter.default_plot_text
-        assert plotter.count_density is None
-        assert plotter.sum_density is None
-        assert plotter.mean_density is None
-        assert plotter.xs is None
-        assert plotter.ys is None
+        assert plotter.x_min is None and plotter.x_max is None
+        assert plotter.y_min is None and plotter.y_max is None
         assert plotter.plot_params == {}
 
     @patch("h5forest.plotting.plt.figure")
@@ -2284,3 +2277,61 @@ class TestChunkedHistogramComputation:
         assert len(plotter.hist) == 20
         # Verify that some data was binned
         assert plotter.hist.sum() >= 0
+
+
+class TestPlottingRegressions:
+    """Regression tests for histogram ranges, figures and reselection."""
+
+    @staticmethod
+    def _node(tmp_path, data, name="d"):
+        from h5forest.node import Node
+
+        path = tmp_path / f"{name}.h5"
+        with h5py.File(path, "w") as hdf:
+            hdf.create_dataset(name, data=data)
+            root = Node("root", hdf, str(path))
+            return Node(name, hdf[name], str(path), parent=root)
+
+    def _hist(self, tmp_path, data):
+        plotter = HistogramPlotter()
+        plotter.set_data_key(self._node(tmp_path, data))
+        plotter.compute_hist(plotter.plot_text)
+        plotter._join_thread("compute_hist_thread")
+        return plotter
+
+    def test_histogram_ignores_nan(self, tmp_path):
+        """NaNs are skipped instead of producing NaN bin edges."""
+        plotter = self._hist(tmp_path, np.array([1.0, np.nan, 2.0, 3.0]))
+        assert np.isfinite(plotter.bin_edges).all()
+        assert plotter.hist.sum() == 3
+
+    def test_histogram_constant_data(self, tmp_path):
+        """Constant data gets a non-zero-width range."""
+        plotter = self._hist(tmp_path, np.full(10, 5.0))
+        assert plotter.bin_edges[0] < 5.0 < plotter.bin_edges[-1]
+        assert plotter.hist.sum() == 10
+
+    def test_histogram_infinite_data_reports_error(self, tmp_path):
+        """Infinite data gives a clear error rather than garbage bins."""
+        with pytest.raises(ValueError, match="not finite"):
+            self._hist(tmp_path, np.array([1.0, np.inf]))
+
+    def test_reselect_axis_with_different_length(self, tmp_path):
+        """Replacing x with a different length works when y is unset."""
+        plotter = ScatterPlotter()
+        plotter.set_x_key(self._node(tmp_path, np.arange(10), "a"))
+        plotter.set_x_key(self._node(tmp_path, np.arange(20), "b"))
+        plotter._join_thread("assignx_thread")
+        assert plotter.plot_params["x"].shape == (20,)
+
+    def test_only_one_figure_kept_open(self):
+        """Creating a new figure closes the previous one."""
+        import matplotlib.pyplot as plt
+
+        plt.close("all")
+        plotter = HistogramPlotter()
+        plotter._create_figure()
+        plotter._create_figure()
+        assert len(plt.get_fignums()) == 1
+        plotter.reset()
+        assert plt.get_fignums() == []

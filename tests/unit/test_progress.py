@@ -2,8 +2,6 @@
 
 from unittest.mock import Mock, patch
 
-import pytest
-
 from h5forest.progress import ProgressBar
 
 
@@ -79,11 +77,11 @@ class TestProgressBar:
 
             pb = ProgressBar(total=0)
 
-            # Zero total causes division by zero, so we expect an exception
-            with pytest.raises(ZeroDivisionError):
-                pb.update_progress(0)
+            # An empty dataset is immediately complete, not a crash
+            pb.update_progress(0)
 
             assert pb.current_step == 0
+            assert "100.00%" in pb.text_area.text
 
     def test_progress_bar_description(self):
         """Test ProgressBar with description."""
@@ -98,3 +96,17 @@ class TestProgressBar:
 
             assert pb.description == "Processing"
             assert pb.total_steps == 100
+
+
+def test_progress_flag_cleared_and_completes_at_100_percent():
+    """The bar is hidden on exit and never reports more than 100%."""
+    with patch("h5forest.h5_forest.H5Forest") as forest_cls, patch(
+        "h5forest.progress.get_window_size", return_value=(24, 80)
+    ):
+        forest = forest_cls.return_value
+        forest.flag_progress_bar = False
+        with ProgressBar(total=10) as pb:
+            assert forest.flag_progress_bar is True
+            pb.advance(4)
+        assert forest.flag_progress_bar is False
+        assert "100.00% (10/10)" in pb.text_area.text

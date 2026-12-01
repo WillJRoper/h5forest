@@ -145,6 +145,10 @@ class Plotter:
         Scatter and histogram rendering both call this helper, so changes to
         dimensions, backgrounds, or grids behave identically in both modes.
         """
+        # Only ever keep one figure registered with pyplot, otherwise
+        # plt.show() would also pop up stale or half-built earlier figures
+        self.close()
+
         # Face colour is optional. Leaving it out completely lets Matplotlib's
         # current style choose the figure background.
         figure_kwargs = self._without_none(
@@ -349,7 +353,6 @@ class ScatterPlotter(Plotter):
         # Attributes for working with threads
         self.assignx_thread = None
         self.assigny_thread = None
-        self.plot_thread = None
 
     @property
     def data_assigned(self):
@@ -380,11 +383,11 @@ class ScatterPlotter(Plotter):
             H5Forest().print("Dataset must be 1D!")
             return self.plot_text
 
-        # If we have any datasets already check we have a compatible shape
-        for key in self.plot_params:
-            if node.shape != self.plot_params[key].shape:
-                H5Forest().print("Datasets must have the same shape!")
-                return self.plot_text
+        # The other axis (if set) must have a compatible shape
+        other = self.plot_params.get("y")
+        if other is not None and node.shape != other.shape:
+            H5Forest().print("Datasets must have the same shape!")
+            return self.plot_text
 
         # Set the plot parameter for the x-axis key
         self.plot_params["x"] = node
@@ -432,11 +435,11 @@ class ScatterPlotter(Plotter):
             H5Forest().print("Dataset must be 1D!")
             return self.plot_text
 
-        # If we have any datasets already check we have a compatible shape
-        for key in self.plot_params:
-            if node.shape != self.plot_params[key].shape:
-                H5Forest().print("Datasets must have the same shape!")
-                return self.plot_text
+        # The other axis (if set) must have a compatible shape
+        other = self.plot_params.get("x")
+        if other is not None and node.shape != other.shape:
+            H5Forest().print("Datasets must have the same shape!")
+            return self.plot_text
 
         # Set the plot parameter for the y-axis key
         self.plot_params["y"] = node
@@ -462,11 +465,9 @@ class ScatterPlotter(Plotter):
     def reset(self):
         """Reset the plotting text."""
         self.plot_text = self.default_plot_text
-        self.count_density = None
-        self.sum_density = None
-        self.mean_density = None
-        self.xs = None
-        self.ys = None
+        self.x_min = self.x_max = self.y_min = self.y_max = None
+        self.x_data = self.y_data = None
+        self.close()
         self.plot_params = {}
         return self.plot_text
 
@@ -493,8 +494,6 @@ class ScatterPlotter(Plotter):
         x_scale = split_text[4].split(": ")[1].strip()
         y_scale = split_text[5].split(": ")[1].strip()
         marker = split_text[6].split(": ")[1].strip()
-
-        self._create_figure()
 
         # Build Matplotlib kwargs once so full-data and chunked rendering
         # cannot drift apart. Null settings are removed and therefore inherit
@@ -607,6 +606,9 @@ class ScatterPlotter(Plotter):
                 )
                 return False
 
+        # Validation passed, now build the figure
+        self._create_figure()
+
         # Set the labels
         self.ax.set_xlabel(x_label)
         self.ax.set_ylabel(y_label)
@@ -624,9 +626,10 @@ class ScatterPlotter(Plotter):
             H5Forest().print(f"Error setting y-scale to {y_scale}: {str(e)}")
             return False
 
-        self.plot_thread = PlotThread(target=run_in_thread)
-        self.plot_thread.start()
-        self._join_thread("plot_thread")
+        # ponytail: plotting runs synchronously on the UI thread (Matplotlib
+        # wants the main thread); move the reads to a worker if large scatter
+        # plots need a live progress bar
+        run_in_thread()
         return True
 
 
@@ -808,19 +811,31 @@ class HistogramPlotter(Plotter):
                     "Cannot compute histogram: failed to determine data range"
                 )
 
+            # Bins need a finite range (NaNs are already ignored by
+            # get_min_max, infinities are not something we can bin)
+            if not np.isfinite([self.x_min, self.x_max]).all():
+                raise ValueError(
+                    "Cannot compute histogram: data range "
+                    f"({self.x_min}, {self.x_max}) is not finite"
+                )
+            x_min, x_max = self.x_min, self.x_max
+
             # Validate data for log scale
             if x_scale == "log":
-                if self.x_min <= 0:
+                if x_min <= 0:
                     raise ValueError(
                         f"Cannot use log scale: data contains "
-                        f"{'zero' if self.x_min == 0 else 'negative'} values "
-                        f"(min = {self.x_min})"
+                        f"{'zero' if x_min == 0 else 'negative'} values "
+                        f"(min = {x_min})"
                     )
-                bins = np.logspace(
-                    np.log10(self.x_min), np.log10(self.x_max), nbins + 1
-                )
+                # Constant data would give zero-width bins, widen the range
+                if x_min == x_max:
+                    x_min, x_max = x_min / 2, x_max * 2
+                bins = np.logspace(np.log10(x_min), np.log10(x_max), nbins + 1)
             else:
-                bins = np.linspace(self.x_min, self.x_max, nbins + 1)
+                if x_min == x_max:
+                    x_min, x_max = x_min - 0.5, x_max + 0.5
+                bins = np.linspace(x_min, x_max, nbins + 1)
             self.widths = bins[1:] - bins[:-1]
             self.xs = (bins[1:] + bins[:-1]) / 2
             self.bin_edges = bins
@@ -977,7 +992,6 @@ class HistogramPlotter(Plotter):
         self.widths = None
         self.bin_edges = None
         self.plot_text = self.default_plot_text
-        self.fig = None
-        self.ax = None
+        self.close()
         self.plot_params = {}
         return self.plot_text

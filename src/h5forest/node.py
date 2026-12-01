@@ -444,7 +444,7 @@ class Node:
                 # If chunks and shape are equal just get the min and max
                 if not self.is_chunked:
                     arr = dataset[:]
-                    return arr.min(), arr.max()
+                    return np.nanmin(arr), np.nanmax(arr)
 
                 # OK, we have chunks, lets use them to avoid loading too
                 # much. behaviours
@@ -461,9 +461,11 @@ class Node:
                         # Read the chunk data
                         chunk_data = dataset[slices]
 
-                        # Get the minimum and maximum
-                        min_val = np.min((min_val, np.min(chunk_data)))
-                        max_val = np.max((max_val, np.max(chunk_data)))
+                        # Get the minimum and maximum, ignoring NaNs (fmin
+                        # and fmax prefer the non-NaN argument)
+                        if chunk_data.size:
+                            min_val = np.fmin(min_val, np.nanmin(chunk_data))
+                            max_val = np.fmax(max_val, np.nanmax(chunk_data))
 
                         pb.advance(step=chunk_data.size)
 
