@@ -232,6 +232,8 @@ def _describe_summary(s):
 def summary(event):
     """Show summary statistics of a dataset (one pass over the data)."""
     _run_statistic(
-        lambda node, use_chunks: node.get_summary(use_chunks=use_chunks),
+        lambda node, use_chunks, column: node.get_summary(
+            use_chunks=use_chunks, column=column
+        ),
         _describe_summary,
     )
