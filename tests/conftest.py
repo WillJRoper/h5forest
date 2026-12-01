@@ -207,6 +207,7 @@ def add_config_mock(mock_app):
         ("normal_mode", "expand_attributes"): "A",
         ("normal_mode", "restore_tree"): "r",
         ("normal_mode", "dismiss_message"): "escape",
+        ("normal_mode", "help"): "?",
         ("tree_navigation", "move_up"): "up",
         ("tree_navigation", "move_down"): "down",
         ("tree_navigation", "move_left"): "left",
@@ -282,6 +283,7 @@ def add_config_mock(mock_app):
 
     # State a MagicMock would otherwise report as truthy
     mock_app.flag_in_prompt = False
+    mock_app.flag_help_visible = False
     mock_app.scatter_plotter.busy = False
     mock_app.histogram_plotter.busy = False
     return mock_app

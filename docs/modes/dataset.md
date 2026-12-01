@@ -57,6 +57,10 @@ median and 5th/95th percentiles of the finite values. Percentiles are
 exact when the dataset is read whole; when read chunk by chunk they are
 estimated from a random sample of 100,000 values and marked with `~`.
 
+For a 2D dataset these first prompt for a column (e.g. `1`) and compute the
+statistic over that column only; the result is labelled with it, e.g.
+`/path/to/dataset[:, 1]: Mean = 9.5`. Other dimensionalities use every value.
+
 ### Mode Control
 
 | Key     | Action            | Description           |

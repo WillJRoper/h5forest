@@ -279,7 +279,8 @@ class TestAppBindings:
 
         # Get the one that's not the exit_app handler
         # (the exit_leader_mode handler should call return_to_normal_mode)
-        handler = bindings[-1].handler  # Last one is exit_leader_mode
+        # (exit_app, exit_leader_mode, then close_help)
+        handler = bindings[1].handler
         handler(mock_event)
 
         # Verify return to normal mode was called
