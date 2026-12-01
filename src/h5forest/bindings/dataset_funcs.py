@@ -250,7 +250,8 @@ EXPORT_LIMIT = 1024**3
 
 def _write_selection(app, node, index):
     """Write ``node[index]`` to the path the user just typed."""
-    path = os.path.expanduser(app.user_input.strip())
+    # normpath: ~ expands with / even on Windows, so tidy the separators
+    path = os.path.normpath(os.path.expanduser(app.user_input.strip()))
     ext = os.path.splitext(path)[1].lower()
     ndim = len(np.broadcast_to(0, node.shape)[index].shape)
     if ext not in (".npy", ".csv", ".txt"):
