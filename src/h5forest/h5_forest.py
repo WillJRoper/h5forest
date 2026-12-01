@@ -35,8 +35,8 @@ from h5forest.styles import style
 from h5forest.tree import Tree, TreeProcessor
 from h5forest.utils import DynamicTitle, get_window_size
 
-# Root children appended per UI update when loading in the background
-ROOT_LOAD_BATCH = 1000
+# Children inserted per UI update when loading a huge group in the background
+CHILD_LOAD_BATCH = 1000
 
 
 class H5Forest:
@@ -207,8 +207,9 @@ class H5Forest:
         self.mini_buffer_content = None
         # A message that arrived while the user was typing in the mini buffer
         self._pending_message = None
-        # Thread loading root children beyond ROOT_PRELOAD (large files)
-        self._root_loader = None
+        # Threads loading the children of huge groups in the background
+        self._loaders = []
+        self._loaders_stopped = False
         # Prompts waiting for the current prompt to end (see input)
         self._queued_prompts = []
         self.progress_bar_content = None
@@ -262,58 +263,77 @@ class H5Forest:
     def run(self):
         """Run the application."""
         try:
-            self.app.run(pre_run=self.load_root_in_background)
+            self.app.run(
+                pre_run=lambda: self.load_children_in_background(
+                    self.tree.root
+                )
+            )
         finally:
-            self.stop_root_loader()
+            self.stop_loaders()
 
-    def stop_root_loader(self):
-        """Stop a background root load and wait for it to finish.
+    def stop_loaders(self):
+        """Stop background child loads and wait for them to finish.
 
         A daemon thread frozen part way through an h5py call at interpreter
         shutdown deadlocks HDF5's own clean up, so quitting while a large
-        file is still loading would hang without this.
+        group is still loading would hang without this.
         """
-        self.tree.root_generation += 1
-        if self._root_loader is not None:
-            self._root_loader.join(timeout=5)
-            self._root_loader = None
+        self._loaders_stopped = True
+        for thread in self._loaders:
+            thread.join(timeout=5)
+        self._loaders = []
 
-    def load_root_in_background(self):
-        """Load the root children skipped at start-up without blocking.
+    def load_children_in_background(self, node):
+        """Load the children ``node.open_node`` skipped, without blocking.
 
-        Files can have hundreds of thousands of root groups. Only the first
-        ``ROOT_PRELOAD`` are read when the tree is built; the rest are read
-        here in a worker thread and appended in batches on the UI thread.
-        Must be called with the event loop running.
+        Groups can have hundreds of thousands of children. Only the first
+        ``h5forest.node.CHILD_PRELOAD`` are read when a group is opened (the
+        root at start-up, or one the user expands); the rest are read here
+        in a worker thread and inserted in batches on the UI thread. Must
+        be called with the event loop running.
+
+        Args:
+            node (Node):
+                The group that was just opened.
         """
-        tree = self.tree
-        if not tree.root.unloaded_keys:
+        if not node.unloaded_keys:
             return
-        generation = tree.root_generation
-        batches = tree.root.load_remaining_children(ROOT_LOAD_BATCH)
+        tree = self.tree
+        generation = node.generation
+        batches = node.load_remaining_children(CHILD_LOAD_BATCH)
 
-        def append(nodes):
-            # Skip if the root was collapsed or rebuilt since we started
-            if generation != tree.root_generation:
+        def stale():
+            # The group was collapsed (or rebuilt), or the app is quitting
+            return generation != node.generation or self._loaders_stopped
+
+        def insert(nodes):
+            if stale():
                 return
-            if tree.append_root_children(nodes):
-                self.set_cursor_position(
-                    tree.tree_text, self.tree_buffer.cursor_position
-                )
+            cursor = self.tree_buffer.cursor_position
+            row = tree.append_children(node, nodes)
+            if row is None:
+                return
+            # Rows inserted above the cursor push its text down: move the
+            # cursor with it so it stays on the same node
+            if row <= self.current_row:
+                cursor += sum(len(n.to_tree_text()) + 1 for n in nodes)
+            self.set_cursor_position(tree.tree_text, cursor)
 
         @error_handler
         def work():
             try:
                 for nodes in batches:
-                    if generation != tree.root_generation:
+                    if stale():
                         return
-                    self.call_in_ui(append, nodes)
+                    self.call_in_ui(insert, nodes)
             finally:
                 # Close the file the generator holds open, in this thread
                 batches.close()
 
-        self._root_loader = threading.Thread(target=work, daemon=True)
-        self._root_loader.start()
+        thread = threading.Thread(target=work, daemon=True)
+        self._loaders = [t for t in self._loaders if t.is_alive()]
+        self._loaders.append(thread)
+        thread.start()
 
     @property
     def current_row(self):

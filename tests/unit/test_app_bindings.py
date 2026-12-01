@@ -562,7 +562,10 @@ class TestAppBindings:
 
         # Verify children list was cleared and root was reopened
         assert mock_app.tree.root.children == []
-        mock_app.tree.root.open_node.assert_called_once()
+        mock_app.tree.root.open_lazily.assert_called_once()
+        mock_app.load_children_in_background.assert_called_once_with(
+            mock_app.tree.root
+        )
 
         # Verify tree was rebuilt
         mock_app.tree.get_tree_text.assert_called_once()

@@ -202,7 +202,7 @@ def test_large_root_loads_in_background(tmp_path):
         state["initial"] = len(app.tree.nodes_by_row)
         app.set_cursor_position(app.tree.tree_text, 3 * 5)  # row 3
         state["row"] = app.current_row
-        app.load_root_in_background()
+        app.load_children_in_background(app.tree.root)
 
         def wait():
             if len(app.tree.nodes_by_row) == 51:
@@ -213,8 +213,8 @@ def test_large_root_loads_in_background(tmp_path):
         wait()
 
     with (
-        patch("h5forest.node.ROOT_PRELOAD", 10),
-        patch("h5forest.h5_forest.ROOT_LOAD_BATCH", 7),
+        patch("h5forest.node.CHILD_PRELOAD", 10),
+        patch("h5forest.h5_forest.CHILD_LOAD_BATCH", 7),
     ):
         app = _run(str(path), start, "")
 
@@ -240,14 +240,14 @@ def test_quitting_mid_load_stops_the_loader(tmp_path):
     with (
         create_pipe_input() as inp,
         create_app_session(input=inp, output=DummyOutput()),
-        patch("h5forest.node.ROOT_PRELOAD", 10),
-        patch("h5forest.h5_forest.ROOT_LOAD_BATCH", 1),
+        patch("h5forest.node.CHILD_PRELOAD", 10),
+        patch("h5forest.h5_forest.CHILD_LOAD_BATCH", 1),
         patch("h5forest.h5_forest.get_window_size", return_value=(40, 120)),
     ):
         app = H5Forest(str(path))
 
         def quit_now():
-            seen["loader"] = app._root_loader
+            seen["loader"] = app._loaders[0]
             app.app.exit()
 
         app.app.pre_run_callables.append(quit_now)
@@ -255,7 +255,7 @@ def test_quitting_mid_load_stops_the_loader(tmp_path):
 
     assert seen["loader"] is not None
     assert not seen["loader"].is_alive()
-    assert app._root_loader is None
+    assert app._loaders == []
 
 
 def test_prompt_opened_during_another_waits_its_turn(temp_h5_file):
@@ -293,3 +293,80 @@ def test_mode_keys_ignored_while_yes_no_prompt_open(temp_h5_file):
     app = _run(temp_h5_file, start, "qy")
     assert answers == ["y"]
     assert not app.flag_in_prompt
+
+
+def _big_group_file(tmp_path, n):
+    import h5py
+
+    path = tmp_path / "biggroup.h5"
+    with h5py.File(path, "w") as hdf:
+        for i in range(n):
+            hdf.create_group(f"A/a{i:03d}")
+        hdf.create_group("Z")
+    return str(path)
+
+
+def test_expanded_group_loads_in_background_keeping_cursor(tmp_path):
+    """Expanding a huge group shows its first children, streams the rest
+    in after them, and keeps the cursor on the same node below."""
+    state = {}
+
+    def start(app):
+        names = [n.name for n in app.tree.nodes_by_row]
+        a_row = names.index("A")
+        a = app.tree.nodes_by_row[a_row]
+        app.set_cursor_position(app.tree.update_tree_text(a, a_row), 0)
+        state["shown"] = len(a.children)
+
+        # Put the cursor on Z, below the rows that are about to arrive
+        z_row = [n.name for n in app.tree.nodes_by_row].index("Z")
+        app.set_cursor_position(
+            app.tree.tree_text,
+            sum(len(t) + 1 for t in app.tree.tree_text_split[:z_row]),
+        )
+        app.load_children_in_background(a)
+
+        def wait():
+            if len(a.children) == 50 and not app._loaders[0].is_alive():
+                app.app.exit()
+            else:
+                app.app.loop.call_later(0.01, wait)
+
+        wait()
+
+    with (
+        patch("h5forest.node.CHILD_PRELOAD", 10),
+        patch("h5forest.h5_forest.CHILD_LOAD_BATCH", 7),
+    ):
+        app = _run(_big_group_file(tmp_path, 50), start, "")
+
+    assert state["shown"] == 10
+    names = [n.name for n in app.tree.nodes_by_row[1:]]
+    assert names == ["A"] + [f"a{i:03d}" for i in range(50)] + ["Z"]
+    assert app.tree_buffer.text == app.tree.tree_text
+    assert app.tree.get_current_node(app.current_row).name == "Z"
+
+
+def test_collapsing_mid_load_discards_late_batches(tmp_path):
+    """Rows for a group collapsed while loading never reappear."""
+
+    def start(app):
+        names = [n.name for n in app.tree.nodes_by_row]
+        a_row = names.index("A")
+        a = app.tree.nodes_by_row[a_row]
+        app.set_cursor_position(app.tree.update_tree_text(a, a_row), 0)
+        app.load_children_in_background(a)
+        app.tree.close_node(a, a_row)  # user collapses straight away
+        app.set_cursor_position(app.tree.tree_text, 0)
+        app.app.loop.call_later(0.3, app.app.exit)
+
+    with (
+        patch("h5forest.node.CHILD_PRELOAD", 10),
+        patch("h5forest.h5_forest.CHILD_LOAD_BATCH", 1),
+    ):
+        app = _run(_big_group_file(tmp_path, 200), start, "")
+
+    names = [n.name for n in app.tree.nodes_by_row[1:]]
+    assert names == ["A", "Z"]
+    a = app.tree.nodes_by_row[1]
+    assert a.children == [] and not a.is_expanded

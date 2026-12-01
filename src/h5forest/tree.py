@@ -119,11 +119,6 @@ class Tree:
         # Store filtered node rows for search navigation
         self.filtered_node_rows = []
 
-        # Bumped whenever the root's children are thrown away, so a
-        # background load of the remaining root children can tell its
-        # results are stale (see H5Forest.load_root_in_background)
-        self.root_generation = 0
-
     @property
     def length(self):
         """Return the length of the tree text."""
@@ -168,35 +163,48 @@ class Tree:
 
         return self.tree_text
 
-    def append_root_children(self, nodes):
-        """Attach root children that were loaded in the background.
+    def append_children(self, parent, nodes):
+        """Attach children of ``parent`` that were loaded in the background.
 
-        Root children always come last in display order, so new rows are
-        appended to the end of the tree. While a search filter is shown they
-        are only attached to the root, appearing when the search ends.
+        They go after the rows of the parent's subtree that are already
+        shown. While a search filter is shown they are only attached to the
+        parent, appearing when the search ends (restore_tree rebuilds).
 
         Args:
+            parent (Node):
+                The open group the children belong to.
             nodes (list):
-                The new root child Nodes.
+                The new child Nodes.
 
         Returns:
-            bool:
-                Whether the displayed tree text changed.
+            int or None:
+                The row the new rows were inserted at, or None if the
+                displayed tree did not change.
         """
-        self.root.children.extend(nodes)
-
-        # While a search filter is shown the new rows are not displayed;
-        # restore_tree rebuilds from the root and will include them
+        parent.children.extend(nodes)
         if self.original_tree_text is not None:
-            return False
+            return None
 
-        # Keep the trailing empty line (the text ends with a newline)
+        rows = self.nodes_by_row
         split = self.tree_text_split
-        end = len(split) - 1 if split and split[-1] == "" else len(split)
+        # The text ends with a newline, i.e. a trailing empty line
+        last = len(split) - 1 if split and split[-1] == "" else len(split)
+
+        if parent is self.root:
+            # Root children always come last
+            end = last
+        else:
+            try:
+                end = rows.index(parent) + 1
+            except ValueError:
+                return None  # not displayed
+            while end < len(rows) and rows[end].depth > parent.depth:
+                end += 1
+
+        rows[end:end] = nodes
         split[end:end] = [node.to_tree_text() for node in nodes]
-        self.nodes_by_row.extend(nodes)
         self.tree_text = "\n".join(split)
-        return True
+        return end
 
     def update_tree_text(self, parent, current_row):
         """
@@ -208,8 +216,9 @@ class Tree:
             current_row (int):
                 The row in the tree text where the parent is.
         """
-        # Open the parent
-        parent.open_node()
+        # Open the parent (huge groups only load their first children now;
+        # H5Forest.load_children_in_background fetches the rest)
+        parent.open_lazily()
 
         # Update the parent node to reflect that it is now open
         self.tree_text_split[current_row] = parent.to_tree_text()
@@ -241,8 +250,6 @@ class Tree:
         """
         # Close the node itself
         node.close_node()
-        if node is self.root:
-            self.root_generation += 1
 
         # Now we need to remove all the children from the tree, these have
         # already been closed recursively by the call to `close_node` above

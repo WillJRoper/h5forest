@@ -22,9 +22,10 @@ import numpy as np
 from h5forest.errors import handle_plugins
 from h5forest.progress import ProgressBar
 
-# Root children read synchronously when a file is opened (comfortably more
-# than fit on screen); any more are loaded in the background
-ROOT_PRELOAD = 1000
+# Children read synchronously when a group is opened (the root at start-up,
+# or a group the user expands): comfortably more than fit on screen. Any
+# more are loaded in the background (see H5Forest.load_children_in_background)
+CHILD_PRELOAD = 1000
 
 
 def chunk_slices(shape, chunks):
@@ -214,12 +215,16 @@ class Node:
         self.is_under_cursor = False
 
         # Start with the root node open
-        # Only the first ROOT_PRELOAD root children are read now so files
-        # with huge numbers of root groups open quickly; H5Forest loads the
-        # rest in the background (see Tree.append_root_children)
+        # Children not read yet (see open_node), and a counter bumped each
+        # time this node is closed so a background load of its children can
+        # tell its results are stale
         self.unloaded_keys = []
+        self.generation = 0
+
+        # Start with the root open; only the first CHILD_PRELOAD children are
+        # read now so files with huge numbers of root groups open quickly
         if self.depth == 0:
-            self.open_node(limit=ROOT_PRELOAD)
+            self.open_lazily()
 
     @property
     def attrs(self):
@@ -315,6 +320,13 @@ class Node:
                 keys, self.unloaded_keys = keys[:limit], keys[limit:]
             self.children.extend(self._make_child(group, key) for key in keys)
 
+    def open_lazily(self):
+        """Open the group reading only its first ``CHILD_PRELOAD`` children.
+
+        The rest are left in ``unloaded_keys`` for a background load.
+        """
+        self.open_node(limit=CHILD_PRELOAD)
+
     def load_remaining_children(self, batch_size):
         """Build the children ``open_node(limit=...)`` left unloaded.
 
@@ -341,6 +353,8 @@ class Node:
         for child in self.children:
             child.close_node()
         self.children = []
+        self.unloaded_keys = []
+        self.generation += 1
 
     def _get_meta_text(self):
         """
