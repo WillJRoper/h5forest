@@ -203,6 +203,7 @@ class TestHistBindings:
         mock_app.histogram_plotter.plot_params = {}
         node = MagicMock()
         node.is_group = False
+        node.ndim = 1
         mock_app.tree.get_current_node = MagicMock(return_value=node)
 
         # Make set_data_key actually update plot_params
@@ -385,6 +386,7 @@ class TestHistBindings:
         mock_app.histogram_plotter.plot_params = {}
         node = MagicMock()
         node.is_group = False
+        node.ndim = 1
         node.path = "/dataset"
         mock_app.tree.get_current_node = MagicMock(return_value=node)
 
@@ -489,6 +491,7 @@ class TestHistBindings:
         _init_hist_bindings(mock_app)
         node = MagicMock()
         node.is_group = False
+        node.ndim = 1
         mock_app.tree.get_current_node = MagicMock(return_value=node)
         bindings = [
             b
