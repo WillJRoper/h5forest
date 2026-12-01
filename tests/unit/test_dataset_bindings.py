@@ -464,7 +464,7 @@ class TestDatasetBindings:
         """Test that all expected keys are bound."""
         mock_h5forest_class.return_value = mock_app
         _init_dataset_bindings(mock_app)
-        for key in ["v", "V", "c", "m", "M", "s"]:
+        for key in ["v", "V", "c", "m", "M", "s", "S"]:
             bindings = [b for b in mock_app.kb.bindings if key in str(b.keys)]
             assert len(bindings) > 0, f"Key '{key}' not bound"
 

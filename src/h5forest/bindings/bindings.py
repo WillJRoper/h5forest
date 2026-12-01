@@ -16,6 +16,7 @@ from h5forest.bindings.dataset_funcs import (
     show_values,
     show_values_in_range,
     std,
+    summary,
 )
 from h5forest.bindings.hist_funcs import (
     edit_bins,
@@ -222,6 +223,10 @@ class H5KeyBindings:
         self.std_key = self.config.get_keymap(
             "dataset_mode",
             "std_dev",
+        )
+        self.summary_key = self.config.get_keymap(
+            "dataset_mode",
+            "summary",
         )
 
         # Search mode keys
@@ -440,6 +445,9 @@ class H5KeyBindings:
         )
         self.std_label = Label(
             f"{translate_key_label(self.std_key)} → Get Standard Deviation"
+        )
+        self.summary_label = Label(
+            f"{translate_key_label(self.summary_key)} → Get Summary"
         )
 
         # Search mode labels
@@ -825,6 +833,11 @@ class H5KeyBindings:
             std,
             self.filter_dataset_mode,
         )
+        self.bind_function(
+            self.summary_key,
+            summary,
+            self.filter_dataset_mode,
+        )
 
     def _init_search_bindings(self):
         """Initialize search mode keybindings."""
@@ -1088,6 +1101,7 @@ class H5KeyBindings:
             hotkeys.append(self.min_max_label)
             hotkeys.append(self.mean_label)
             hotkeys.append(self.std_label)
+            hotkeys.append(self.summary_label)
 
         # Show the search mode keys if in search mode
         if self.filter_search_mode():

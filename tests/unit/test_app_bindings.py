@@ -705,6 +705,13 @@ class TestGetCurrentHotkeys:
 
         # Should return a DynamicLabelLayout
         assert isinstance(hotkeys, DynamicLabelLayout)
+        current_labels = (
+            hotkeys.labels() if callable(hotkeys.labels) else hotkeys.labels
+        )
+        assert bindings.summary_label in current_labels
+        assert "S → Get Summary" in str(bindings.summary_label.text)
+        bindings._init_dataset_bindings()
+        assert any(b.keys == ("S",) for b in mock_app.kb.bindings)
 
     def test_get_current_hotkeys_dataset_mode_with_values(self, mock_app):
         """Test hotkeys in dataset mode with values shown."""

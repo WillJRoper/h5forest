@@ -27,6 +27,9 @@ from h5forest.progress import ProgressBar
 # more are loaded in the background (see H5Forest.load_children_in_background)
 CHILD_PRELOAD = 1000
 
+# Finite values kept to estimate percentiles when a summary reads chunks
+SUMMARY_SAMPLE_SIZE = 100_000
+
 
 def _share_count(shape, max_count):
     """
@@ -742,3 +745,97 @@ class Node:
 
                 # Return the standard deviation
                 return np.sqrt(m2 / count)
+
+    @handle_plugins
+    def get_summary(self, use_chunks=True):
+        """
+        Return summary statistics of the dataset from a single read pass.
+
+        Counts cover every element; min, max, mean, std and the percentiles
+        cover finite values only. Percentiles are exact when the data is
+        read whole, otherwise they come from a uniform random sample of at
+        most SUMMARY_SAMPLE_SIZE finite values (exact if no more exist).
+
+        Args:
+            use_chunks (bool):
+                Read chunk by chunk when the dataset is chunked. If False the
+                whole dataset is read at once.
+
+        Returns:
+            dict:
+                count, nan, +inf, -inf, zero, min, max, mean, std, p5,
+                median, p95 and approximate (True if the percentiles are
+                estimates).
+        """
+        if self.is_group:
+            return None
+
+        s = {"count": 0, "nan": 0, "+inf": 0, "-inf": 0, "zero": 0}
+        s.update(min=np.nan, max=np.nan, mean=np.nan, std=np.nan)
+        chunked = use_chunks and self.is_chunked and self.size > 0
+        finite_count = 0
+        mean = m2 = 0.0
+        # Chunked: bottom-k sampling keeps the values with the smallest
+        # random keys, a uniform sample without replacement in bounded memory.
+        # Seeded so the same dataset always gives the same summary
+        rng = np.random.default_rng(0)
+        keys = np.empty(0)
+        sample = np.empty(0)
+
+        def add(data):
+            nonlocal finite_count, mean, m2, keys, sample
+            data = np.asarray(data).ravel()
+            s["count"] += data.size
+            s["nan"] += int(np.count_nonzero(np.isnan(data)))
+            s["+inf"] += int(np.count_nonzero(np.isposinf(data)))
+            s["-inf"] += int(np.count_nonzero(np.isneginf(data)))
+            s["zero"] += int(np.count_nonzero(data == 0))
+            finite = data[np.isfinite(data)]
+            if not finite.size:
+                return
+            cmin, cmax = finite.min(), finite.max()
+            if finite_count == 0:
+                s["min"], s["max"] = cmin, cmax
+            else:
+                s["min"], s["max"] = min(s["min"], cmin), max(s["max"], cmax)
+
+            # Chan et al. merge in float64, as in get_std
+            values = finite.astype(np.float64)
+            n = values.size
+            chunk_mean = values.mean()
+            delta = chunk_mean - mean
+            total = finite_count + n
+            mean += delta * n / total
+            m2 += ((values - chunk_mean) ** 2).sum()
+            m2 += delta**2 * finite_count * n / total
+            finite_count = total
+
+            if not chunked:
+                sample = values
+                return
+            keys = np.concatenate([keys, rng.random(n)])
+            sample = np.concatenate([sample, values])
+            if keys.size > SUMMARY_SAMPLE_SIZE:
+                keep = np.argpartition(keys, SUMMARY_SAMPLE_SIZE)
+                keep = keep[:SUMMARY_SAMPLE_SIZE]
+                keys, sample = keys[keep], sample[keep]
+
+        with h5py.File(self.filepath, "r") as hdf:
+            dataset = hdf[self.path]
+            if not chunked:
+                # ``[()]`` also works for scalar datasets, unlike ``[:]``
+                add(dataset[()])
+            else:
+                with ProgressBar(total=self.size, description="Summary") as pb:
+                    for slices in chunk_slices(self.shape, self.chunks):
+                        chunk_data = dataset[slices]
+                        add(chunk_data)
+                        pb.advance(step=chunk_data.size)
+
+        if finite_count:
+            s["mean"], s["std"] = mean, np.sqrt(m2 / finite_count)
+            s["p5"], s["median"], s["p95"] = np.percentile(sample, [5, 50, 95])
+        else:
+            s["p5"] = s["median"] = s["p95"] = np.nan
+        s["approximate"] = finite_count > sample.size
+        return s

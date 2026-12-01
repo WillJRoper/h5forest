@@ -49,6 +49,13 @@ footer shows how many elements are displayed and which part was read.
 | **`m`** | Min/Max            | Calculate minimum and maximum values |
 | **`M`** | Mean               | Calculate mean (average) value       |
 | **`s`** | Standard Deviation | Calculate standard deviation         |
+| **`S`** | Summary            | Counts, range, moments, percentiles  |
+
+The summary reads the data once and reports the element count, NaN,
++/-inf and zero counts, then the min, max, mean, standard deviation,
+median and 5th/95th percentiles of the finite values. Percentiles are
+exact when the dataset is read whole; when read chunk by chunk they are
+estimated from a random sample of 100,000 values and marked with `~`.
 
 ### Mode Control
 

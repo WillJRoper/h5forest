@@ -199,3 +199,26 @@ def std(event):
         lambda node, use_chunks: node.get_std(use_chunks=use_chunks),
         lambda r: f"Standard Deviation = {r}",
     )
+
+
+def _describe_summary(s):
+    """Format the result of Node.get_summary as a compact message."""
+    approx = "~" if s["approximate"] else ""
+    return (
+        f"{s['count']} values\n"
+        f"NaN = {s['nan']},  +inf = {s['+inf']},  -inf = {s['-inf']},  "
+        f"zero = {s['zero']}\n"
+        f"Min = {s['min']},  Max = {s['max']}\n"
+        f"Mean = {s['mean']},  Std = {s['std']}\n"
+        f"5% = {approx}{s['p5']},  Median = {approx}{s['median']},  "
+        f"95% = {approx}{s['p95']}"
+    )
+
+
+@error_handler
+def summary(event):
+    """Show summary statistics of a dataset (one pass over the data)."""
+    _run_statistic(
+        lambda node, use_chunks: node.get_summary(use_chunks=use_chunks),
+        _describe_summary,
+    )
