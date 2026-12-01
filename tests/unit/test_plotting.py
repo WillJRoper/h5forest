@@ -1,5 +1,6 @@
 """Comprehensive unit tests for h5forest.plotting module."""
 
+import contextlib
 import tempfile
 from unittest.mock import Mock, patch
 
@@ -13,6 +14,29 @@ from h5forest.plotting import (
     PlotThread,
     ScatterPlotter,
 )
+
+
+class _InlineThread:
+    """Stand-in for threading.Thread that runs its target on start()."""
+
+    def __init__(self, target, daemon=None):
+        self.target = target
+
+    def start(self):
+        self.target()
+
+
+@contextlib.contextmanager
+def inline_background(forest=None):
+    """Run background plotting inline: worker and UI hand-off both."""
+    forest = forest or Mock()
+    forest.call_in_ui.side_effect = lambda f, *a: f(*a)
+    with (
+        patch("h5forest.plotting.threading.Thread", _InlineThread),
+        patch("h5forest.h5_forest.H5Forest", return_value=forest),
+        patch("h5forest.utils.WaitIndicator"),
+    ):
+        yield forest
 
 
 class TestPlotter:
@@ -224,62 +248,79 @@ class TestPlotter:
 
     @patch("h5forest.plotting.plt.show")
     def test_plot_and_show(self, mock_show):
-        """Test plot_and_show method."""
+        """Data is prepared in the worker, drawn and shown on the UI side."""
         plotter = Plotter()
-        plotter._plot = Mock()
+        plotter._prepare = Mock(return_value="data")
+        plotter._draw = Mock(return_value=True)
 
-        text = "test plot text"
-        plotter.plot_and_show(text, use_chunks=False)
+        with inline_background():
+            plotter.plot_and_show("test plot text", use_chunks=False)
 
-        plotter._plot.assert_called_once_with(text, use_chunks=False)
+        plotter._prepare.assert_called_once_with("test plot text", False)
+        plotter._draw.assert_called_once_with("test plot text", "data")
         mock_show.assert_called_once()
 
     @patch("h5forest.plotting.plt.show")
     def test_plot_and_show_skips_incomplete_plot(self, mock_show):
-        """Test that a validation failure does not open an empty figure."""
+        """Validation failures never open an empty figure."""
         plotter = Plotter()
-        plotter._plot = Mock(return_value=False)
+        plotter._prepare = Mock(return_value=None)
+        plotter._draw = Mock(return_value=True)
+        with inline_background():
+            plotter.plot_and_show("test plot text")
+        plotter._draw.assert_not_called()
 
-        plotter.plot_and_show("test plot text")
-
+        plotter._prepare = Mock(return_value="data")
+        plotter._draw = Mock(return_value=False)
+        with inline_background():
+            plotter.plot_and_show("test plot text")
         mock_show.assert_not_called()
 
     @patch("h5forest.plotting.plt.show")
-    @patch("h5forest.h5_forest.H5Forest")
-    def test_plot_and_show_catches_worker_error(
-        self, mock_forest_class, mock_show
-    ):
-        """Test that propagated worker errors reach the UI error handler."""
-        mock_forest = Mock()
-        mock_forest_class.return_value = mock_forest
+    def test_plot_and_show_catches_worker_error(self, mock_show):
+        """Errors in the worker are reported, not raised."""
         plotter = Plotter()
-        plotter._plot = Mock(side_effect=ValueError("worker failed"))
+        plotter._prepare = Mock(side_effect=ValueError("worker failed"))
 
-        plotter.plot_and_show("test plot text")
+        with inline_background() as forest:
+            plotter.plot_and_show("test plot text")
 
-        mock_forest.print.assert_called_once()
-        assert "worker failed" in mock_forest.print.call_args[0][0]
+        forest.print.assert_called_once()
+        assert "worker failed" in forest.print.call_args[0][0]
         mock_show.assert_not_called()
 
-    @patch("h5forest.plotting.Path.cwd")
-    @patch("h5forest.h5_forest.H5Forest")
-    def test_plot_and_save(self, mock_forest_class, mock_cwd):
-        """Test plot_and_save method."""
-        mock_cwd.return_value = Mock(__str__=Mock(return_value="/tmp"))
-        mock_forest = Mock()
-        mock_forest.user_input = "/tmp/test.png"
-        mock_forest_class.return_value = mock_forest
+    def test_plot_and_show_does_not_block(self):
+        """plot_and_show returns before the (slow) read finishes."""
+        import threading
 
+        release = threading.Event()
         plotter = Plotter()
-        plotter._plot = Mock()
-        plotter.fig = Mock()
-        plotter.fig.savefig = Mock()
+        plotter._prepare = Mock(side_effect=lambda *a: release.wait(5))
+        plotter._draw = Mock(return_value=False)
 
-        text = "test plot text"
-        plotter.plot_and_save(text, use_chunks=False)
+        forest = Mock()
+        with (
+            patch("h5forest.h5_forest.H5Forest", return_value=forest),
+            patch("h5forest.utils.WaitIndicator"),
+        ):
+            plotter.plot_and_show("text")
+            # Still reading in the background
+            plotter._draw.assert_not_called()
+            release.set()
 
-        plotter._plot.assert_called_once_with(text, use_chunks=False)
-        mock_forest.input.assert_called_once()
+    @patch("h5forest.plotting.Path.cwd")
+    def test_plot_and_save(self, mock_cwd):
+        """Test plot_and_save asks for a path once the figure is drawn."""
+        mock_cwd.return_value = Mock(__str__=Mock(return_value="/tmp"))
+        plotter = Plotter()
+        plotter._prepare = Mock(return_value="data")
+        plotter._draw = Mock(return_value=True)
+
+        with inline_background() as forest:
+            plotter.plot_and_save("test plot text", use_chunks=False)
+
+        plotter._prepare.assert_called_once_with("test plot text", False)
+        forest.input.assert_called_once()
 
 
 class TestScatterPlotter:
@@ -299,8 +340,6 @@ class TestScatterPlotter:
         assert plotter.x_max is None
         assert plotter.y_min is None
         assert plotter.y_max is None
-        assert plotter.x_data is None
-        assert plotter.y_data is None
         assert plotter.assignx_thread is None
         assert plotter.assigny_thread is None
 
@@ -1076,10 +1115,11 @@ class TestScatterPlotterErrorHandling:
         assert "failed to determine y-axis data range" in error_msg
         assert "See error above for details" in error_msg
 
+    @patch("h5forest.plotting.h5py.File")
     @patch("h5forest.h5_forest.H5Forest")
     @patch("h5forest.plotting.plt.figure")
     def test_set_xscale_exception_handling(
-        self, mock_figure, mock_forest_class
+        self, mock_figure, mock_forest_class, mock_h5py_file
     ):
         """Test exception handling when set_xscale fails."""
         mock_forest = Mock()
@@ -1123,10 +1163,11 @@ class TestScatterPlotterErrorHandling:
         assert "Error setting x-scale" in error_msg
         assert "Invalid scale" in error_msg
 
+    @patch("h5forest.plotting.h5py.File")
     @patch("h5forest.h5_forest.H5Forest")
     @patch("h5forest.plotting.plt.figure")
     def test_set_yscale_exception_handling(
-        self, mock_figure, mock_forest_class
+        self, mock_figure, mock_forest_class, mock_h5py_file
     ):
         """Test exception handling when set_yscale fails."""
         mock_forest = Mock()
@@ -1946,7 +1987,8 @@ class TestPlotterIntegration:
 
         # Create plot
         text = plotter.plot_text
-        plotter.plot_and_show(text)
+        with inline_background():
+            plotter.plot_and_show(text)
 
         # Verify plot was shown
         mock_show.assert_called_once()
@@ -2007,7 +2049,8 @@ class TestPlotterIntegration:
 
         # Create plot
         plotter.plot_and_show(text, use_chunks=False)
-
+        with inline_background():
+            plotter.plot_and_show(text, use_chunks=False)
         # Verify plot was shown
         mock_show.assert_called_once()
 

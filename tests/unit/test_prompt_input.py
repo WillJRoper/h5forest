@@ -125,3 +125,46 @@ def test_prompt_yn_escape_uses_on_cancel(temp_h5_file):
 
     _run(temp_h5_file, start, "\x1b")
     assert answers == ["cancel"]
+
+
+def test_scatter_reads_off_ui_thread_and_draws_on_it(tmp_path):
+    """Chunked scatter data is read in a worker, drawn and shown on the UI."""
+    import threading
+
+    import h5py
+    import numpy as np
+
+    path = tmp_path / "scatter.h5"
+    with h5py.File(path, "w") as hdf:
+        hdf.create_dataset("x", data=np.arange(1.0, 101.0), chunks=(10,))
+        hdf.create_dataset("y", data=np.arange(1.0, 101.0), chunks=(10,))
+
+    events = []
+
+    def start(app):
+        plotter = app.scatter_plotter
+        nodes = {n.name: n for n in app.tree.root.children}
+        plotter.set_x_key(nodes["x"])
+        plotter.set_y_key(nodes["y"])
+
+        original_prepare = plotter._prepare
+
+        def prepare(*args):
+            events.append(("read", threading.current_thread().name))
+            return original_prepare(*args)
+
+        def show():
+            events.append(("show", threading.current_thread().name))
+            app.app.exit()
+
+        plotter._prepare = prepare
+        plotter.show = show
+        plotter.plot_and_show(plotter.plot_text, use_chunks=True)
+
+    app = _run(str(path), start, "")
+    assert events[0][0] == "read" and events[0][1] != "MainThread"
+    assert events[1] == ("show", "MainThread")
+    # Every point made it onto the figure, across all ten chunks
+    offsets = [c.get_offsets() for c in app.scatter_plotter.ax.collections]
+    assert len(offsets) == 10
+    assert sum(len(o) for o in offsets) == 100

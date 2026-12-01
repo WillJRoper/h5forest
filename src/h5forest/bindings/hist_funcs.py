@@ -299,17 +299,15 @@ def plot_hist(event):
         # This callback may run after ``plot_hist`` has returned because the
         # user can answer a chunking prompt later. It therefore needs its own
         # error boundary rather than relying on the decorator above.
-        # Compute and plot the histogram with wait indicator
-        with WaitIndicator(app, "Generating histogram..."):
-            # Compute the histogram
-            app.hist_content.text = app.histogram_plotter.compute_hist(
-                app.hist_content.text, use_chunks=use_chunks
-            )
+        # Compute the histogram (in the background)
+        app.hist_content.text = app.histogram_plotter.compute_hist(
+            app.hist_content.text, use_chunks=use_chunks
+        )
 
-            # Get the plot
-            app.histogram_plotter.plot_and_show(
-                app.hist_content.text, use_chunks=use_chunks
-            )
+        # Plot it once computed, without blocking the UI
+        app.histogram_plotter.plot_and_show(
+            app.hist_content.text, use_chunks=use_chunks
+        )
 
     # Check if we have data selected
     if "data" not in app.histogram_plotter.plot_params:

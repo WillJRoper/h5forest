@@ -263,11 +263,10 @@ def plot_scatter(event):
         # The chunking prompt can call us after ``plot_scatter`` has returned.
         # Keep an error boundary here so delayed callback failures still reach
         # the mini buffer instead of escaping through prompt-toolkit.
-        # Make the plot with wait indicator
-        with WaitIndicator(app, "Generating scatter plot..."):
-            app.scatter_plotter.plot_and_show(
-                app.plot_content.text, use_chunks=use_chunks
-            )
+        # Data is read in the background, the plot opens when it is ready
+        app.scatter_plotter.plot_and_show(
+            app.plot_content.text, use_chunks=use_chunks
+        )
 
         app.default_focus()
 

@@ -67,6 +67,9 @@ class Plotter:
             The text to display in the plotting TextArea.
     """
 
+    # Shown while the data is read in the background
+    wait_message = "Generating plot..."
+
     def __init__(self, plotting_config=None):
         """Initialise the plotter.
 
@@ -240,10 +243,67 @@ class Plotter:
             mini_buffer_text=str(Path.cwd()) + "/",
         )
 
-    @error_handler
+    def _prepare(self, text, use_chunks):
+        """Read and validate the data to plot (runs in a worker thread).
+
+        Returns:
+            The data ``_draw`` needs, or None if validation failed (after
+            printing why).
+        """
+        raise NotImplementedError
+
+    def _draw(self, text, prepared):
+        """Build the figure from prepared data (runs on the UI thread).
+
+        Returns:
+            bool: Whether a complete figure was built.
+        """
+        raise NotImplementedError
+
+    def _plot(self, text, use_chunks=False):
+        """Prepare and draw synchronously on the calling thread.
+
+        Args:
+            text (str):
+                The text to extract the plot parameters from.
+            use_chunks (bool):
+                Whether to use chunked processing.
+        """
+        prepared = self._prepare(text, use_chunks)
+        return prepared is not None and self._draw(text, prepared)
+
+    def _plot_in_background(self, text, use_chunks, then):
+        """Read data in a worker, then draw and call ``then`` on the UI thread.
+
+        Reading (possibly chunk by chunk) can take a long time, so it must
+        not block the event loop: that would freeze the TUI and stop the
+        progress bar and wait indicator from drawing. Matplotlib on the
+        other hand must stay on the main thread, so drawing is handed back.
+        """
+        from h5forest.h5_forest import H5Forest
+        from h5forest.utils import WaitIndicator
+
+        app = H5Forest()
+
+        @error_handler
+        def finish(prepared):
+            # Validation failures return False with a message already shown,
+            # in which case there is no complete figure to show or save
+            if self._draw(text, prepared):
+                then()
+
+        @error_handler
+        def work():
+            with WaitIndicator(app, self.wait_message):
+                prepared = self._prepare(text, use_chunks)
+            if prepared is not None:
+                app.call_in_ui(finish, prepared)
+
+        threading.Thread(target=work, daemon=True).start()
+
     def plot_and_show(self, text, use_chunks=False):
         """
-        Plot the data and show the plot.
+        Plot the data (in the background) and show the plot.
 
         Args:
             text (str):
@@ -251,15 +311,11 @@ class Plotter:
             use_chunks (bool):
                 Whether to use chunked processing.
         """
-        # Validation failures deliberately return False. In that case there is
-        # a useful message in the TUI, but no complete figure for us to show.
-        if self._plot(text, use_chunks=use_chunks):
-            self.show()
+        self._plot_in_background(text, use_chunks, self.show)
 
-    @error_handler
     def plot_and_save(self, text, use_chunks=False):
         """
-        Plot the data and save the plot.
+        Plot the data (in the background) and save the plot.
 
         Args:
             text (str):
@@ -267,10 +323,7 @@ class Plotter:
             use_chunks (bool):
                 Whether to use chunked processing.
         """
-        # As above, do not open a save prompt for a figure that failed halfway
-        # through being built.
-        if self._plot(text, use_chunks=use_chunks):
-            self.save()
+        self._plot_in_background(text, use_chunks, self.save)
 
 
 class ScatterPlotter(Plotter):
@@ -292,11 +345,10 @@ class ScatterPlotter(Plotter):
             The minimum value for the y-axis.
         y_max (float):
             The maximum value for the y-axis.
-        x_data (np.ndarray):
-            The x-axis data.
-        y_data (np.ndarray):
-            The y-axis data.
     """
+
+    # Shown while the data is read in the background
+    wait_message = "Generating scatter plot..."
 
     def __init__(self, plotting_config=None):
         """Initialise the scatter plotter."""
@@ -344,10 +396,6 @@ class ScatterPlotter(Plotter):
         self.x_max = None
         self.y_min = None
         self.y_max = None
-
-        # Initialise the container for the scatter data
-        self.x_data = None
-        self.y_data = None
 
         # Attributes for working with threads
         self.assignx_thread = None
@@ -465,28 +513,94 @@ class ScatterPlotter(Plotter):
         """Reset the plotting text."""
         self.plot_text = self.default_plot_text
         self.x_min = self.x_max = self.y_min = self.y_max = None
-        self.x_data = self.y_data = None
         self.close()
         self.plot_params = {}
         return self.plot_text
 
-    def _plot(self, text, use_chunks=False):
+    def _prepare(self, text, use_chunks):
         """
-        Compute a scatter plot of the datasets.
+        Validate the axes and read the scatter data (worker thread).
 
         Args:
             text (str):
                 The text to extract the plot parameters from.
+            use_chunks (bool):
+                Whether to read chunk by chunk.
+
+        Returns:
+            list:
+                ``(x, y)`` array pairs to draw, or None if validation failed.
         """
-        # Don't move on until the data is assigned
+        from h5forest.h5_forest import H5Forest
+
+        # Don't move on until the data ranges are known
         self._join_thread("assignx_thread")
         self._join_thread("assigny_thread")
 
-        # Unpack the nodes
+        # Unpack the nodes and scales
         x_node = self.plot_params["x"]
         y_node = self.plot_params["y"]
+        split_text = text.split("\n")
+        x_scale = split_text[4].split(": ")[1].strip()
+        y_scale = split_text[5].split(": ")[1].strip()
 
-        # Unpack the labels scales
+        # Check that min/max values are available
+        # If None after joining threads, it means get_min_max() failed
+        for axis, vmin, vmax in (
+            ("x", self.x_min, self.x_max),
+            ("y", self.y_min, self.y_max),
+        ):
+            if vmin is None or vmax is None:
+                H5Forest().print(
+                    f"Cannot plot: failed to determine {axis}-axis data "
+                    "range. See error above for details."
+                )
+                return None
+
+        # Validate data for log scales
+        for axis, scale, vmin in (
+            ("x", x_scale, self.x_min),
+            ("y", y_scale, self.y_min),
+        ):
+            if scale == "log" and vmin <= 0:
+                H5Forest().print(
+                    f"Cannot use log scale on {axis}-axis: data contains "
+                    f"{'zero' if vmin == 0 else 'negative'} values "
+                    f"(min = {vmin})"
+                )
+                return None
+
+        # Load all at once unless the user wants chunking and x is chunked
+        # (y is read with x's chunk slices, the shapes match)
+        with h5py.File(x_node.filepath, "r") as hdf:
+            x_dset = hdf[x_node.path]
+            y_dset = hdf[y_node.path]
+            if not use_chunks or not x_node.is_chunked:
+                return [(x_dset[...], y_dset[...])]
+
+            pairs = []
+            with ProgressBar(total=x_node.size, description="Scatter") as pb:
+                for slices in chunk_slices(x_node.shape, x_node.chunks):
+                    pairs.append((x_dset[slices], y_dset[slices]))
+                    pb.advance(step=pairs[-1][0].size)
+            return pairs
+
+    def _draw(self, text, prepared):
+        """
+        Draw the scatter plot from the prepared data (UI thread).
+
+        Args:
+            text (str):
+                The text to extract the plot parameters from.
+            prepared (list):
+                ``(x, y)`` array pairs from ``_prepare``.
+
+        Returns:
+            bool: Whether the figure was built.
+        """
+        from h5forest.h5_forest import H5Forest
+
+        # Unpack the labels, scales and marker
         split_text = text.split("\n")
         x_label = split_text[2].split(": ")[1].strip()
         y_label = split_text[3].split(": ")[1].strip()
@@ -494,9 +608,9 @@ class ScatterPlotter(Plotter):
         y_scale = split_text[5].split(": ")[1].strip()
         marker = split_text[6].split(": ")[1].strip()
 
-        # Build Matplotlib kwargs once so full-data and chunked rendering
-        # cannot drift apart. Null settings are removed and therefore inherit
-        # from the active style rather than being passed as explicit None.
+        # Build Matplotlib kwargs once so every chunk is drawn identically.
+        # Null settings are removed and therefore inherit from the active
+        # style rather than being passed as explicit None.
         scatter_kwargs = self._without_none(
             {
                 "marker": marker,
@@ -509,9 +623,7 @@ class ScatterPlotter(Plotter):
         )
         line_style = self.scatter_config["line_style"]
 
-        # Several config spellings naturally mean "markers only". Normalising
-        # them here avoids asking Matplotlib to interpret a fake line style and
-        # lets ``draw_data`` use one simple boolean in both loading paths.
+        # Several config spellings naturally mean "markers only"
         draw_line = str(line_style).lower() not in {"", "none", "null"}
         line_kwargs = self._without_none(
             {
@@ -523,89 +635,6 @@ class ScatterPlotter(Plotter):
             }
         )
 
-        def draw_data(x_data, y_data):
-            """Draw one full dataset or chunk with identical styling.
-
-            Keeping this tiny wrapper inside ``_plot`` is intentional: both
-            loading strategies share the prepared kwargs above, but the helper
-            does not need to become part of the plotter's public API.
-            """
-            self.ax.scatter(x_data, y_data, **scatter_kwargs)
-            if draw_line:
-                self.ax.plot(x_data, y_data, **line_kwargs)
-
-        def run_in_thread():
-            # Now lets plot the data
-            # Use chunk preference to determine if we should load in chunks
-            # Load all at once unless the user wants chunking and x is
-            # chunked (y is read with x's chunk slices, shapes match)
-            should_load_all = not use_chunks or not x_node.is_chunked
-
-            if should_load_all:
-                # Get the data all at once
-                with h5py.File(x_node.filepath, "r") as hdf:
-                    self.x_data = hdf[x_node.path][...]
-                    self.y_data = hdf[y_node.path][...]
-
-                # Plot the data
-                draw_data(self.x_data, self.y_data)
-
-            else:
-                # Loop over chunks and plot each one
-                with h5py.File(x_node.filepath, "r") as hdf:
-                    with ProgressBar(
-                        total=x_node.size, description="Scatter"
-                    ) as pb:
-                        for slices in chunk_slices(
-                            x_node.shape, x_node.chunks
-                        ):
-                            # Get the data
-                            x_data = hdf[x_node.path][slices]
-                            y_data = hdf[y_node.path][slices]
-
-                            # Plot the data
-                            draw_data(x_data, y_data)
-
-                            pb.advance(step=x_data.size)
-
-        # Validate data for log scales
-        from h5forest.h5_forest import H5Forest
-
-        # Check that min/max values are available
-        # If None after joining threads, it means get_min_max() failed
-        if self.x_min is None or self.x_max is None:
-            H5Forest().print(
-                "Cannot plot: failed to determine x-axis data range. "
-                "See error above for details."
-            )
-            return False
-
-        if self.y_min is None or self.y_max is None:
-            H5Forest().print(
-                "Cannot plot: failed to determine y-axis data range. "
-                "See error above for details."
-            )
-            return False
-
-        if x_scale == "log":
-            if self.x_min <= 0:
-                H5Forest().print(
-                    f"Cannot use log scale on x-axis: data contains "
-                    f"{'zero' if self.x_min == 0 else 'negative'} values "
-                    f"(min = {self.x_min})"
-                )
-                return False
-
-        if y_scale == "log":
-            if self.y_min <= 0:
-                H5Forest().print(
-                    f"Cannot use log scale on y-axis: data contains "
-                    f"{'zero' if self.y_min == 0 else 'negative'} values "
-                    f"(min = {self.y_min})"
-                )
-                return False
-
-        # Validation passed, now build the figure
         self._create_figure()
 
         # Set the labels
@@ -625,10 +654,11 @@ class ScatterPlotter(Plotter):
             H5Forest().print(f"Error setting y-scale to {y_scale}: {str(e)}")
             return False
 
-        # ponytail: plotting runs synchronously on the UI thread (Matplotlib
-        # wants the main thread); move the reads to a worker if large scatter
-        # plots need a live progress bar
-        run_in_thread()
+        for x_data, y_data in prepared:
+            self.ax.scatter(x_data, y_data, **scatter_kwargs)
+            if draw_line:
+                self.ax.plot(x_data, y_data, **line_kwargs)
+
         return True
 
 
@@ -654,6 +684,9 @@ class HistogramPlotter(Plotter):
         widths (np.ndarray):
             The bin widths.
     """
+
+    # Shown while the histogram is computed in the background
+    wait_message = "Generating histogram..."
 
     def __init__(self, plotting_config=None):
         """Initialise the histogram plotter."""
@@ -887,16 +920,18 @@ class HistogramPlotter(Plotter):
 
         return self.plot_text
 
-    def _plot(self, text, use_chunks=False):
+    def _prepare(self, text, use_chunks):
         """
-        Plot the histogram.
+        Wait for the histogram computation and validate it (worker thread).
 
         Args:
             text (str):
                 The text to extract the plot parameters from.
             use_chunks (bool):
-                Whether to use chunked processing (not used for histogram
-                plotting, but required for interface consistency).
+                Unused, the chunking choice was made in ``compute_hist``.
+
+        Returns:
+            bool: True when ready to draw, None if validation failed.
         """
         from h5forest.h5_forest import H5Forest
 
@@ -905,11 +940,7 @@ class HistogramPlotter(Plotter):
             raise RuntimeError("histogram has not been computed")
         self._join_thread("compute_hist_thread")
 
-        # Unpack the labels scales
-        split_text = text.split("\n")
-        x_label = split_text[2].split(": ")[1].strip()
-        x_scale = split_text[3].split(": ")[1].strip()
-        y_scale = split_text[4].split(": ")[1].strip()
+        y_scale = text.split("\n")[4].split(": ")[1].strip()
 
         # Check that histogram was computed successfully
         # If None after joining thread, it means compute_hist failed
@@ -918,7 +949,7 @@ class HistogramPlotter(Plotter):
                 "Cannot plot histogram: histogram computation failed. "
                 "See error above for details."
             )
-            return False
+            return None
 
         # It is perfectly normal for some histogram bins to be empty, and
         # Matplotlib simply leaves those bars out on a log axis. We only need
@@ -929,7 +960,30 @@ class HistogramPlotter(Plotter):
                 "Cannot use log scale on y-axis: histogram contains no "
                 "positive counts"
             )
-            return False
+            return None
+
+        return True
+
+    def _draw(self, text, prepared):
+        """
+        Draw the computed histogram (UI thread).
+
+        Args:
+            text (str):
+                The text to extract the plot parameters from.
+            prepared:
+                Unused, the histogram lives on the plotter.
+
+        Returns:
+            bool: Whether the figure was built.
+        """
+        from h5forest.h5_forest import H5Forest
+
+        # Unpack the labels scales
+        split_text = text.split("\n")
+        x_label = split_text[2].split(": ")[1].strip()
+        x_scale = split_text[3].split(": ")[1].strip()
+        y_scale = split_text[4].split(": ")[1].strip()
 
         self._create_figure()
 
