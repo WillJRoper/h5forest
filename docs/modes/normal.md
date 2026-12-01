@@ -22,6 +22,23 @@ Normal Mode is designed for:
 | **`{`**           | Jump up         | Move cursor up 10 lines            |
 | **`}`**           | Jump down       | Move cursor down 10 lines          |
 | **`Enter`**       | Expand/Collapse | Toggle expansion of selected group |
+| **`m`** + `a-z`   | Set mark        | Mark the item under the cursor     |
+| **`'`** + `a-z`   | Jump to mark    | Jump to a marked item              |
+
+### Pane Navigation
+
+These work in any mode while you are not typing (see
+[Window Mode](window.md#numbered-panes-any-mode)).
+
+| Key             | Action        | Description                                                  |
+| --------------- | ------------- | ------------------------------------------------------------ |
+| **`1`**         | Tree          | Focus the `[1] HDF5 File Tree` pane                          |
+| **`2`**         | Attributes    | Focus the `[2] Attributes` pane                              |
+| **`3`**         | Values        | Focus the `[3] Values` pane (when values are shown)          |
+| **`4`**         | Plotting      | Open and focus the `[4] Plotting` pane (enters Plotting Mode) |
+| **`5`**         | Histogram     | Open and focus the `[5] Histogram` pane (enters Histogram Mode) |
+| **`Tab`**       | Next Pane     | Focus the next visible pane, wrapping round                  |
+| **`Shift+Tab`** | Previous Pane | Focus the previous visible pane, wrapping round              |
 
 ### Mode Switching
 
@@ -52,6 +69,19 @@ Normal Mode is designed for:
 - **Fast movement**: Use `{`/`}` to jump 10 lines
 - **Expand/collapse**: Press `Enter` on groups
 - **View attributes**: Press `A` to toggle expanded attributes panel
+
+## Marks
+
+Press **`m`** then a letter (`a`-`z`) to mark the item under the cursor,
+and **`'`** then the same letter to jump back to it from anywhere in the
+tree. **`Esc`** cancels while h5forest waits for the letter.
+
+- If the marked item is inside collapsed groups, they are expanded to show it
+- While a search filter is shown, only marked items it displays can be
+  reached; otherwise the message says the mark is not visible
+- Jumping to a mark is recorded in the jump history, so **`g[`** returns
+  to where you were (see [Goto Mode](jump.md))
+- Marks last until h5forest exits
 
 ## Visual Indicators
 

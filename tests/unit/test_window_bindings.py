@@ -46,7 +46,16 @@ class TestWindowBindings:
         # Set up focus management
         app.shift_focus = MagicMock()
         app.default_focus = MagicMock()
-        app.return_to_normal_mode = MagicMock()
+
+        def return_to_normal_mode():
+            app._flag_normal_mode = True
+            app._flag_window_mode = False
+            app._flag_plotting_mode = False
+            app._flag_hist_mode = False
+
+        app.return_to_normal_mode = MagicMock(
+            side_effect=return_to_normal_mode
+        )
 
         # Set up mode flags
         app.flag_window_mode = True
@@ -160,7 +169,7 @@ class TestWindowBindings:
     ):
         """Focus stays put when the values pane is not visible."""
         mock_h5forest_class.return_value = mock_app
-        mock_app.flag_values_visible = False
+        mock_app.values_frame.filter.return_value = False
         _init_window_bindings(mock_app)
 
         v_bindings = [b for b in mock_app.kb.bindings if "v" in str(b.keys)]

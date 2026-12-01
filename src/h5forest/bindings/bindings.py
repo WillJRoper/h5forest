@@ -31,11 +31,15 @@ from h5forest.bindings.hist_funcs import (
     toggle_y_scale,
 )
 from h5forest.bindings.jump_funcs import (
+    goto_back,
     goto_bottom,
+    goto_forward,
     goto_next,
     goto_parent,
     goto_top,
     jump_to_key,
+    jump_to_mark,
+    set_mark,
 )
 from h5forest.bindings.normal_funcs import (
     close_help,
@@ -84,11 +88,18 @@ from h5forest.bindings.tree_funcs import (
 )
 from h5forest.bindings.utils import translate_key_label
 from h5forest.bindings.window_funcs import (
+    grow_bottom_panel,
+    grow_right_panel,
     move_attr,
     move_hist,
     move_plot,
     move_tree,
     move_values,
+    next_pane,
+    prev_pane,
+    reset_panel_sizes,
+    shrink_bottom_panel,
+    shrink_right_panel,
 )
 from h5forest.utils import DynamicLabelLayout
 
@@ -162,6 +173,14 @@ class H5KeyBindings:
         self.dismiss_message_key = self.config.get_keymap(
             "normal_mode",
             "dismiss_message",
+        )
+        self.set_mark_key = self.config.get_keymap(
+            "normal_mode",
+            "set_mark",
+        )
+        self.jump_mark_key = self.config.get_keymap(
+            "normal_mode",
+            "jump_mark",
         )
         self.help_key = self.config.get_keymap(
             "normal_mode",
@@ -281,6 +300,46 @@ class H5KeyBindings:
             "window_mode",
             "focus_hist",
         )
+        self.grow_width_key = self.config.get_keymap(
+            "window_mode",
+            "grow_width",
+        )
+        self.shrink_width_key = self.config.get_keymap(
+            "window_mode",
+            "shrink_width",
+        )
+        self.grow_height_key = self.config.get_keymap(
+            "window_mode",
+            "grow_height",
+        )
+        self.shrink_height_key = self.config.get_keymap(
+            "window_mode",
+            "shrink_height",
+        )
+        self.reset_sizes_key = self.config.get_keymap(
+            "window_mode",
+            "reset_sizes",
+        )
+
+        # Pane navigation keys (focus pane N, cycle through panes)
+        self.pane_keys = [
+            self.config.get_keymap("pane_navigation", action)
+            for action in (
+                "focus_tree",
+                "focus_attributes",
+                "focus_values",
+                "focus_plot",
+                "focus_hist",
+            )
+        ]
+        self.next_pane_key = self.config.get_keymap(
+            "pane_navigation",
+            "next_pane",
+        )
+        self.prev_pane_key = self.config.get_keymap(
+            "pane_navigation",
+            "prev_pane",
+        )
 
         # Go to mode keys
         self.top_key = self.config.get_keymap(
@@ -310,6 +369,14 @@ class H5KeyBindings:
         self.jump_to_key_key = self.config.get_keymap(
             "jump_mode",
             "jump_to_key",
+        )
+        self.back_key = self.config.get_keymap(
+            "jump_mode",
+            "back",
+        )
+        self.forward_key = self.config.get_keymap(
+            "jump_mode",
+            "forward",
         )
 
         # Histogram mode keys
@@ -419,6 +486,10 @@ class H5KeyBindings:
         self.copy_key_label = Label(
             f"{translate_key_label(self.copy_key_binding)} → Copy Key"
         )
+        self.mark_label = Label(
+            f"{translate_key_label(self.set_mark_key)}/"
+            f"{translate_key_label(self.jump_mark_key)} → Set/Jump Mark"
+        )
         self.exit_label = Label(f"{translate_key_label(self.quit_key)} → Exit")
         self.exit_mode_label = Label(
             f"{translate_key_label(self.quit_key)} → Exit Mode"
@@ -445,6 +516,7 @@ class H5KeyBindings:
 
         # Shown while a y/n question is open
         self.prompt_answer_label = Label("y/n → Answer   ESC → Cancel")
+        self.letter_answer_label = Label("a-z → Mark   ESC → Cancel")
 
         # Tree labels
         self.expand_collapse_label = Label(
@@ -505,6 +577,24 @@ class H5KeyBindings:
         self.focus_hist_label = Label(
             f"{translate_key_label(self.hist_focus_key)} → Move to Histogram"
         )
+        self.resize_width_label = Label(
+            f"{translate_key_label(self.grow_width_key)}/"
+            f"{translate_key_label(self.shrink_width_key)} → Wider/Narrower"
+        )
+        self.resize_height_label = Label(
+            f"{translate_key_label(self.grow_height_key)}/"
+            f"{translate_key_label(self.shrink_height_key)} → Taller/Shorter"
+        )
+        self.reset_sizes_label = Label(
+            f"{translate_key_label(self.reset_sizes_key)} → Reset Sizes"
+        )
+
+        # Pane navigation label
+        self.panes_label = Label(
+            f"{translate_key_label(self.pane_keys[0])}-"
+            f"{translate_key_label(self.pane_keys[-1])}/"
+            f"{translate_key_label(self.next_pane_key)} → Panes"
+        )
 
         # Go to mode labels
         self.goto_top_label = Label(
@@ -520,6 +610,10 @@ class H5KeyBindings:
         )
         self.jump_to_key_label = Label(
             f"{translate_key_label(self.jump_to_key_key)} → Jump to Key"
+        )
+        self.goto_back_forward_label = Label(
+            f"{translate_key_label(self.back_key)}/"
+            f"{translate_key_label(self.forward_key)} → Back/Forward"
         )
 
         # Histogram mode labels
@@ -730,6 +824,18 @@ class H5KeyBindings:
         self.bind_function(
             self.copy_key_binding,
             copy_key,
+            self.filter_normal_mode,
+        )
+
+        # Bind setting and jumping to marks
+        self.bind_function(
+            self.set_mark_key,
+            set_mark,
+            self.filter_normal_mode,
+        )
+        self.bind_function(
+            self.jump_mark_key,
+            jump_to_mark,
             self.filter_normal_mode,
         )
 
@@ -951,6 +1057,35 @@ class H5KeyBindings:
             self.filter_window_mode,
         )
 
+        # Bind window mode resize keys (these keep window mode active)
+        for key, func in (
+            (self.grow_width_key, grow_right_panel),
+            (self.shrink_width_key, shrink_right_panel),
+            (self.grow_height_key, grow_bottom_panel),
+            (self.shrink_height_key, shrink_bottom_panel),
+            (self.reset_sizes_key, reset_panel_sizes),
+        ):
+            self.bind_function(key, func, self.filter_window_mode)
+
+    def _init_pane_bindings(self):
+        """Initialize the pane navigation keybindings (active in any mode)."""
+        # Same handlers as window mode, so 4/5 open the plot/histogram
+        for key, func in zip(
+            self.pane_keys,
+            (move_tree, move_attr, move_values, move_plot, move_hist),
+        ):
+            self.bind_function(key, func, self.filter_not_searching)
+        self.bind_function(
+            self.next_pane_key,
+            next_pane,
+            self.filter_not_searching,
+        )
+        self.bind_function(
+            self.prev_pane_key,
+            prev_pane,
+            self.filter_not_searching,
+        )
+
     def _init_jump_bindings(self):
         """Initialize jump mode keybindings."""
         # Bind jump mode keys
@@ -987,6 +1122,16 @@ class H5KeyBindings:
         self.bind_function(
             self.jump_to_key_key,
             jump_to_key,
+            self.filter_jump_mode,
+        )
+        self.bind_function(
+            self.back_key,
+            goto_back,
+            self.filter_jump_mode,
+        )
+        self.bind_function(
+            self.forward_key,
+            goto_forward,
             self.filter_jump_mode,
         )
 
@@ -1106,6 +1251,7 @@ class H5KeyBindings:
         self._init_dataset_bindings()
         self._init_search_bindings()
         self._init_window_bindings()
+        self._init_pane_bindings()
         self._init_jump_bindings()
         self._init_histogram_bindings()
         self._init_plot_bindings()
@@ -1114,6 +1260,8 @@ class H5KeyBindings:
         """Get the current hotkeys based on application state."""
         # While a y/n question is open only its answers apply
         if self.app.flag_in_prompt:
+            if self.app._flag_letter_prompt:
+                return DynamicLabelLayout([self.letter_answer_label])
             return DynamicLabelLayout([self.prompt_answer_label])
 
         # While the help page is open only its close keys apply
@@ -1138,6 +1286,7 @@ class H5KeyBindings:
             hotkeys.append(self.window_mode_label)
             hotkeys.append(self.hist_mode_label)
             hotkeys.append(self.plotting_mode_label)
+            hotkeys.append(self.panes_label)
 
         # If tree has focus, show jump 10 keys
         if self.filter_tree_focus():
@@ -1158,6 +1307,7 @@ class H5KeyBindings:
         # Show the copy key if in normal mode
         if self.filter_normal_mode():
             hotkeys.append(self.copy_key_label)
+            hotkeys.append(self.mark_label)
 
         # Show the expand/shrink attributes key if in normal mode and tree
         # has focus
@@ -1188,6 +1338,9 @@ class H5KeyBindings:
             hotkeys.append(self.focus_values_label)
             hotkeys.append(self.focus_plot_label)
             hotkeys.append(self.focus_hist_label)
+            hotkeys.append(self.resize_width_label)
+            hotkeys.append(self.resize_height_label)
+            hotkeys.append(self.reset_sizes_label)
 
         # Show the jump mode keys if in jump mode
         if self.filter_jump_mode():
@@ -1195,6 +1348,7 @@ class H5KeyBindings:
             hotkeys.append(self.goto_bottom_label)
             hotkeys.append(self.goto_parent_label)
             hotkeys.append(self.jump_to_key_label)
+            hotkeys.append(self.goto_back_forward_label)
 
         # Show the histogram mode keys if in histogram mode
         if self.filter_hist_mode():
