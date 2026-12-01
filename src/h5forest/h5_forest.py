@@ -38,6 +38,12 @@ from h5forest.utils import DynamicTitle, get_window_size
 # Children inserted per UI update when loading a huge group in the background
 CHILD_LOAD_BATCH = 1000
 
+# Default pane sizes (window mode can change them for the session): the
+# right-hand panel's share of the terminal width (percent) and the height of
+# the metadata/attributes row (lines, including the frame border)
+DEFAULT_RIGHT_PANEL_PERCENT = 50
+DEFAULT_BOTTOM_PANEL_HEIGHT = 10
+
 
 class H5Forest:
     """The main application for the HDF5 Forest.
@@ -166,6 +172,10 @@ class H5Forest:
         self.flag_values_visible = False
         self.flag_progress_bar = False
         self.flag_expanded_attrs = False
+
+        # Pane sizes, adjusted from window mode
+        self.right_panel_percent = DEFAULT_RIGHT_PANEL_PERCENT
+        self.bottom_panel_height = DEFAULT_BOTTOM_PANEL_HEIGHT
 
         # Define the leader key mode flags
         # NOTE: These must be unset when the leader mode is exited, and in
@@ -696,10 +706,18 @@ class H5Forest:
             """Return half the current terminal width."""
             return get_window_size()[1] // 2
 
+        def right_width():
+            """Return the width of the right-hand panel."""
+            return get_window_size()[1] * self.right_panel_percent // 100
+
+        def bottom_height():
+            """Return the height of the metadata/attributes row."""
+            return self.bottom_panel_height
+
         def tree_width():
             """Return the width of the tree."""
-            # If values, hist, or plot are visible, the tree should fill half
-            # the full width
+            # If values, hist, or plot are visible, the tree shares the width
+            # with the right-hand panel
             if (
                 self.flag_values_visible
                 or self.flag_plotting_mode
@@ -708,7 +726,7 @@ class H5Forest:
                 or len(self.histogram_plotter) > 0
                 or self.flag_expanded_attrs
             ):
-                return half_width()
+                return get_window_size()[1] - right_width()
             return get_window_size()[1]
 
         # Create each individual element of the UI before packaging it
@@ -725,13 +743,13 @@ class H5Forest:
         self.metadata_frame = Frame(
             self.metadata_content,
             title="Metadata",
-            height=10,
+            height=bottom_height,
         )
         self.attrs_frame = ConditionalContainer(
             Frame(
                 self.attributes_content,
                 title="Attributes",
-                height=10,
+                height=bottom_height,
                 width=half_width,
             ),
             filter=Condition(lambda: not self.flag_expanded_attrs),
@@ -740,7 +758,7 @@ class H5Forest:
             Frame(
                 self.attributes_content,
                 title="Attributes",
-                width=half_width,
+                width=right_width,
             ),
             filter=Condition(lambda: self.flag_expanded_attrs),
         )
@@ -842,7 +860,7 @@ class H5Forest:
                                     self.hist_frame,
                                 ],
                                 width=lambda: Dimension(
-                                    min=0, max=half_width()
+                                    min=0, max=right_width()
                                 ),
                             ),
                         ]

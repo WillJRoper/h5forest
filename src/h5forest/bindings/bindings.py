@@ -78,11 +78,16 @@ from h5forest.bindings.tree_funcs import (
 )
 from h5forest.bindings.utils import translate_key_label
 from h5forest.bindings.window_funcs import (
+    grow_bottom_panel,
+    grow_right_panel,
     move_attr,
     move_hist,
     move_plot,
     move_tree,
     move_values,
+    reset_panel_sizes,
+    shrink_bottom_panel,
+    shrink_right_panel,
 )
 from h5forest.utils import DynamicLabelLayout
 
@@ -258,6 +263,26 @@ class H5KeyBindings:
         self.hist_focus_key = self.config.get_keymap(
             "window_mode",
             "focus_hist",
+        )
+        self.grow_width_key = self.config.get_keymap(
+            "window_mode",
+            "grow_width",
+        )
+        self.shrink_width_key = self.config.get_keymap(
+            "window_mode",
+            "shrink_width",
+        )
+        self.grow_height_key = self.config.get_keymap(
+            "window_mode",
+            "grow_height",
+        )
+        self.shrink_height_key = self.config.get_keymap(
+            "window_mode",
+            "shrink_height",
+        )
+        self.reset_sizes_key = self.config.get_keymap(
+            "window_mode",
+            "reset_sizes",
         )
 
         # Go to mode keys
@@ -466,6 +491,17 @@ class H5KeyBindings:
         )
         self.focus_hist_label = Label(
             f"{translate_key_label(self.hist_focus_key)} → Move to Histogram"
+        )
+        self.resize_width_label = Label(
+            f"{translate_key_label(self.grow_width_key)}/"
+            f"{translate_key_label(self.shrink_width_key)} → Wider/Narrower"
+        )
+        self.resize_height_label = Label(
+            f"{translate_key_label(self.grow_height_key)}/"
+            f"{translate_key_label(self.shrink_height_key)} → Taller/Shorter"
+        )
+        self.reset_sizes_label = Label(
+            f"{translate_key_label(self.reset_sizes_key)} → Reset Sizes"
         )
 
         # Go to mode labels
@@ -874,6 +910,16 @@ class H5KeyBindings:
             self.filter_window_mode,
         )
 
+        # Bind window mode resize keys (these keep window mode active)
+        for key, func in (
+            (self.grow_width_key, grow_right_panel),
+            (self.shrink_width_key, shrink_right_panel),
+            (self.grow_height_key, grow_bottom_panel),
+            (self.shrink_height_key, shrink_bottom_panel),
+            (self.reset_sizes_key, reset_panel_sizes),
+        ):
+            self.bind_function(key, func, self.filter_window_mode)
+
     def _init_jump_bindings(self):
         """Initialize jump mode keybindings."""
         # Bind jump mode keys
@@ -1100,6 +1146,9 @@ class H5KeyBindings:
             hotkeys.append(self.focus_values_label)
             hotkeys.append(self.focus_plot_label)
             hotkeys.append(self.focus_hist_label)
+            hotkeys.append(self.resize_width_label)
+            hotkeys.append(self.resize_height_label)
+            hotkeys.append(self.reset_sizes_label)
 
         # Show the jump mode keys if in jump mode
         if self.filter_jump_mode():

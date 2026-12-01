@@ -104,7 +104,7 @@ keymaps:
     mean: M
     std_dev: s
 
-  # Window mode - focus management (press 'w' to enter)
+  # Window mode - focus and pane sizes (press 'w' to enter)
   window_mode:
     leader: w
     focus_tree: t
@@ -112,6 +112,11 @@ keymaps:
     focus_values: v
     focus_plot: p
     focus_hist: h
+    grow_width: ">"     # widen the right-hand panel
+    shrink_width: "<"   # narrow the right-hand panel
+    grow_height: "+"    # taller metadata/attributes row
+    shrink_height: "-"  # shorter metadata/attributes row
+    reset_sizes: "="    # restore the default pane sizes
 
   # Plot mode - scatter plot creation (press 'p' to enter)
   plot_mode:
