@@ -109,3 +109,19 @@ def test_print_from_worker_runs_on_ui_thread(temp_h5_file):
     app = _run(temp_h5_file, start, "")
     assert seen == [True]
     assert app.mini_buffer_content.text == "from worker"
+
+
+def test_prompt_yn_escape_uses_on_cancel(temp_h5_file):
+    """Escape calls on_cancel when given, instead of on_no."""
+    answers = []
+
+    def start(app):
+        app.prompt_yn(
+            "Continue?",
+            lambda: answers.append("y"),
+            lambda: answers.append("n"),
+            on_cancel=lambda: (answers.append("cancel"), app.app.exit()),
+        )
+
+    _run(temp_h5_file, start, "\x1b")
+    assert answers == ["cancel"]

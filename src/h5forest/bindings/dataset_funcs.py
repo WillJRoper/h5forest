@@ -137,9 +137,13 @@ def close_values(event):
     app.return_to_normal_mode()
 
 
-@error_handler
-def minimum_maximum(event):
-    """Show the minimum and maximum values of a dataset."""
+def _run_statistic(compute, describe):
+    """Compute a statistic of the dataset under the cursor in the background.
+
+    Args:
+        compute (callable): Called as ``compute(node, use_chunks)``.
+        describe (callable): Turns the result into the message text.
+    """
     # Avoid circular imports
     from h5forest.h5_forest import H5Forest
 
@@ -155,94 +159,46 @@ def minimum_maximum(event):
         return
 
     def run_operation(use_chunks):
-        """Run the min/max operation after user confirmation."""
+        """Run the computation after user confirmation."""
 
         @error_handler
         def run_in_thread():
-            # Get the value string
-            vmin, vmax = node.get_min_max()
+            result = compute(node, use_chunks)
 
             # Leave dataset mode and report (both are routed to the UI
             # thread, in order)
             app.call_in_ui(app.return_to_normal_mode)
-            app.print(f"{node.path}: Minimum = {vmin},  Maximum = {vmax}")
+            app.print(f"{node.path}: {describe(result)}")
 
         # Start the operation in a new thread
         threading.Thread(target=run_in_thread, daemon=True).start()
 
     # Prompt user if needed, then run operation
     prompt_for_dataset_operation(app, node, run_operation)
+
+
+@error_handler
+def minimum_maximum(event):
+    """Show the minimum and maximum values of a dataset."""
+    _run_statistic(
+        lambda node, use_chunks: node.get_min_max(use_chunks=use_chunks),
+        lambda r: f"Minimum = {r[0]},  Maximum = {r[1]}",
+    )
 
 
 @error_handler
 def mean(event):
     """Show the mean of a dataset."""
-    # Avoid circular imports
-    from h5forest.h5_forest import H5Forest
-
-    # Access the application instance
-    app = H5Forest()
-
-    # Get the node under the cursor
-    node = app.tree.get_current_node(app.current_row)
-
-    # Exit if the node is not a Dataset
-    if node.is_group:
-        app.print(f"{node.path} is not a Dataset")
-        return
-
-    def run_operation(use_chunks):
-        """Run the mean operation after user confirmation."""
-
-        @error_handler
-        def run_in_thread():
-            # Get the value string
-            vmean = node.get_mean()
-
-            # Leave dataset mode and report (both are routed to the UI
-            # thread, in order)
-            app.call_in_ui(app.return_to_normal_mode)
-            app.print(f"{node.path}: Mean = {vmean}")
-
-        # Start the operation in a new thread
-        threading.Thread(target=run_in_thread, daemon=True).start()
-
-    # Prompt user if needed, then run operation
-    prompt_for_dataset_operation(app, node, run_operation)
+    _run_statistic(
+        lambda node, use_chunks: node.get_mean(use_chunks=use_chunks),
+        lambda r: f"Mean = {r}",
+    )
 
 
 @error_handler
 def std(event):
     """Show the standard deviation of a dataset."""
-    # Avoid circular imports
-    from h5forest.h5_forest import H5Forest
-
-    # Access the application instance
-    app = H5Forest()
-
-    # Get the node under the cursor
-    node = app.tree.get_current_node(app.current_row)
-
-    # Exit if the node is not a Dataset
-    if node.is_group:
-        app.print(f"{node.path} is not a Dataset")
-        return
-
-    def run_operation(use_chunks):
-        """Run the std operation after user confirmation."""
-
-        @error_handler
-        def run_in_thread():
-            # Get the value string
-            vstd = node.get_std()
-
-            # Leave dataset mode and report (both are routed to the UI
-            # thread, in order)
-            app.call_in_ui(app.return_to_normal_mode)
-            app.print(f"{node.path}: Standard Deviation = {vstd}")
-
-        # Start the operation in a new thread
-        threading.Thread(target=run_in_thread, daemon=True).start()
-
-    # Prompt user if needed, then run operation
-    prompt_for_dataset_operation(app, node, run_operation)
+    _run_statistic(
+        lambda node, use_chunks: node.get_std(use_chunks=use_chunks),
+        lambda r: f"Standard Deviation = {r}",
+    )

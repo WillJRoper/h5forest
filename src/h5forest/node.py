@@ -426,7 +426,7 @@ class Node:
                 return str(data_subset) + truncated
 
     @handle_plugins
-    def get_min_max(self):
+    def get_min_max(self, use_chunks=True):
         """
         Return the minimum and maximum values of the dataset.
 
@@ -435,6 +435,11 @@ class Node:
         If the dataset is chunked we will use them to limit the memory load
         and read in the data in manageable chunks and compute the
         minimum and maximum values on the fly.
+
+        Args:
+            use_chunks (bool):
+                Read chunk by chunk when the dataset is chunked. If False the
+                whole dataset is read at once.
 
         Returns:
             tuple:
@@ -447,7 +452,7 @@ class Node:
                 dataset = hdf[self.path]
 
                 # If chunks and shape are equal just get the min and max
-                if not self.is_chunked:
+                if not (use_chunks and self.is_chunked):
                     arr = dataset[:]
                     return np.nanmin(arr), np.nanmax(arr)
 
@@ -477,7 +482,7 @@ class Node:
                 return min_val, max_val
 
     @handle_plugins
-    def get_mean(self):
+    def get_mean(self, use_chunks=True):
         """
         Return the mean of the dataset values.
 
@@ -486,6 +491,11 @@ class Node:
         If the dataset is chunked we will use them to limit the memory load
         and read in the data in manageable chunks and compute the mean value
         on the fly.
+
+        Args:
+            use_chunks (bool):
+                Read chunk by chunk when the dataset is chunked. If False the
+                whole dataset is read at once.
 
         Returns:
             float:
@@ -498,7 +508,7 @@ class Node:
                 dataset = hdf[self.path]
 
                 # If chunks and shape are equal just get the min and max
-                if not self.is_chunked:
+                if not (use_chunks and self.is_chunked):
                     arr = dataset[:]
                     return arr.mean()
 
@@ -526,7 +536,7 @@ class Node:
                 return val_sum / (self.size)
 
     @handle_plugins
-    def get_std(self):
+    def get_std(self, use_chunks=True):
         """
         Return the standard deviation of the dataset values.
 
@@ -536,6 +546,11 @@ class Node:
         If the dataset is chunked we will use them to limit the memory load
         and read in the data in manageable chunks and compute the standard
         deviation on the fly.
+
+        Args:
+            use_chunks (bool):
+                Read chunk by chunk when the dataset is chunked. If False the
+                whole dataset is read at once.
 
         Returns:
             float:
@@ -548,7 +563,7 @@ class Node:
                 dataset = hdf[self.path]
 
                 # If chunks and shape are equal just get the min and max
-                if not self.is_chunked:
+                if not (use_chunks and self.is_chunked):
                     arr = dataset[:]
                     return arr.std()
 

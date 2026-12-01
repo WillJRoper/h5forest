@@ -891,7 +891,7 @@ class H5Forest:
         # Update the app
         get_app().invalidate()
 
-    def prompt_yn(self, prompt, on_yes, on_no):
+    def prompt_yn(self, prompt, on_yes, on_no, on_cancel=None):
         """Prompt user for yes/no with single keypress (no Enter needed).
 
         Args:
@@ -901,6 +901,9 @@ class H5Forest:
                 Callback to execute when user presses 'y'.
             on_no (callable):
                 Callback to execute when user presses 'n'.
+            on_cancel (callable, optional):
+                Callback to execute when user presses Escape. Defaults to
+                on_no.
         """
         # Set the prompt flag to True
         self._flag_in_prompt = True
@@ -937,9 +940,9 @@ class H5Forest:
             on_no()
 
         def handle_escape(event):
-            """Handle escape key - treat as 'no'."""
+            """Handle escape key (cancel, which defaults to 'no')."""
             cleanup()
-            on_no()
+            (on_cancel or on_no)()
 
         # Add temporary keybindings for y/n/escape with filter
         # These bindings are ONLY active when _flag_in_prompt is True
