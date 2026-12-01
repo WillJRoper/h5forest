@@ -225,3 +225,63 @@ def test_plot_hist_with_nothing_selected_asks_for_column(tmp_path):
     assert shown == [True]
     assert app.histogram_plotter.plot_params["data"][1] == 1
     assert app.histogram_plotter.hist.sum() == 20
+
+
+@pytest.mark.parametrize("chunks", [None, (4, 3)])
+@pytest.mark.parametrize("use_chunks", [False, True])
+def test_mean_and_std_use_only_the_column(
+    tmp_path, chunks, use_chunks, forest
+):
+    node = _nodes(_file(tmp_path, chunks))["table"]
+    assert node.get_mean(use_chunks=use_chunks, column=1) == 9.5
+    assert np.isclose(
+        node.get_std(use_chunks=use_chunks, column=1), DATA[:, 1].std()
+    )
+
+
+def _statistic(path, name, keys, key="M"):
+    """Press a dataset-mode statistic key on ``name`` and type ``keys``."""
+    from h5forest.bindings import dataset_funcs
+
+    handler = {
+        "m": dataset_funcs.minimum_maximum,
+        "M": dataset_funcs.mean,
+        "s": dataset_funcs.std,
+    }[key]
+
+    def start(app):
+        names = [n.name for n in app.tree.nodes_by_row]
+        row = names.index(name)
+        app.set_cursor_position(
+            app.tree.tree_text,
+            sum(len(t) + 1 for t in app.tree.tree_text_split[:row]),
+        )
+        handler(None)
+        app.app.loop.call_later(0.5, app.app.exit)
+
+    return _run(path, start, keys)
+
+
+@pytest.mark.parametrize(
+    "key, expected",
+    [
+        ("m", "Minimum = 0.0,  Maximum = 19.0"),
+        ("M", "Mean = 9.5"),
+        ("s", f"Standard Deviation = {DATA[:, 1].std()}"),
+    ],
+)
+def test_statistic_of_a_column_via_prompt(tmp_path, key, expected):
+    app = _statistic(_file(tmp_path), "table", "1\r", key)
+    assert app.mini_buffer_content.text.endswith(f"/table[:, 1]: {expected}")
+
+
+def test_statistic_of_1d_does_not_prompt(tmp_path):
+    app = _statistic(_file(tmp_path), "line", "")
+    assert app.mini_buffer_content.text.endswith("/line: Mean = 19.0")
+
+
+def test_statistic_bad_column_is_refused(tmp_path):
+    app = _statistic(_file(tmp_path), "table", "3\r")
+    assert app.mini_buffer_content.text == (
+        "Invalid column '3': expected an integer from 0 to 2"
+    )

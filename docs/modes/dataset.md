@@ -32,6 +32,10 @@ From Normal Mode, navigate to any dataset and press **`d`** to enter Dataset Mod
 | **`M`** | Mean               | Calculate mean (average) value       |
 | **`s`** | Standard Deviation | Calculate standard deviation         |
 
+For a 2D dataset these first prompt for a column (e.g. `1`) and compute the
+statistic over that column only; the result is labelled with it, e.g.
+`/path/to/dataset[:, 1]: Mean = 9.5`. Other dimensionalities use every value.
+
 ### Mode Control
 
 | Key     | Action            | Description           |

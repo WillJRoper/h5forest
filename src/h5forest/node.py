@@ -581,7 +581,7 @@ class Node:
                 return min_val, max_val
 
     @handle_plugins
-    def get_mean(self, use_chunks=True):
+    def get_mean(self, use_chunks=True, column=None):
         """
         Return the mean of the dataset values.
 
@@ -595,6 +595,8 @@ class Node:
             use_chunks (bool):
                 Read chunk by chunk when the dataset is chunked. If False the
                 whole dataset is read at once.
+            column (int):
+                Only use this column of a 2D dataset.
 
         Returns:
             float:
@@ -611,7 +613,8 @@ class Node:
                 # Not chunking: read everything (``[()]`` also works for
                 # scalar datasets, unlike ``[:]``)
                 if not (use_chunks and self.is_chunked):
-                    return dataset[()].mean()
+                    arr = dataset[() if column is None else np.s_[:, column]]
+                    return arr.mean()
 
                 # OK, we have chunks, lets use them to make sure we don't load
                 # too much into memory. Now we need to have slightly
@@ -621,8 +624,11 @@ class Node:
                 val_sum = 0
 
                 # Loop over all possible chunks
-                with ProgressBar(total=self.size, description="Mean") as pb:
-                    for slices in chunk_slices(self.shape, self.chunks):
+                total = self.size if column is None else self.shape[0]
+                with ProgressBar(total=total, description="Mean") as pb:
+                    for slices in chunk_slices(
+                        self.shape, self.chunks, column
+                    ):
                         # Read the chunk data
                         chunk_data = dataset[slices]
 
@@ -632,10 +638,10 @@ class Node:
                         pb.advance(step=chunk_data.size)
 
                 # Return the mean
-                return val_sum / (self.size)
+                return val_sum / total
 
     @handle_plugins
-    def get_std(self, use_chunks=True):
+    def get_std(self, use_chunks=True, column=None):
         """
         Return the standard deviation of the dataset values.
 
@@ -650,6 +656,8 @@ class Node:
             use_chunks (bool):
                 Read chunk by chunk when the dataset is chunked. If False the
                 whole dataset is read at once.
+            column (int):
+                Only use this column of a 2D dataset.
 
         Returns:
             float:
@@ -666,7 +674,8 @@ class Node:
                 # Not chunking: read everything (``[()]`` also works for
                 # scalar datasets, unlike ``[:]``)
                 if not (use_chunks and self.is_chunked):
-                    return dataset[()].std()
+                    arr = dataset[() if column is None else np.s_[:, column]]
+                    return arr.std()
 
                 # OK, we have chunks, lets use them to make sure we don't load
                 # too much into memory.
@@ -679,8 +688,11 @@ class Node:
                 m2 = 0.0
 
                 # Loop over all possible chunks
-                with ProgressBar(total=self.size, description="StDev") as pb:
-                    for slices in chunk_slices(self.shape, self.chunks):
+                n_values = self.size if column is None else self.shape[0]
+                with ProgressBar(total=n_values, description="StDev") as pb:
+                    for slices in chunk_slices(
+                        self.shape, self.chunks, column
+                    ):
                         # Chunks are never empty: empty datasets returned
                         # above
                         chunk_data = dataset[slices].astype(np.float64)
