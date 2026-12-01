@@ -115,6 +115,8 @@ keymaps:
     expand_attributes: A
     restore_tree: r
     dismiss_message: escape
+    set_mark: m # then a letter a-z to mark the item under the cursor
+    jump_mark: "'" # then a letter a-z to jump back to that mark
 
   # Tree navigation - moving through the HDF5 structure
   # (Enabling vim_mode automatically adds h,j,k,l bindings)

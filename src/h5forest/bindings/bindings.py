@@ -37,6 +37,8 @@ from h5forest.bindings.jump_funcs import (
     goto_parent,
     goto_top,
     jump_to_key,
+    jump_to_mark,
+    set_mark,
 )
 from h5forest.bindings.normal_funcs import (
     copy_key,
@@ -150,6 +152,14 @@ class H5KeyBindings:
         self.dismiss_message_key = self.config.get_keymap(
             "normal_mode",
             "dismiss_message",
+        )
+        self.set_mark_key = self.config.get_keymap(
+            "normal_mode",
+            "set_mark",
+        )
+        self.jump_mark_key = self.config.get_keymap(
+            "normal_mode",
+            "jump_mark",
         )
 
         # Tree keys. "expand/collapse" is the legacy name for "expand"; both
@@ -403,6 +413,10 @@ class H5KeyBindings:
         self.copy_key_label = Label(
             f"{translate_key_label(self.copy_key_binding)} → Copy Key"
         )
+        self.mark_label = Label(
+            f"{translate_key_label(self.set_mark_key)}/"
+            f"{translate_key_label(self.jump_mark_key)} → Set/Jump Mark"
+        )
         self.exit_label = Label(f"{translate_key_label(self.quit_key)} → Exit")
         self.exit_mode_label = Label(
             f"{translate_key_label(self.quit_key)} → Exit Mode"
@@ -420,6 +434,7 @@ class H5KeyBindings:
 
         # Shown while a y/n question is open
         self.prompt_answer_label = Label("y/n → Answer   ESC → Cancel")
+        self.letter_answer_label = Label("a-z → Mark   ESC → Cancel")
 
         # Tree labels
         self.expand_collapse_label = Label(
@@ -684,6 +699,18 @@ class H5KeyBindings:
         self.bind_function(
             self.copy_key_binding,
             copy_key,
+            self.filter_normal_mode,
+        )
+
+        # Bind setting and jumping to marks
+        self.bind_function(
+            self.set_mark_key,
+            set_mark,
+            self.filter_normal_mode,
+        )
+        self.bind_function(
+            self.jump_mark_key,
+            jump_to_mark,
             self.filter_normal_mode,
         )
 
@@ -1061,6 +1088,8 @@ class H5KeyBindings:
         """Get the current hotkeys based on application state."""
         # While a y/n question is open only its answers apply
         if self.app.flag_in_prompt:
+            if self.app._flag_letter_prompt:
+                return DynamicLabelLayout([self.letter_answer_label])
             return DynamicLabelLayout([self.prompt_answer_label])
 
         # Initialise a list in which we will store the hotkey labels to show
@@ -1095,6 +1124,7 @@ class H5KeyBindings:
         # Show the copy key if in normal mode
         if self.filter_normal_mode():
             hotkeys.append(self.copy_key_label)
+            hotkeys.append(self.mark_label)
 
         # Show the expand/shrink attributes key if in normal mode and tree
         # has focus

@@ -105,7 +105,8 @@ Search only covers currently loaded tree items. If groups are collapsed, their c
 **Back** (**`[`**) / **Forward** (**`]`**)
 
 Every goto jump that moves the cursor (top, bottom, parent, next sibling,
-jump to key) remembers the item you jumped from, like Vim's jumplist.
+jump to key), and every jump to a mark (see [Normal Mode](normal.md)),
+remembers the item you jumped from, like Vim's jumplist.
 Ordinary cursor movement (arrow keys etc.) is not recorded.
 
 - **`g[`** returns to where the last jump came from; repeat to go further back
