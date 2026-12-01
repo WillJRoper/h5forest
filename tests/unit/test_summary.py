@@ -138,7 +138,7 @@ def test_describe_marks_approximate_percentiles():
 @patch("h5forest.h5_forest.H5Forest")
 def test_summary_binding_prints_summary(forest, prompt, thread):
     app = forest.return_value
-    node = MagicMock(is_group=False, path="/d")
+    node = MagicMock(is_group=False, path="/d", ndim=1)
     node.get_summary.return_value = {
         "count": 3,
         "nan": 0,
@@ -160,7 +160,27 @@ def test_summary_binding_prints_summary(forest, prompt, thread):
     summary(MagicMock())
     thread.call_args[1]["target"]()
 
-    node.get_summary.assert_called_once_with(use_chunks=True)
+    node.get_summary.assert_called_once_with(use_chunks=True, column=None)
     message = app.print.call_args[0][0]
     assert message.startswith("/d: 3 values\n")
     assert "Median = 2.0" in message
+
+
+@pytest.mark.parametrize("chunks", [None, (4, 3)])
+def test_summary_of_one_column(tmp_path, chunks):
+    """A 2-D summary can use a single column (as the S key does)."""
+    import h5py
+
+    from h5forest.node import Node
+
+    data = np.column_stack([np.arange(10.0), np.full(10, 7.0), -np.ones(10)])
+    path = tmp_path / "cols.h5"
+    with h5py.File(path, "w") as hdf:
+        hdf.create_dataset("d", data=data, chunks=chunks)
+        root = Node("root", hdf, str(path))
+        node = Node("d", hdf["d"], str(path), parent=root)
+
+    with patch("h5forest.node.ProgressBar"):
+        s = node.get_summary(column=1)
+    assert s["count"] == 10
+    assert s["min"] == s["max"] == s["median"] == 7.0
