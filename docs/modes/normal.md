@@ -40,6 +40,7 @@ Normal Mode is designed for:
 | ------------ | ----------------- | ------------------------------------------------------------------ |
 | **`A`**      | Toggle Attributes | Expand/shrink attributes panel                                     |
 | **`r`**      | Restore Tree      | Reset tree to initial state (collapses all, clears search results) |
+| **`Esc`**    | Dismiss Message   | Close the message box (messages stay until dismissed or replaced)  |
 | **`q`**      | Quit              | Exit application                                                   |
 | **`Ctrl+Q`** | Force Quit        | Force exit application                                             |
 

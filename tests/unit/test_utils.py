@@ -971,7 +971,7 @@ class TestWaitIndicator:
         last_call = mock_app.app.loop.call_soon_threadsafe.call_args_list[-1]
         # Execute the lambda to see what it does
         last_call[0][0]()
-        mock_app.print.assert_called_with("", timeout=None)
+        mock_app.print.assert_called_with("")
 
     def test_clear_frame_preserves_newer_message(self):
         """Test that stopping does not erase an operation error."""
@@ -991,9 +991,7 @@ class TestWaitIndicator:
 
         indicator._show_frame("⠋")
 
-        mock_app.print.assert_called_once_with(
-            "⠋ Generating histogram...", timeout=None
-        )
+        mock_app.print.assert_called_once_with("⠋ Generating histogram...")
 
     def test_start_when_already_running(self):
         """Test that calling start() when already running does nothing."""

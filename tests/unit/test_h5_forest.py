@@ -744,133 +744,45 @@ class TestH5ForestPrintAndInput:
     """Test H5Forest print and input methods."""
 
     def test_print_single_string(self, temp_h5_file):
-        """Test print with single string argument (no timeout)."""
+        """Test print with a single string argument."""
         from h5forest.h5_forest import H5Forest
 
         app = H5Forest(temp_h5_file)
         app.app.invalidate = MagicMock()
 
-        # Explicitly set timeout=None to test without timeout
-        app.print("Hello, World!", timeout=None)
+        app.print("Hello, World!")
 
         assert app.mini_buffer_content.text == "Hello, World!"
         app.app.invalidate.assert_called_once()
 
     def test_print_multiple_args(self, temp_h5_file):
-        """Test print with multiple arguments (no timeout)."""
+        """Test print joins multiple arguments with spaces."""
         from h5forest.h5_forest import H5Forest
 
         app = H5Forest(temp_h5_file)
         app.app.invalidate = MagicMock()
 
-        # Explicitly set timeout=None to test without timeout
-        app.print("Hello", "World", 123, timeout=None)
+        app.print("Hello", "World", 123)
 
         assert app.mini_buffer_content.text == "Hello World 123"
-        app.app.invalidate.assert_called_once()
 
-    def test_print_with_timeout(self, temp_h5_file):
-        """Test print with timeout clears message after specified time."""
+    def test_message_persists_until_dismissed(self, temp_h5_file):
+        """Test messages stay visible until the dismiss key is pressed."""
+        from h5forest.bindings.normal_funcs import dismiss_message
         from h5forest.h5_forest import H5Forest
 
         app = H5Forest(temp_h5_file)
         app.app.invalidate = MagicMock()
-        app.app.loop = MagicMock()
 
-        # Print with a short timeout
-        app.print("Temporary message", timeout=0.1)
+        app.print("Important result")
+        time.sleep(0.1)
+        assert app.mini_buffer_content.text == "Important result"
+        assert app.bindings.filter_message_shown()
 
-        # Message should be set immediately
-        assert app.mini_buffer_content.text == "Temporary message"
-        app.app.invalidate.assert_called()
+        dismiss_message(MagicMock())
 
-        # Wait for the background thread to call call_soon_threadsafe
-        # Use polling to avoid race conditions
-        max_wait = 1.0  # Maximum 1 second wait
-        start_time = time.time()
-        while time.time() - start_time < max_wait:
-            if app.app.loop.call_soon_threadsafe.called:
-                break
-            time.sleep(0.01)  # Poll every 10ms
-
-        # The clear function should have been called via call_soon_threadsafe
-        app.app.loop.call_soon_threadsafe.assert_called_once()
-
-        # Execute the lambda that was passed to call_soon_threadsafe
-        clear_func = app.app.loop.call_soon_threadsafe.call_args[0][0]
-        clear_func()
-
-        # Message should now be cleared
         assert app.mini_buffer_content.text == ""
-
-    def test_print_with_none_timeout(self, temp_h5_file):
-        """Test print with timeout=None does not start a thread."""
-        from h5forest.h5_forest import H5Forest
-
-        app = H5Forest(temp_h5_file)
-        app.app.invalidate = MagicMock()
-        app.app.loop = MagicMock()
-
-        # Print with timeout=None for persistent message
-        app.print("Persistent message", timeout=None)
-
-        # Message should be set
-        assert app.mini_buffer_content.text == "Persistent message"
-
-        # Wait a bit to ensure no thread is clearing the message
-        time.sleep(0.15)
-
-        # call_soon_threadsafe should not have been called
-        app.app.loop.call_soon_threadsafe.assert_not_called()
-
-        # Message should still be there
-        assert app.mini_buffer_content.text == "Persistent message"
-
-    def test_stale_timeout_preserves_newer_message(self, temp_h5_file):
-        """Test that an old timeout cannot clear a newer message."""
-        from h5forest.h5_forest import H5Forest
-
-        app = H5Forest(temp_h5_file)
-        app.app.invalidate = MagicMock()
-        app.mini_buffer_content.text = "New error"
-
-        app._clear_mini_buffer("Old status")
-
-        assert app.mini_buffer_content.text == "New error"
-
-    def test_stale_timeout_preserves_repeated_message(self, temp_h5_file):
-        """Test that matching text from a newer print is not cleared early."""
-        from h5forest.h5_forest import H5Forest
-
-        app = H5Forest(temp_h5_file)
-        app.app.invalidate = MagicMock()
-        app.mini_buffer_content.text = "Repeated status"
-        app._mini_buffer_message_id = 2
-
-        app._clear_mini_buffer("Repeated status", message_id=1)
-
-        assert app.mini_buffer_content.text == "Repeated status"
-
-    def test_print_default_timeout(self, temp_h5_file):
-        """Test print with default timeout (5 seconds)."""
-        from h5forest.h5_forest import H5Forest
-
-        app = H5Forest(temp_h5_file)
-        app.app.invalidate = MagicMock()
-        app.app.loop = MagicMock()
-
-        # Print with default timeout (should be 5 seconds)
-        app.print("Default timeout message")
-
-        # Message should be set immediately
-        assert app.mini_buffer_content.text == "Default timeout message"
-        app.app.invalidate.assert_called()
-
-        # The thread should be started, but not cleared yet since we're not
-        # waiting 5 seconds, We'll just verify that the message is still there
-        # after a short time
-        time.sleep(0.15)
-        assert app.mini_buffer_content.text == "Default timeout message"
+        assert not app.bindings.filter_message_shown()
 
     def test_input_setup(self, temp_h5_file):
         """Test input method sets up correctly."""

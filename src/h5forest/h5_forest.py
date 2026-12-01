@@ -10,7 +10,6 @@ Example Usage:
 
 import argparse
 import threading
-import time
 
 from prompt_toolkit import Application
 from prompt_toolkit.application import get_app
@@ -198,10 +197,6 @@ class H5Forest:
         self.attributes_content = None
         self.values_content = None
         self.mini_buffer_content = None
-        # Each status message gets a new id. Comparing the text alone is not
-        # quite enough here because the same message can be printed twice, and
-        # we do not want the first message's timer to clear the second one.
-        self._mini_buffer_message_id = 0
         self.progress_bar_content = None
         self.plot_content = None
         self.hist_content = None
@@ -766,53 +761,17 @@ class H5Forest:
             )
         )
 
-    def print(self, *args, timeout=5.0):
+    def print(self, *args):
         """Print a single line to the mini buffer.
+
+        The message stays visible until it is replaced by another message or
+        dismissed by the user (see the ``dismiss_message`` keymap).
 
         Args:
             *args:
                 Variable arguments to print.
-            timeout (float, optional):
-                The message will be cleared after this many seconds. Defaults
-                to 5.0 seconds. Set to None to keep the message indefinitely.
-                Uses threading to clear the message without blocking.
         """
-        args = [str(a) for a in args]
-        message = " ".join(args)
-        self._mini_buffer_message_id += 1
-        message_id = self._mini_buffer_message_id
-        self.mini_buffer_content.text = message
-        self.app.invalidate()
-
-        # If timeout is provided, clear the message after the specified time
-        if timeout is not None:
-
-            def _clear_message():
-                """Clear the message after timeout."""
-                time.sleep(timeout)
-                # Use call_soon_threadsafe to safely update UI from
-                # background thread
-                self.app.loop.call_soon_threadsafe(
-                    lambda: self._clear_mini_buffer(message, message_id)
-                )
-
-            # Start the clearing thread
-            thread = threading.Thread(target=_clear_message, daemon=True)
-            thread.start()
-
-    def _clear_mini_buffer(self, message=None, message_id=None):
-        """Clear the mini buffer content."""
-        # A newer status may have arrived while this timer was sleeping. In
-        # that case this callback belongs to an old message and should quietly
-        # leave the current one alone.
-        if (
-            message_id is not None
-            and message_id != self._mini_buffer_message_id
-        ):
-            return
-        if message is not None and self.mini_buffer_content.text != message:
-            return
-        self.mini_buffer_content.text = ""
+        self.mini_buffer_content.text = " ".join(str(a) for a in args)
         self.app.invalidate()
 
     def input(self, prompt, callback, mini_buffer_text=""):

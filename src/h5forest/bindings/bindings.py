@@ -39,6 +39,7 @@ from h5forest.bindings.jump_funcs import (
 from h5forest.bindings.normal_funcs import (
     copy_key,
     dataset_leader_mode,
+    dismiss_message,
     exit_app,
     exit_leader_mode,
     goto_leader_mode,
@@ -143,6 +144,10 @@ class H5KeyBindings:
         self.toggle_attrs_key = self.config.get_keymap(
             "normal_mode",
             "expand_attributes",
+        )
+        self.dismiss_message_key = self.config.get_keymap(
+            "normal_mode",
+            "dismiss_message",
         )
 
         # Tree keys
@@ -383,6 +388,10 @@ class H5KeyBindings:
         self.expand_attrs_label = Label(
             f"{translate_key_label(self.toggle_attrs_key)} → Expand Attributes"
         )
+        self.dismiss_message_label = Label(
+            f"{translate_key_label(self.dismiss_message_key)} → "
+            "Dismiss Message"
+        )
         self.shrink_attrs_label = Label(
             f"{translate_key_label(self.toggle_attrs_key)} → Shrink Attributes"
         )
@@ -540,6 +549,13 @@ class H5KeyBindings:
             not app.flag_expanded_attrs and self.filter_tree_focus()
         )
         self.filter_dataset_mode = lambda: app.flag_dataset_mode
+        # A message is on screen and the user is not typing into a prompt
+        self.filter_message_shown = lambda: (
+            len(app.mini_buffer_content.text) > 0
+            and not app.app.layout.has_focus(app.mini_buffer_content)
+            and not app.flag_in_prompt
+            and not app._flag_search_mode
+        )
         self.filter_dataset_values_shown = lambda: (
             app.flag_dataset_mode and app.dataset_values_has_content
         )
@@ -640,6 +656,13 @@ class H5KeyBindings:
             self.quit_key,
             exit_leader_mode,
             self.filter_not_normal_mode,
+        )
+
+        # Bind dismissing the message box (active in any mode)
+        self.bind_function(
+            self.dismiss_message_key,
+            dismiss_message,
+            self.filter_message_shown,
         )
 
     def _init_motion_bindings(self):
@@ -1083,6 +1106,10 @@ class H5KeyBindings:
             if self.filter_have_plot_data():
                 hotkeys.append(self.show_plot_label)
                 hotkeys.append(self.save_plot_label)
+
+        # Show how to close the message box while a message is visible
+        if self.filter_message_shown():
+            hotkeys.append(self.dismiss_message_label)
 
         # Show the quit key in normal mode
         if self.filter_normal_mode():

@@ -366,7 +366,7 @@ class WaitIndicator:
         # may finish before a queued frame gets its turn, so check again here
         # rather than letting an old spinner overwrite the final result.
         if self.running:
-            self.app.print(f"{char} {self.message}", timeout=None)
+            self.app.print(f"{char} {self.message}")
 
     def _clear_frame(self):
         """Clear only this indicator, preserving newer status messages."""
@@ -378,7 +378,7 @@ class WaitIndicator:
             text == f"{char} {self.message}" for char in self.SPINNER_CHARS
         )
         if is_indicator:
-            self.app.print("", timeout=None)
+            self.app.print("")
 
     def start(self):
         """Start the spinning indicator."""

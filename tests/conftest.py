@@ -204,6 +204,7 @@ def add_config_mock(mock_app):
         ("normal_mode", "copy_path"): "c",
         ("normal_mode", "expand_attributes"): "A",
         ("normal_mode", "restore_tree"): "r",
+        ("normal_mode", "dismiss_message"): "escape",
         ("tree_navigation", "move_up"): "up",
         ("tree_navigation", "move_down"): "down",
         ("tree_navigation", "move_left"): "left",

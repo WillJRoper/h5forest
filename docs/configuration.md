@@ -110,6 +110,7 @@ keymaps:
     copy_path: c
     expand_attributes: A
     restore_tree: r
+    dismiss_message: escape
 
   # Tree navigation - moving through the HDF5 structure
   # (Enabling vim_mode automatically adds h,j,k,l bindings)

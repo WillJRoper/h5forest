@@ -94,6 +94,15 @@ def exit_leader_mode(event):
 
 
 @error_handler
+def dismiss_message(event):
+    """Clear the message shown in the mini buffer."""
+    # Avoid circular imports
+    from h5forest.h5_forest import H5Forest
+
+    H5Forest().print("")
+
+
+@error_handler
 def restore_tree_to_initial(event):
     """Restore the tree to initial state (as when app was opened)."""
     # Avoid circular imports
