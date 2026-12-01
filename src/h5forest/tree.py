@@ -173,7 +173,7 @@ class Tree:
 
         Root children always come last in display order, so new rows are
         appended to the end of the tree. While a search filter is shown they
-        go into the saved unfiltered state instead, appearing on restore.
+        are only attached to the root, appearing when the search ends.
 
         Args:
             nodes (list):
@@ -184,24 +184,18 @@ class Tree:
                 Whether the displayed tree text changed.
         """
         self.root.children.extend(nodes)
-        lines = [node.to_tree_text() for node in nodes]
 
-        filtered = self.original_tree_text is not None
-        rows = self.original_nodes_by_row if filtered else self.nodes_by_row
-        split = (
-            self.original_tree_text_split if filtered else self.tree_text_split
-        )
-
-        rows.extend(nodes)
-        # Keep the trailing empty line (the text ends with a newline)
-        end = len(split) - 1 if split and split[-1] == "" else len(split)
-        split[end:end] = lines
-        text = "\n".join(split)
-
-        if filtered:
-            self.original_tree_text = text
+        # While a search filter is shown the new rows are not displayed;
+        # restore_tree rebuilds from the root and will include them
+        if self.original_tree_text is not None:
             return False
-        self.tree_text = text
+
+        # Keep the trailing empty line (the text ends with a newline)
+        split = self.tree_text_split
+        end = len(split) - 1 if split and split[-1] == "" else len(split)
+        split[end:end] = [node.to_tree_text() for node in nodes]
+        self.nodes_by_row.extend(nodes)
+        self.tree_text = "\n".join(split)
         return True
 
     def update_tree_text(self, parent, current_row):
@@ -516,7 +510,7 @@ class Tree:
 
             # If this node is in paths to include and is a group, open it
             if node.depth == 0 or node_search_path in paths_to_include:
-                if node.is_group and not node.is_expanded:
+                if node.has_children and not node.is_expanded:
                     node.open_node()
                     self.search_opened_nodes.append(node)
 
@@ -527,17 +521,16 @@ class Tree:
         _recursive_open(self.root)
 
     def restore_tree(self):
-        """Restore the original tree state before filtering."""
+        """Restore the unfiltered tree after a search."""
         if self.original_tree_text is not None:
-            self.tree_text = self.original_tree_text
-            self.tree_text_split = self.original_tree_text_split.copy()
-            self.nodes_by_row = self.original_nodes_by_row.copy()
-
-            # Close groups the search opened so node state matches the
-            # restored text again
+            # Close groups the search opened, then rebuild from what is
+            # actually open. Groups the user opened or closed while the
+            # filtered view was shown are respected, and root children
+            # loaded in the background meanwhile are included.
             for node in reversed(self.search_opened_nodes):
                 node.close_node()
             self.search_opened_nodes = []
+            self.get_tree_text()
 
             # Clear saved state
             self.original_tree_text = None

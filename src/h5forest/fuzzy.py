@@ -80,8 +80,14 @@ def search_paths(query, paths, limit=20):
 
     # Keep only paths containing every query character in order before
     # scoring, otherwise near-misses can crowd real matches out of the limit
-    in_order = re.compile(".*?".join(map(re.escape, query)), re.IGNORECASE)
-    candidates = [path for path in paths if in_order.search(path)]
+    # Each "[^c]*c" step jumps straight to the next occurrence of c, so there
+    # is only one way to match and no backtracking (a lazy ".*?" pattern
+    # took seconds on names with many repeated characters, e.g. "000000")
+    in_order = re.compile(
+        "".join(f"[^{re.escape(c)}]*{re.escape(c)}" for c in query),
+        re.IGNORECASE,
+    )
+    candidates = [path for path in paths if in_order.match(path)]
 
     # Rank the candidates with RapidFuzz's default scorer, case-insensitive
     results = process.extract(

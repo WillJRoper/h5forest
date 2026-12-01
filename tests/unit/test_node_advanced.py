@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 import h5py
 import numpy as np
+import pytest
 
 from h5forest.node import Node
 
@@ -625,3 +626,59 @@ class TestLargeGroups:
 
         assert tree.tree_text_split == before
         assert [n.name for n in tree.nodes_by_row][a_row:] == ["a", "z"]
+
+
+class TestStatisticEdgeCases:
+    """Second review: scalar, empty, small-dtype and big-integer data."""
+
+    @staticmethod
+    def _node(tmp_path, data, chunks=None):
+        import h5py
+
+        from h5forest.node import Node
+
+        path = tmp_path / "edge.h5"
+        with h5py.File(path, "w") as hdf:
+            hdf.create_dataset("d", data=data, chunks=chunks)
+            root = Node("root", hdf, str(path))
+            return Node("d", hdf["d"], str(path), parent=root)
+
+    def test_scalar_dataset(self, tmp_path):
+        node = self._node(tmp_path, 4.0)
+        with patch("h5forest.node.ProgressBar"):
+            assert node.get_min_max() == (4.0, 4.0)
+            assert node.get_mean() == 4.0
+            assert node.get_std() == 0.0
+
+    @pytest.mark.parametrize("chunks", [None, (10,)])
+    def test_empty_dataset(self, tmp_path, chunks):
+        import h5py
+
+        from h5forest.node import Node
+
+        path = tmp_path / "empty.h5"
+        with h5py.File(path, "w") as hdf:
+            hdf.create_dataset(
+                "d", shape=(0,), dtype="f8", maxshape=(None,), chunks=(10,)
+            )
+            root = Node("root", hdf, str(path))
+            node = Node("d", hdf["d"], str(path), parent=root)
+        with patch("h5forest.node.ProgressBar"):
+            assert np.isnan(node.get_min_max(use_chunks=bool(chunks))).all()
+            assert np.isnan(node.get_mean(use_chunks=bool(chunks)))
+            assert np.isnan(node.get_std(use_chunks=bool(chunks)))
+
+    def test_chunked_float16_mean_does_not_overflow(self, tmp_path):
+        node = self._node(tmp_path, np.ones(200_000, np.float16), (1000,))
+        with patch("h5forest.node.ProgressBar"):
+            assert node.get_mean() == 1.0
+
+    def test_chunked_int64_min_max_exact(self, tmp_path):
+        big = 2**62 + 1
+        node = self._node(tmp_path, np.array([1, big] * 10), (4,))
+        with patch("h5forest.node.ProgressBar"):
+            vmin, vmax = node.get_min_max()
+        # numpy's float == int comparison would hide the rounding, so check
+        # the type and compare as Python ints
+        assert isinstance(vmax, np.integer)
+        assert (int(vmin), int(vmax)) == (1, big)

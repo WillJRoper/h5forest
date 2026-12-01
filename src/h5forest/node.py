@@ -503,13 +503,16 @@ class Node:
         """
         if self.is_group:
             return None, None
+        elif self.size == 0:
+            return np.nan, np.nan
         else:
             with h5py.File(self.filepath, "r") as hdf:
                 dataset = hdf[self.path]
 
-                # If chunks and shape are equal just get the min and max
+                # Not chunking: read everything (``[()]`` also works for
+                # scalar datasets, unlike ``[:]``)
                 if not (use_chunks and self.is_chunked):
-                    arr = dataset[:]
+                    arr = dataset[()]
                     return np.nanmin(arr), np.nanmax(arr)
 
                 # OK, we have chunks, lets use them to avoid loading too
@@ -517,9 +520,10 @@ class Node:
                 # based on dimensions
 
                 # For 1D arrays we can just loop getting the min and max.
-                # Define the initial min and max
-                min_val = np.inf
-                max_val = -np.inf
+                # Start from the first chunk rather than +/-inf so integer
+                # data keeps its exact dtype
+                min_val = None
+                max_val = None
 
                 # Loop over all possible chunks
                 with ProgressBar(total=self.size, description="Min/Max") as pb:
@@ -530,8 +534,13 @@ class Node:
                         # Get the minimum and maximum, ignoring NaNs (fmin
                         # and fmax prefer the non-NaN argument)
                         if chunk_data.size:
-                            min_val = np.fmin(min_val, np.nanmin(chunk_data))
-                            max_val = np.fmax(max_val, np.nanmax(chunk_data))
+                            cmin = np.nanmin(chunk_data)
+                            cmax = np.nanmax(chunk_data)
+                            if min_val is None:
+                                min_val, max_val = cmin, cmax
+                            else:
+                                min_val = np.fmin(min_val, cmin)
+                                max_val = np.fmax(max_val, cmax)
 
                         pb.advance(step=chunk_data.size)
 
@@ -559,14 +568,16 @@ class Node:
         """
         if self.is_group:
             return None, None
+        elif self.size == 0:
+            return np.nan
         else:
             with h5py.File(self.filepath, "r") as hdf:
                 dataset = hdf[self.path]
 
-                # If chunks and shape are equal just get the min and max
+                # Not chunking: read everything (``[()]`` also works for
+                # scalar datasets, unlike ``[:]``)
                 if not (use_chunks and self.is_chunked):
-                    arr = dataset[:]
-                    return arr.mean()
+                    return dataset[()].mean()
 
                 # OK, we have chunks, lets use them to make sure we don't load
                 # too much into memory. Now we need to have slightly
@@ -581,10 +592,8 @@ class Node:
                         # Read the chunk data
                         chunk_data = dataset[slices]
 
-                        # Get the sum
-                        val_sum += np.sum(
-                            chunk_data,
-                        )
+                        # Sum in float64 so small dtypes cannot overflow
+                        val_sum += np.sum(chunk_data, dtype=np.float64)
 
                         pb.advance(step=chunk_data.size)
 
@@ -614,14 +623,16 @@ class Node:
         """
         if self.is_group:
             return None, None
+        elif self.size == 0:
+            return np.nan
         else:
             with h5py.File(self.filepath, "r") as hdf:
                 dataset = hdf[self.path]
 
-                # If chunks and shape are equal just get the min and max
+                # Not chunking: read everything (``[()]`` also works for
+                # scalar datasets, unlike ``[:]``)
                 if not (use_chunks and self.is_chunked):
-                    arr = dataset[:]
-                    return arr.std()
+                    return dataset[()].std()
 
                 # OK, we have chunks, lets use them to make sure we don't load
                 # too much into memory.
