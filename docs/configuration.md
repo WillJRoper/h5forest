@@ -114,7 +114,12 @@ keymaps:
     copy_path: c
     expand_attributes: A
     restore_tree: r
+    next_match: n # only while search results are shown
+    prev_match: N
     dismiss_message: escape
+    set_mark: m # then a letter a-z to mark the item under the cursor
+    jump_mark: "'" # then a letter a-z to jump back to that mark
+
     help: "?"
 
   # Tree navigation - moving through the HDF5 structure
@@ -139,6 +144,8 @@ keymaps:
     parent: p
     next_sibling: n
     jump_to_key: K
+    back: "[" # Back to where the last jump came from
+    forward: "]" # Redo a jump undone with back
 
   # Dataset mode - operations on datasets (press 'd' to enter)
   dataset_mode:
@@ -153,7 +160,7 @@ keymaps:
     export: E
     copy_snippet: C
 
-  # Window mode - focus management (press 'w' to enter)
+  # Window mode - focus and pane sizes (press 'w' to enter)
   window_mode:
     leader: w
     focus_tree: t
@@ -161,6 +168,22 @@ keymaps:
     focus_values: v
     focus_plot: p
     focus_hist: h
+    grow_width: ">"     # widen the right-hand panel
+    shrink_width: "<"   # narrow the right-hand panel
+    grow_height: "+"    # taller metadata/attributes row
+    shrink_height: "-"  # shorter metadata/attributes row
+    reset_sizes: "="    # restore the default pane sizes
+
+  # Pane navigation - works in any mode while not typing. Panes are numbered
+  # in their titles; tab/s-tab cycle through the visible panes
+  pane_navigation:
+    focus_tree: "1"
+    focus_attributes: "2"
+    focus_values: "3"
+    focus_plot: "4"
+    focus_hist: "5"
+    next_pane: tab
+    prev_pane: s-tab
 
   # Plot mode - scatter plot creation (press 'p' to enter)
   plot_mode:

@@ -9,6 +9,7 @@ Example Usage:
 """
 
 import argparse
+import string
 import threading
 import warnings
 
@@ -18,6 +19,7 @@ from prompt_toolkit.buffer import Buffer
 from prompt_toolkit.document import Document
 from prompt_toolkit.filters import Condition
 from prompt_toolkit.key_binding import KeyBindings
+from prompt_toolkit.keys import Keys
 from prompt_toolkit.layout import ConditionalContainer, HSplit, VSplit
 from prompt_toolkit.layout.containers import Window
 from prompt_toolkit.layout.controls import BufferControl
@@ -37,6 +39,12 @@ from h5forest.utils import DynamicTitle, get_window_size
 
 # Children inserted per UI update when loading a huge group in the background
 CHILD_LOAD_BATCH = 1000
+
+# Default pane sizes (window mode can change them for the session): the
+# right-hand panel's share of the terminal width (percent) and the height of
+# the metadata/attributes row (lines, including the frame border)
+DEFAULT_RIGHT_PANEL_PERCENT = 50
+DEFAULT_BOTTOM_PANEL_HEIGHT = 10
 
 
 class H5Forest:
@@ -168,6 +176,10 @@ class H5Forest:
         self.flag_expanded_attrs = False
         self.flag_help_visible = False
 
+        # Pane sizes, adjusted from window mode
+        self.right_panel_percent = DEFAULT_RIGHT_PANEL_PERCENT
+        self.bottom_panel_height = DEFAULT_BOTTOM_PANEL_HEIGHT
+
         # Define the leader key mode flags
         # NOTE: These must be unset when the leader mode is exited, and in
         # _flag_normal_mode when the escape key is pressed
@@ -179,9 +191,17 @@ class H5Forest:
         self._flag_hist_mode = False
         self._flag_search_mode = False
         self._flag_in_prompt = False  # Track if we're in a prompt_yn dialog
+        self._flag_letter_prompt = False  # The prompt is a prompt_letter
 
         # Timer for debouncing search input
         self.search_timer = None
+
+        # Goto mode jump history (Node objects, see jump_funcs)
+        self.jump_back = []
+        self.jump_forward = []
+
+        # Bookmarks for this session: letter -> node path (see jump_funcs)
+        self.marks = {}
 
         # Attributes for dynamic titles
         self.value_title = DynamicTitle("Values")
@@ -273,7 +293,7 @@ class H5Forest:
             self.stop_loaders()
 
     def stop_loaders(self):
-        """Stop background child loads and wait for them to finish.
+        """Stop background loads and indexing and wait for them to finish.
 
         A daemon thread frozen part way through an h5py call at interpreter
         shutdown deadlocks HDF5's own clean up, so quitting while a large
@@ -283,6 +303,7 @@ class H5Forest:
         for thread in self._loaders:
             thread.join(timeout=5)
         self._loaders = []
+        self.tree.stop_index_threads()
 
     def load_children_in_background(self, node):
         """Load the children ``node.open_node`` skipped, without blocking.
@@ -705,10 +726,18 @@ class H5Forest:
             """Return half the current terminal width."""
             return get_window_size()[1] // 2
 
+        def right_width():
+            """Return the width of the right-hand panel."""
+            return get_window_size()[1] * self.right_panel_percent // 100
+
+        def bottom_height():
+            """Return the height of the metadata/attributes row."""
+            return self.bottom_panel_height
+
         def tree_width():
             """Return the width of the tree."""
-            # If values, hist, or plot are visible, the tree should fill half
-            # the full width
+            # If values, hist, or plot are visible, the tree shares the width
+            # with the right-hand panel
             if (
                 self.flag_values_visible
                 or self.flag_plotting_mode
@@ -717,14 +746,14 @@ class H5Forest:
                 or len(self.histogram_plotter) > 0
                 or self.flag_expanded_attrs
             ):
-                return half_width()
+                return get_window_size()[1] - right_width()
             return get_window_size()[1]
 
         # Create each individual element of the UI before packaging it
         # all into the layout
         self.tree_frame = Frame(
             self.tree_content,
-            title="HDF5 File Tree",
+            title="[1] HDF5 File Tree",
             width=tree_width,
         )
 
@@ -734,13 +763,13 @@ class H5Forest:
         self.metadata_frame = Frame(
             self.metadata_content,
             title="Metadata",
-            height=10,
+            height=bottom_height,
         )
         self.attrs_frame = ConditionalContainer(
             Frame(
                 self.attributes_content,
-                title="Attributes",
-                height=10,
+                title="[2] Attributes",
+                height=bottom_height,
                 width=half_width,
             ),
             filter=Condition(lambda: not self.flag_expanded_attrs),
@@ -748,8 +777,8 @@ class H5Forest:
         self.expanded_attrs_frame = ConditionalContainer(
             Frame(
                 self.attributes_content,
-                title="Attributes",
-                width=half_width,
+                title="[2] Attributes",
+                width=right_width,
             ),
             filter=Condition(lambda: self.flag_expanded_attrs),
         )
@@ -758,7 +787,7 @@ class H5Forest:
         # a dataset)
         self.values_frame = Frame(
             self.values_content,
-            title=self.value_title,
+            title=lambda: f"[3] {self.value_title()}",
         )
 
         # Set up the mini buffer and input buffer (these are where we'll
@@ -803,7 +832,7 @@ class H5Forest:
         self.plot_frame = ConditionalContainer(
             Frame(
                 self.plot_content,
-                title="Plotting",
+                title="[4] Plotting",
             ),
             filter=Condition(
                 lambda: (
@@ -816,7 +845,7 @@ class H5Forest:
         self.hist_frame = ConditionalContainer(
             Frame(
                 self.hist_content,
-                title="Histogram",
+                title="[5] Histogram",
             ),
             filter=Condition(
                 lambda: self.flag_hist_mode or len(self.histogram_plotter) > 0
@@ -859,7 +888,7 @@ class H5Forest:
                                         self.hist_frame,
                                     ],
                                     width=lambda: Dimension(
-                                        min=0, max=half_width()
+                                        min=0, max=right_width()
                                     ),
                                 ),
                             ]
@@ -1104,6 +1133,47 @@ class H5Forest:
         # Update the app
         get_app().invalidate()
 
+    def prompt_letter(self, prompt, on_letter):
+        """Wait for a single key a-z and pass it to on_letter.
+
+        Escape cancels. Every other key is ignored while waiting, and
+        (via _flag_in_prompt) no other binding can fire.
+
+        Args:
+            prompt (str):
+                The prompt message to display.
+            on_letter (callable):
+                Called with the letter pressed.
+        """
+        self._flag_in_prompt = self._flag_letter_prompt = True
+        self.input_buffer_content.text = prompt
+        self.mini_buffer_content.text = ""
+        active = Condition(lambda: self._flag_letter_prompt)
+
+        def finish():
+            self._flag_in_prompt = self._flag_letter_prompt = False
+            self.kb.remove(handle_key)
+            self.kb.remove(handle_escape)
+            self.input_buffer_content.text = ""
+            self.app.invalidate()
+
+        @self.kb.add(Keys.Any, filter=active)
+        def handle_key(event):
+            letter = event.data
+            if len(letter) == 1 and letter in string.ascii_lowercase:
+                finish()
+                on_letter(letter)
+                self._run_queued_prompt()
+
+        # Escape needs its own binding: prompt_toolkit's default bindings
+        # handle it specifically, which beats our Keys.Any
+        @self.kb.add("escape", filter=active)
+        def handle_escape(event):
+            finish()
+            self._run_queued_prompt()
+
+        self.app.invalidate()
+
     def default_focus(self):
         """Shift the focus to the tree."""
         self.app.layout.focus(self.tree_content)
@@ -1161,6 +1231,9 @@ class H5Forest:
                 return
             filtered_text = self.tree.filter_tree(self.search_content.text)
             self._update_search_display(filtered_text)
+
+        # An attribute ("@") index finishing later re-runs the search
+        self.tree.on_attr_index_ready = lambda: self.call_in_ui(perform_search)
 
         # Schedule the search to run after 50ms
         self.search_timer = threading.Timer(
