@@ -162,3 +162,43 @@ def accept_search_results(event):
 
     # Invalidate to refresh display
     event.app.invalidate()
+
+
+def _step_match(step):
+    """Move the cursor to the next (step=1) or previous (-1) match."""
+    # Avoid circular imports
+    from h5forest.h5_forest import H5Forest
+
+    # Access the application instance
+    app = H5Forest()
+
+    rows = app.tree.filtered_node_rows
+    if not rows:
+        app.print("No matches shown")
+        return
+
+    # The first match past the cursor in the step direction, wrapping round
+    row = app.current_row
+    order = range(len(rows)) if step > 0 else range(len(rows) - 1, -1, -1)
+    index = next(
+        (i for i in order if (rows[i] - row) * step > 0),
+        order[0],
+    )
+
+    # Each row is followed by a newline
+    split = app.tree.tree_text_split
+    pos = sum(len(line) + 1 for line in split[: rows[index]])
+    app.set_cursor_position(app.tree.tree_text, pos)
+    app.print(f"Match {index + 1}/{len(rows)}")
+
+
+@error_handler
+def next_match(event):
+    """Move the cursor to the next search match (wrapping around)."""
+    _step_match(1)
+
+
+@error_handler
+def prev_match(event):
+    """Move the cursor to the previous search match (wrapping around)."""
+    _step_match(-1)

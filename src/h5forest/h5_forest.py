@@ -273,7 +273,7 @@ class H5Forest:
             self.stop_loaders()
 
     def stop_loaders(self):
-        """Stop background child loads and wait for them to finish.
+        """Stop background loads and indexing and wait for them to finish.
 
         A daemon thread frozen part way through an h5py call at interpreter
         shutdown deadlocks HDF5's own clean up, so quitting while a large
@@ -283,6 +283,7 @@ class H5Forest:
         for thread in self._loaders:
             thread.join(timeout=5)
         self._loaders = []
+        self.tree.stop_index_threads()
 
     def load_children_in_background(self, node):
         """Load the children ``node.open_node`` skipped, without blocking.
@@ -1157,6 +1158,9 @@ class H5Forest:
                 return
             filtered_text = self.tree.filter_tree(self.search_content.text)
             self._update_search_display(filtered_text)
+
+        # An attribute ("@") index finishing later re-runs the search
+        self.tree.on_attr_index_ready = lambda: self.call_in_ui(perform_search)
 
         # Schedule the search to run after 50ms
         self.search_timer = threading.Timer(
