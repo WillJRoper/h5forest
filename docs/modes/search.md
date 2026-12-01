@@ -66,6 +66,11 @@ Attributes on the file's root are not indexed.
 - Keeps the filtered tree visible and returns to Normal Mode
 - All mode commands (d, g, w, p, H) work on filtered results
 - Navigate the filtered tree normally
+- Press **`n`** / **`N`** to jump to the next / previous match (wrapping
+  around); the mini buffer shows which match you are on, e.g. `Match 2/5`.
+  Matches stay correct if you expand or collapse groups in the filtered
+  view (matches inside a collapsed group are skipped). These keys only work
+  while a filtered view is shown
 
 **Cancel Search (Escape)**:
 

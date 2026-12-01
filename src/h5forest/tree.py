@@ -161,8 +161,22 @@ class Tree:
         self.original_tree_text_split = None
         self.original_nodes_by_row = None
 
-        # Store filtered node rows for search navigation
-        self.filtered_node_rows = []
+        # Paths of the objects matching the shown search. Paths, not Nodes:
+        # re-opening a group in the filtered view creates new child Nodes
+        self.matched_paths = set()
+
+    @property
+    def filtered_node_rows(self):
+        """Return the rows of the matched nodes currently displayed.
+
+        Derived on demand so the rows stay right when groups are opened or
+        closed in the filtered view.
+        """
+        return [
+            i
+            for i, node in enumerate(self.nodes_by_row)
+            if node.path in self.matched_paths
+        ]
 
     @property
     def length(self):
@@ -497,7 +511,7 @@ class Tree:
             self.tree_text = ""
             self.tree_text_split = []
             self.nodes_by_row = []
-            self.filtered_node_rows = []
+            self.matched_paths = set()
             return self.tree_text
 
         # Build filtered tree with matches and their parents
@@ -597,11 +611,11 @@ class Tree:
         # and only including nodes whose paths are in paths_to_include
         filtered_text = ""
         filtered_nodes = []
-        filtered_rows = []
+        matched_paths = set()
 
-        def _traverse_and_filter(node, row_counter):
+        def _traverse_and_filter(node):
             """Recursively traverse and filter nodes."""
-            nonlocal filtered_text, filtered_nodes, filtered_rows
+            nonlocal filtered_text
 
             # Get the search path for this node
             node_search_path = self._get_node_search_path(node)
@@ -615,17 +629,14 @@ class Tree:
 
                 # Track if this was a matching node (not just a parent)
                 if node_search_path in matching_paths:
-                    filtered_rows.append(row_counter[0])
-
-                row_counter[0] += 1
+                    matched_paths.add(node.path)
 
                 # Recursively include children
                 for child in node.children:
-                    _traverse_and_filter(child, row_counter)
+                    _traverse_and_filter(child)
 
         # Start traversal from root
-        row_counter = [0]  # Use list to make it mutable in nested function
-        _traverse_and_filter(self.root, row_counter)
+        _traverse_and_filter(self.root)
 
         # Update tree state with filtered results
         self.tree_text = filtered_text.rstrip("\n")
@@ -633,7 +644,7 @@ class Tree:
             self.tree_text.split("\n") if self.tree_text else []
         )
         self.nodes_by_row = filtered_nodes
-        self.filtered_node_rows = filtered_rows
+        self.matched_paths = matched_paths
 
     def _open_nodes_in_paths(self, paths_to_include):
         """
@@ -680,4 +691,4 @@ class Tree:
             self.original_tree_text = None
             self.original_tree_text_split = None
             self.original_nodes_by_row = None
-            self.filtered_node_rows = []
+            self.matched_paths = set()

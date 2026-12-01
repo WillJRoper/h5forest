@@ -114,6 +114,8 @@ keymaps:
     copy_path: c
     expand_attributes: A
     restore_tree: r
+    next_match: n # only while search results are shown
+    prev_match: N
     dismiss_message: escape
 
   # Tree navigation - moving through the HDF5 structure

@@ -411,3 +411,108 @@ def test_scale_toggle_waits_for_range_without_blocking_ui(temp_h5_file):
     assert state["returned"] is True
     assert app.plot_content.text.split("\n")[4] == "x-scale:     log"
     assert app.scatter_plotter.assignx_thread is None
+
+
+def _match_file(tmp_path):
+    """Objects with a "hit" attribute: g1/m1, g2/m2 and m3."""
+    import h5py
+
+    path = tmp_path / "matches.h5"
+    with h5py.File(path, "w") as hdf:
+        hdf.create_dataset("g1/aaa", data=[1])
+        for name in ("g1/m1", "g2/m2", "m3"):
+            hdf.create_dataset(name, data=[1]).attrs["hit"] = 1
+    return str(path)
+
+
+def _step_through(tmp_path, stages):
+    """Feed each stage's keys once the previous stage's condition holds,
+    recording the cursor node and message after each stage."""
+    seen = []
+
+    def start(app):
+        def step(i, before):
+            # Poll rather than sleep: searching is debounced and indexed in
+            # the background, so slow machines need longer
+            if i and not stages[i - 1][1](app, before):
+                app.app.loop.call_later(0.01, step, i, before)
+                return
+            if i:
+                row = app.current_row
+                seen.append(
+                    (
+                        app.tree.nodes_by_row[row].name,
+                        app.mini_buffer_content.text,
+                    )
+                )
+            if i == len(stages):
+                app.app.exit()
+                return
+            before = app.mini_buffer_content.text
+            app.app.input.send_text(stages[i][0])
+            step(i + 1, before)
+
+        step(0, None)
+
+    _run(_match_file(tmp_path), start, "")
+    return seen
+
+
+def test_n_and_N_step_between_accepted_matches(tmp_path):
+    """n/N cycle through the matches with wrap, also after a group in the
+    filtered view is collapsed and re-expanded (shifting rows)."""
+
+    def g1(app):
+        return next(n for n in app.tree.nodes_by_row if n.name == "g1")
+
+    def stepped(app, before):
+        # Each step's message differs from the one before it
+        msg = app.mini_buffer_content.text
+        return msg.startswith("Match") and msg != before
+
+    seen = _step_through(
+        tmp_path,
+        [
+            (
+                "s@hit",
+                lambda app, _: (
+                    app.flag_search_mode
+                    and len(app.tree.matched_paths) == 3
+                    and app.tree_buffer.text == app.tree.tree_text
+                ),
+            ),
+            ("\r", lambda app, _: app.flag_normal_mode),
+        ]
+        + [(key, stepped) for key in "nnnnNN"]
+        + [
+            ("\x1b[A" * 3, lambda app, _: app.current_row == 1),
+            ("\r", lambda app, _: not g1(app).is_expanded),
+            ("\r", lambda app, _: g1(app).is_expanded),
+            ("n", stepped),
+            ("n", stepped),
+        ],
+    )
+    assert [s[1] for s in seen[2:8]] == [
+        "Match 1/3",
+        "Match 2/3",
+        "Match 3/3",
+        "Match 1/3",
+        "Match 3/3",
+        "Match 2/3",
+    ]
+    assert [s[0] for s in seen[2:8]] == ["m1", "m2", "m3", "m1", "m3", "m2"]
+    # Re-opening g1 shows its non-matching child aaa above m1
+    assert seen[8][0] == "g1"
+    assert seen[11:] == [("m1", "Match 1/3"), ("m2", "Match 2/3")]
+
+
+def test_n_does_nothing_without_a_search_filter(tmp_path):
+    """Outside a filtered view n is unbound: cursor and message unchanged."""
+
+    def start(app):
+        app.welcome = app.mini_buffer_content.text
+        app.app.loop.call_later(0.2, app.app.exit)
+
+    app = _run(_match_file(tmp_path), start, "nN")
+    assert app.current_row == 0
+    assert app.mini_buffer_content.text == app.welcome
