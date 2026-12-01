@@ -567,3 +567,61 @@ class TestUnusualChildren:
         assert "Showing 1000/8000000 elements." in text
         # numpy only elides ("...") arrays over 1000 elements
         assert "..." not in text
+
+
+class TestLargeGroups:
+    """Expanding and collapsing groups should stay cheap."""
+
+    def test_attributes_read_lazily(self, tmp_path):
+        """Attribute values are only read when first needed."""
+        import h5py
+
+        from h5forest.node import Node
+
+        path = tmp_path / "attrs.h5"
+        with h5py.File(path, "w") as hdf:
+            hdf["d"] = np.arange(3)
+            hdf["d"].attrs["units"] = "cm"
+            hdf["d"].attrs["scale"] = 2.0
+            root = Node("root", hdf, str(path))
+            node = root.children[0]
+
+            assert node.nr_attrs == 2
+            assert node._attrs is None
+
+        # Read after the constructing file handle is closed
+        assert node.attrs == {"units": "cm", "scale": 2.0}
+        assert "units: cm" in node.get_attr_text()
+
+    def test_close_node_keeps_following_rows(self, tmp_path):
+        """Collapsing a nested open group removes exactly its descendants."""
+        import h5py
+
+        from h5forest.tree import Tree
+
+        path = tmp_path / "nested.h5"
+        with h5py.File(path, "w") as hdf:
+            hdf["a/b/c"] = np.arange(3)
+            hdf["a/x"] = np.arange(3)
+            hdf["z"] = np.arange(3)
+
+        tree = Tree(str(path))
+        tree.get_tree_text()
+        before = list(tree.tree_text_split)
+
+        a_row = [n.name for n in tree.nodes_by_row].index("a")
+        tree.update_tree_text(tree.nodes_by_row[a_row], a_row)
+        b_row = [n.name for n in tree.nodes_by_row].index("b")
+        tree.update_tree_text(tree.nodes_by_row[b_row], b_row)
+        assert [n.name for n in tree.nodes_by_row][a_row:] == [
+            "a",
+            "b",
+            "c",
+            "x",
+            "z",
+        ]
+
+        tree.close_node(tree.nodes_by_row[a_row], a_row)
+
+        assert tree.tree_text_split == before
+        assert [n.name for n in tree.nodes_by_row][a_row:] == ["a", "z"]

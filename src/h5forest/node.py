@@ -171,11 +171,12 @@ class Node:
             self.nr_child = 0
             self.has_children = False
 
-        # Does this node have attributes? (link objects have none)
-        attrs = getattr(obj, "attrs", {})
-        self.nr_attrs = len(attrs.keys())
+        # Does this node have attributes? (link objects have none). Only
+        # count them here, the values are read on first use (see ``attrs``)
+        # so expanding a group with many children stays fast
+        self.nr_attrs = len(getattr(obj, "attrs", ()))
         self.has_attrs = bool(self.nr_attrs > 0)
-        self.attrs = {key: attrs[key] for key in attrs.keys()}
+        self._attrs = None
 
         # For a dataset we can get a bunch of metadata to display
         if self.is_dataset:
@@ -211,6 +212,22 @@ class Node:
         # Start with the root node open
         if self.depth == 0:
             self.open_node()
+
+    @property
+    def attrs(self):
+        """Return the node's attributes, reading them on first access.
+
+        Returns:
+            dict:
+                The attribute names and values.
+        """
+        if self._attrs is None:
+            if not self.has_attrs:
+                self._attrs = {}
+            else:
+                with h5py.File(self.filepath, "r") as hdf:
+                    self._attrs = dict(hdf[self.path].attrs.items())
+        return self._attrs
 
     @property
     def is_expanded(self):

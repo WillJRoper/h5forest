@@ -247,12 +247,15 @@ class Tree:
         # row list
 
         # We can do this by removing everything between the node and the next
-        # node at the same depth
-        for i, n in enumerate(self.nodes_by_row[current_row + 1 :]):
-            if n.depth <= node.depth:
-                break
-            del self.nodes_by_row[current_row + 1]
-            del self.tree_text_split[current_row + 1]
+        # node at the same depth (in one slice, not row by row)
+        end = current_row + 1
+        while (
+            end < len(self.nodes_by_row)
+            and self.nodes_by_row[end].depth > node.depth
+        ):
+            end += 1
+        del self.nodes_by_row[current_row + 1 : end]
+        del self.tree_text_split[current_row + 1 : end]
 
         # Update the parent node to reflect that it is now closed
         self.tree_text_split[current_row] = node.to_tree_text()
