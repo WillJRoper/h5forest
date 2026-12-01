@@ -17,10 +17,16 @@ from prompt_toolkit.application import get_app
 from prompt_toolkit.buffer import Buffer
 from prompt_toolkit.document import Document
 from prompt_toolkit.filters import Condition
+from prompt_toolkit.formatted_text import ANSI, to_formatted_text
+from prompt_toolkit.formatted_text.utils import split_lines
 from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.layout import ConditionalContainer, HSplit, VSplit
 from prompt_toolkit.layout.containers import Window
-from prompt_toolkit.layout.controls import BufferControl
+from prompt_toolkit.layout.controls import (
+    BufferControl,
+    UIContent,
+    UIControl,
+)
 from prompt_toolkit.layout.dimension import Dimension
 from prompt_toolkit.layout.layout import Layout
 from prompt_toolkit.mouse_events import MouseEventType
@@ -37,6 +43,19 @@ from h5forest.utils import DynamicTitle, get_window_size
 
 # Children inserted per UI update when loading a huge group in the background
 CHILD_LOAD_BATCH = 1000
+
+
+class PlotControl(UIControl):
+    """Show ``render(width, height)``'s ANSI text, rebuilt at every size."""
+
+    def __init__(self, render):
+        self.render = render
+
+    def create_content(self, width, height):
+        lines = list(
+            split_lines(to_formatted_text(ANSI(self.render(width, height))))
+        )
+        return UIContent(get_line=lines.__getitem__, line_count=len(lines))
 
 
 class H5Forest:
@@ -167,6 +186,7 @@ class H5Forest:
         self.flag_progress_bar = False
         self.flag_expanded_attrs = False
         self.flag_help_visible = False
+        self.flag_plot_view_visible = False
 
         # Define the leader key mode flags
         # NOTE: These must be unset when the leader mode is exited, and in
@@ -196,6 +216,7 @@ class H5Forest:
             section: self.config.get_plotting_options(section)
             for section in ("figure", "scatter", "histogram", "save")
         }
+        plotting_config["backend"] = self.config.get_plotting_backend()
         self.scatter_plotter = ScatterPlotter(plotting_config)
         self.histogram_plotter = HistogramPlotter(plotting_config)
 
@@ -660,6 +681,11 @@ class H5Forest:
             read_only=True,
         )
 
+        # The terminal plot view, drawn to fit whatever size it is given
+        self.plot_view_content = Window(
+            PlotControl(self.scatter_plotter.render)
+        )
+
     def set_cursor_position(self, text, new_cursor_pos):
         """Set the cursor position in the tree.
 
@@ -829,7 +855,14 @@ class H5Forest:
             Frame(self.help_content, title="Help"),
             filter=Condition(lambda: self.flag_help_visible),
         )
-        not_help = Condition(lambda: not self.flag_help_visible)
+        # The plot view does the same
+        self.plot_view_frame = ConditionalContainer(
+            Frame(self.plot_view_content, title="Plot"),
+            filter=Condition(lambda: self.flag_plot_view_visible),
+        )
+        not_help = Condition(
+            lambda: not (self.flag_help_visible or self.flag_plot_view_visible)
+        )
 
         # Set up the progress bar and buffer conditional containers
         self.progress_frame = ConditionalContainer(
@@ -877,6 +910,7 @@ class H5Forest:
                         filter=not_help,
                     ),
                     self.help_frame,
+                    self.plot_view_frame,
                     self.hotkeys_frame,
                     self.progress_frame,
                     buffers,
@@ -1100,6 +1134,18 @@ class H5Forest:
 
         # Update the app
         get_app().invalidate()
+
+    def open_plot_view(self):
+        """Show the terminal plot view, remembering where focus was."""
+        self._focus_before_plot_view = self.app.layout.current_window
+        self.flag_plot_view_visible = True
+        self.shift_focus(self.plot_view_content)
+
+    def close_plot_view(self):
+        """Close the plot view, dropping its data and restoring focus."""
+        self.flag_plot_view_visible = False
+        self.scatter_plotter.terminal_plot = None
+        self.shift_focus(self._focus_before_plot_view)
 
     def default_focus(self):
         """Shift the focus to the tree."""

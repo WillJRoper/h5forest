@@ -51,6 +51,8 @@ histograms, as well as saved figure output:
 
 ```yaml
 plotting:
+  backend: terminal       # terminal or matplotlib
+
   figure:
     width: 3.5
     height: 3.5
@@ -83,6 +85,12 @@ plotting:
     dpi: 100
     bbox_inches: tight
 ```
+
+`backend` chooses where scatter plots (`p` in Plotting Mode) are shown:
+`terminal` (the default) draws them inside h5forest in your terminal's own
+colours, while `matplotlib` opens a `matplotlib` window. Saved plots and
+histograms always use `matplotlib`. The `figure` and `scatter` appearance
+options below apply to `matplotlib` plots only.
 
 Colors and line/marker styles accept values understood by `matplotlib`. A
 `null` value leaves that setting at the `matplotlib` default. Setting

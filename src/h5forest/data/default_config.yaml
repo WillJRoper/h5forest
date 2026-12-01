@@ -22,6 +22,10 @@ configuration:
 
 # Plot appearance and output settings
 plotting:
+  # Where plots are shown: "terminal" draws them inside h5forest, while
+  # "matplotlib" opens a Matplotlib window
+  backend: terminal
+
   figure:
     # Figure dimensions in inches
     width: 3.5

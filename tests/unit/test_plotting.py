@@ -1964,8 +1964,8 @@ class TestPlotterIntegration:
         # Mock terminal size
         mock_window_size.return_value = (24, 80)
 
-        # Create plotter
-        plotter = ScatterPlotter()
+        # Create plotter (the matplotlib backend still opens a window)
+        plotter = ScatterPlotter({"backend": "matplotlib"})
 
         # Create mock nodes instead of real ones to avoid ProgressBar issues
         x_node = Mock()
@@ -2409,3 +2409,101 @@ def test_base_plotter_prepare_and_draw_are_abstract():
         plotter._prepare("text", False)
     with pytest.raises(NotImplementedError):
         plotter._draw("text", None)
+
+
+class TestTerminalScatter:
+    """The terminal backend draws scatter plots with plotext."""
+
+    TEXT = (
+        "x-axis:      /mass\n"
+        "y-axis:      /sfr\n"
+        "x-label:     Mass\n"
+        "y-label:     SFR\n"
+        "x-scale:     {}\n"
+        "y-scale:     {}\n"
+        "marker:      .\n"
+    )
+
+    @staticmethod
+    def _kept(x_scale="linear", y_scale="linear"):
+        plotter = ScatterPlotter()
+        x = np.arange(1.0, 101.0)
+        plotter._keep(
+            TestTerminalScatter.TEXT.format(x_scale, y_scale),
+            [(x[:50], x[:50] ** 2), (x[50:], x[50:] ** 2)],
+        )
+        return plotter
+
+    def test_backend_defaults_to_terminal(self):
+        """Plotters built without config use the terminal backend."""
+        assert ScatterPlotter().backend == "terminal"
+
+    def test_plot_and_show_opens_the_plot_view(self):
+        """The terminal backend keeps the data and opens the view."""
+        plotter = ScatterPlotter()
+        prepared = [(np.array([1.0, 2.0]), np.array([3.0, 4.0]))]
+        plotter._prepare = Mock(return_value=prepared)
+        with (
+            patch("h5forest.plotting.plt.show") as mock_show,
+            inline_background() as forest,
+        ):
+            plotter.plot_and_show("text")
+        forest.open_plot_view.assert_called_once()
+        mock_show.assert_not_called()
+        assert plotter.fig is None
+        assert plotter.terminal_plot[0] == "text"
+        np.testing.assert_array_equal(plotter.terminal_plot[1], [1.0, 2.0])
+
+    def test_render_has_labels_and_no_colours(self):
+        """Labels and title are drawn in the terminal's own colours."""
+        import re
+
+        import plotext
+
+        ansi = self._kept().render(70, 20)
+        text = plotext.uncolorize(ansi)
+        lines = text.splitlines()
+        assert len(lines) == 20 and len(lines[0]) == 70
+        assert "/sfr vs /mass" in lines[0]
+        assert "Mass" in lines[-1] and "SFR" in lines[-1]
+        assert any(c in text for c in "⠁⠂⠄⡀⢀⣀")
+        # Only resets: no foreground or background colour at all
+        assert set(re.findall(r"\x1b\[[0-9;]*m", ansi)) == {"\x1b[0m"}
+
+    def test_render_follows_the_size(self):
+        """A new size rebuilds the plot, the same size reuses it."""
+        import plotext
+
+        plotter = self._kept()
+        first = plotter.render(70, 20)
+        assert plotter.render(70, 20) is first
+        lines = plotext.uncolorize(plotter.render(50, 12)).splitlines()
+        assert len(lines) == 12 and len(lines[0]) == 50
+
+    def test_render_log_scale(self):
+        """Log scales put decade ticks on the axes."""
+        import plotext
+
+        linear = plotext.uncolorize(self._kept().render(70, 20))
+        logged = plotext.uncolorize(self._kept("log", "log").render(70, 20))
+        # Decades up the y-axis, logarithmic steps along the x-axis
+        assert "1000┤" not in linear and " 1000┤" in logged
+        assert "46.4" not in linear and "46.4" in logged
+
+    def test_render_skips_infinite_points(self):
+        """Infinite values are left out rather than breaking the render."""
+        plotter = ScatterPlotter()
+        plotter._keep(
+            self.TEXT.format("linear", "linear"),
+            [(np.array([1.0, np.inf, 3.0]), np.array([1.0, 2.0, -np.inf]))],
+        )
+        np.testing.assert_array_equal(plotter.terminal_plot[1], [1.0])
+        assert plotter.render(40, 10)
+
+    def test_no_finite_points_is_reported(self):
+        """With nothing finite to draw the view is not opened."""
+        plotter = ScatterPlotter()
+        with patch("h5forest.h5_forest.H5Forest") as forest:
+            kept = plotter._keep("text", [(np.array([np.nan]), np.ones(1))])
+        assert kept is False and plotter.terminal_plot is None
+        assert "no finite" in forest.return_value.print.call_args[0][0]

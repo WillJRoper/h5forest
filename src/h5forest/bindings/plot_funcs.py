@@ -114,6 +114,12 @@ def save_scatter(event):
 
 
 @error_handler
+def close_plot_view(event):
+    """Close the terminal plot view."""
+    _app().close_plot_view()
+
+
+@error_handler
 def reset_plot(event):
     """Reset the plot content."""
     app = _app()

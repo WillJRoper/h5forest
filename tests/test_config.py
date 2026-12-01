@@ -246,6 +246,23 @@ class TestConfigLoading:
         assert options["marker"] == "."
         assert options["color"] == "r"
 
+    def test_plotting_backend(self, mock_home_dir):
+        """The backend defaults to terminal and accepts matplotlib."""
+        config = ConfigManager()
+        assert config.get_plotting_backend() == "terminal"
+        config._config["plotting"]["backend"] = "matplotlib"
+        assert config.get_plotting_backend() == "matplotlib"
+
+    @pytest.mark.parametrize("value", ["window", ["terminal"], None])
+    def test_invalid_plotting_backend_uses_terminal(
+        self, mock_home_dir, value
+    ):
+        """An invalid backend warns and falls back to terminal."""
+        config = ConfigManager()
+        config._config["plotting"]["backend"] = value
+        with pytest.warns(UserWarning, match="Invalid plotting.backend"):
+            assert config.get_plotting_backend() == "terminal"
+
     @patch("h5forest.h5_forest.H5Forest")
     def test_unknown_plotting_section_reports_error(
         self, mock_h5forest_class, mock_home_dir

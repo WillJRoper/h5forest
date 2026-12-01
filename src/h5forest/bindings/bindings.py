@@ -52,6 +52,7 @@ from h5forest.bindings.normal_funcs import (
     window_leader_mode,
 )
 from h5forest.bindings.plot_funcs import (
+    close_plot_view,
     edit_plot,
     edit_plot_entry,
     exit_edit_plot,
@@ -438,6 +439,10 @@ class H5KeyBindings:
             f"{translate_key_label(self.quit_key)}/ESC → Close Help"
         )
 
+        self.close_plot_view_label = Label(
+            f"{translate_key_label(self.quit_key)}/ESC → Close Plot"
+        )
+
         # Shown while a y/n question is open
         self.prompt_answer_label = Label("y/n → Answer   ESC → Cancel")
 
@@ -660,6 +665,7 @@ class H5KeyBindings:
                 lambda: (
                     not self.app.flag_in_prompt
                     and not self.app.flag_help_visible
+                    and not self.app.flag_plot_view_visible
                     and filter_lambda()
                 )
             ),
@@ -754,6 +760,11 @@ class H5KeyBindings:
         help_open = Condition(lambda: self.app.flag_help_visible)
         for key in (self.help_key, self.quit_key, "escape"):
             self.app.kb.add(key, filter=help_open)(close_help)
+
+        # Likewise only these keys close the terminal plot view
+        plot_open = Condition(lambda: self.app.flag_plot_view_visible)
+        for key in (self.quit_key, "escape"):
+            self.app.kb.add(key, filter=plot_open)(close_plot_view)
 
     def _init_motion_bindings(self):
         """Initialise motion keybindings."""
@@ -1108,6 +1119,8 @@ class H5KeyBindings:
         # While the help page is open only its close keys apply
         if self.app.flag_help_visible:
             return DynamicLabelLayout([self.close_help_label])
+        if self.app.flag_plot_view_visible:
+            return DynamicLabelLayout([self.close_plot_view_label])
 
         # Initialise a list in which we will store the hotkey labels to show
         # Note that order matters here as it defines the order in which the

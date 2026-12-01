@@ -1,6 +1,6 @@
 # Plotting Mode
 
-Plotting Mode enables creation of scatter plots to visualize relationships between datasets. This mode provides tools for selecting data sources, configuring plot parameters, and generating `matplotlib` visualizations.
+Plotting Mode enables creation of scatter plots to visualize relationships between datasets. This mode provides tools for selecting data sources, configuring plot parameters, and drawing plots in the terminal or with `matplotlib`.
 
 ## Purpose
 
@@ -51,6 +51,19 @@ From Normal Mode, press **`p`** to enter Plotting Mode.
 4. Navigate to second dataset
 5. Press `y` to select y-axis dataset
 6. Press `p` to generate scatter plot
+
+## Terminal Plots
+
+By default (`plotting.backend: terminal`, see the
+[configuration](../configuration.md#2-plotting)) **`p`** draws the scatter
+plot inside h5forest, filling the screen. Points are drawn with braille
+characters in your terminal's own colours, using the axis labels and scales
+from the plot configuration, with the dataset paths as the title. The plot is
+redrawn to fit whenever the terminal is resized.
+
+While the plot is open other keys are ignored; press **`q`** or **`Esc`** to
+close it and return to where you were. Set `plotting.backend: matplotlib` to
+open a `matplotlib` window instead. Saving (**`P`**) always uses `matplotlib`.
 
 ## Configuration
 

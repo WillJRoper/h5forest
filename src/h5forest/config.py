@@ -593,6 +593,21 @@ class ConfigManager:
             options[option] = copy.deepcopy(value)
         return options
 
+    def get_plotting_backend(self) -> str:
+        """Return where plots are shown: ``terminal`` or ``matplotlib``.
+
+        An invalid value falls back to ``terminal`` with a warning, like the
+        other plotting options.
+        """
+        value = self.get("plotting.backend", "terminal")
+        if value not in ("terminal", "matplotlib"):
+            warnings.warn(
+                f"Invalid plotting.backend value {value!r}; "
+                "using default 'terminal'."
+            )
+            return "terminal"
+        return value
+
     @error_handler
     def is_vim_mode_enabled(self) -> bool:
         """Return whether vim mode is enabled.

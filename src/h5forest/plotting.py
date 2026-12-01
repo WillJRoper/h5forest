@@ -12,6 +12,7 @@ from pathlib import Path
 import h5py
 import matplotlib.pyplot as plt
 import numpy as np
+import plotext
 
 from h5forest.errors import error_handler
 from h5forest.node import chunk_slices
@@ -118,6 +119,9 @@ class Plotter:
             "dpi": save_config.get("dpi", 100),
             "bbox_inches": save_config.get("bbox_inches", "tight"),
         }
+
+        # Show plots in the terminal or in a Matplotlib window
+        self.backend = plotting_config.get("backend", "terminal")
 
         # Container for the plot parameters
         self.plot_params = {}
@@ -288,8 +292,10 @@ class Plotter:
         prepared = self._prepare(text, use_chunks)
         return prepared is not None and self._draw(text, prepared)
 
-    def _plot_in_background(self, text, use_chunks, then):
+    def _plot_in_background(self, text, use_chunks, then, draw=None):
         """Read data in a worker, then draw and call ``then`` on the UI thread.
+
+        ``draw`` replaces ``_draw`` (which builds the Matplotlib figure).
 
         Reading (possibly chunk by chunk) can take a long time, so it must
         not block the event loop: that would freeze the TUI and stop the
@@ -312,7 +318,9 @@ class Plotter:
             # Drop the result if the plotter was reset or re-pointed at new
             # data meanwhile. Validation failures return False with a
             # message already shown; then there is no figure to show/save.
-            if generation == self.generation and self._draw(text, prepared):
+            if generation == self.generation and (draw or self._draw)(
+                text, prepared
+            ):
                 then()
 
         @error_handler
@@ -436,6 +444,9 @@ class ScatterPlotter(Plotter):
         self.assignx_thread = None
         self.assigny_thread = None
 
+        # The data shown in the terminal plot view while it is open
+        self.terminal_plot = None
+
     @property
     def data_assigned(self):
         """Return whether data has been assigned."""
@@ -513,6 +524,68 @@ class ScatterPlotter(Plotter):
     def set_y_key(self, node, column=None):
         """Set the y-axis dataset (see ``_set_axis``)."""
         return self._set_axis("y", node, column)
+
+    def plot_and_show(self, text, use_chunks=False):
+        """Plot in the background, then show it in the terminal plot view.
+
+        With the matplotlib backend a Matplotlib window opens instead.
+        """
+        from h5forest.h5_forest import H5Forest
+
+        if self.backend == "matplotlib":
+            super().plot_and_show(text, use_chunks)
+            return
+        self._plot_in_background(
+            text, use_chunks, H5Forest().open_plot_view, draw=self._keep
+        )
+
+    def _keep(self, text, prepared):
+        """Keep the prepared data for the terminal plot view (UI thread)."""
+        from h5forest.h5_forest import H5Forest
+
+        x = np.concatenate([x for x, _ in prepared])
+        y = np.concatenate([y for _, y in prepared])
+        # plotext cannot place non-finite points (it raises mid-render)
+        finite = np.isfinite(x) & np.isfinite(y)
+        if not finite.any():
+            H5Forest().print("Cannot plot: no finite (x, y) points")
+            return False
+        self.terminal_plot = (text, x[finite], y[finite])
+        self._rendered = (None, "")
+        return True
+
+    def render(self, width, height):
+        """Return the kept scatter plot as ANSI text of the given size.
+
+        Called on every render of the plot view (UI thread only: plotext's
+        figure is shared state). Drawing many points is slow, so the result
+        is reused until the size changes.
+        """
+        # ponytail: plotext costs ~10s per million points on each rebuild;
+        # thin the data to one point per braille dot if that bites
+        if self._rendered[0] == (width, height):
+            return self._rendered[1]
+
+        text, x, y = self.terminal_plot
+        rows = [row.split(": ")[1].strip() for row in text.split("\n")[:6]]
+        x_key, y_key, x_label, y_label, x_scale, y_scale = rows
+
+        # The panel, not the terminal, bounds the plot. The colorless theme
+        # emits no colour codes at all, so the terminal's own foreground and
+        # background show through
+        plotext.terminal.limit(False, False)
+        fig = plotext.figure
+        fig.clear()
+        fig.plot_size(width, height)
+        fig.theme("colorless")
+        fig.draw(fig.signal(x, y, marker="braille"))
+        fig.ruler("x").scale(x_scale)
+        fig.ruler("y").scale(y_scale)
+        fig.label(x_label, "x")
+        fig.label(y_label, "y")
+        fig.title(f"{y_key} vs {x_key}")
+        self._rendered = ((width, height), str(fig.build()))
+        return self._rendered[1]
 
     def reset(self):
         """Reset the plotting text."""
