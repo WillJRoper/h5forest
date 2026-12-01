@@ -22,6 +22,10 @@ import numpy as np
 from h5forest.errors import handle_plugins
 from h5forest.progress import ProgressBar
 
+# Root children read synchronously when a file is opened (comfortably more
+# than fit on screen); any more are loaded in the background
+ROOT_PRELOAD = 1000
+
 
 def chunk_slices(shape, chunks):
     """Yield a tuple of slices selecting each chunk of a dataset in turn.
@@ -210,8 +214,12 @@ class Node:
         self.is_under_cursor = False
 
         # Start with the root node open
+        # Only the first ROOT_PRELOAD root children are read now so files
+        # with huge numbers of root groups open quickly; H5Forest loads the
+        # rest in the background (see Tree.append_root_children)
+        self.unloaded_keys = []
         if self.depth == 0:
-            self.open_node()
+            self.open_node(limit=ROOT_PRELOAD)
 
     @property
     def attrs(self):
@@ -276,25 +284,56 @@ class Node:
 
         return out
 
-    def open_node(self):
-        """Open the node of the HDF5 file."""
+    def _make_child(self, group, key):
+        """Return the child Node for ``key`` of the open h5py ``group``."""
+        # A dangling soft link or missing external file cannot be opened;
+        # show the link itself rather than aborting the expansion half way
+        try:
+            child = group[key]
+        except (KeyError, OSError):
+            child = group.get(key, getlink=True)
+        return Node(key, child, self.filepath, parent=self)
+
+    def open_node(self, limit=None):
+        """Open the node of the HDF5 file.
+
+        Args:
+            limit (int, optional):
+                Load at most this many children now. The keys of the rest
+                are kept in ``unloaded_keys`` for ``load_remaining_children``.
+        """
         if self.is_dataset:
             raise ValueError("Cannot open a dataset as a group.")
 
+        self.unloaded_keys = []
+        if self.nr_child == 0:
+            return
         with h5py.File(self.filepath, "r") as hdf:
-            if self.nr_child > 0:
-                group = hdf[self.path]
-                for key in group.keys():
-                    # A dangling soft link or missing external file cannot be
-                    # opened; show the link itself rather than aborting the
-                    # expansion half way through
-                    try:
-                        child = group[key]
-                    except (KeyError, OSError):
-                        child = group.get(key, getlink=True)
-                    self.children.append(
-                        Node(key, child, self.filepath, parent=self)
-                    )
+            group = hdf[self.path]
+            keys = list(group.keys())
+            if limit is not None:
+                keys, self.unloaded_keys = keys[:limit], keys[limit:]
+            self.children.extend(self._make_child(group, key) for key in keys)
+
+    def load_remaining_children(self, batch_size):
+        """Build the children ``open_node(limit=...)`` left unloaded.
+
+        Yields lists of at most ``batch_size`` new Nodes. They are *not*
+        attached to this node; the caller does that (on the UI thread), so
+        this generator can safely run in a worker thread.
+
+        Args:
+            batch_size (int):
+                The number of children per batch.
+        """
+        keys, self.unloaded_keys = self.unloaded_keys, []
+        with h5py.File(self.filepath, "r") as hdf:
+            group = hdf[self.path]
+            for start in range(0, len(keys), batch_size):
+                yield [
+                    self._make_child(group, key)
+                    for key in keys[start : start + batch_size]
+                ]
 
     def close_node(self):
         """Close the node of the HDF5 file."""

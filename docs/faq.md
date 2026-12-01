@@ -91,7 +91,7 @@ h5dump -H /path/to/your/file.h5
 
 ### Q: Large files are slow to open
 
-**A:** For now, if you have a large number of Groups at the root level this is expected behavior. We do plan to introduce asynchronous tree construction in a future release to address this.
+**A:** Files with huge numbers of root-level groups now open straight away: `h5forest` reads the first 1000 root groups immediately and loads the rest in the background, adding them to the bottom of the tree as they arrive (for 100,000 groups this takes a few seconds, during which the interface may feel a little sluggish). Expanding a group with many thousands of children still reads them all at once.
 
 ## Navigation and Interface
 

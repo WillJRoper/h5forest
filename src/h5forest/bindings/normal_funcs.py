@@ -13,6 +13,7 @@ import subprocess
 from prompt_toolkit.document import Document
 
 from h5forest.errors import error_handler
+from h5forest.node import ROOT_PRELOAD
 
 
 def exit_app(event):
@@ -123,11 +124,13 @@ def restore_tree_to_initial(event):
     for child in app.tree.root.children:
         child.close_node()
 
-    # Clear the root's children list
+    # Clear the root's children list (and invalidate any background load)
     app.tree.root.children = []
+    app.tree.root_generation += 1
 
-    # Reopen just the root level to restore initial state
-    app.tree.root.open_node()
+    # Reopen just the root level to restore initial state, loading any
+    # children beyond the first batch in the background as at start-up
+    app.tree.root.open_node(limit=ROOT_PRELOAD)
 
     # Rebuild tree from root - shows tree as when first opened
     tree_text = app.tree.get_tree_text()
@@ -137,6 +140,7 @@ def restore_tree_to_initial(event):
         Document(text=tree_text, cursor_position=0),
         bypass_readonly=True,
     )
+    app.load_root_in_background()
 
     # Invalidate to refresh display
     event.app.invalidate()

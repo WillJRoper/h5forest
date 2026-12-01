@@ -35,6 +35,9 @@ from h5forest.styles import style
 from h5forest.tree import Tree, TreeProcessor
 from h5forest.utils import DynamicTitle, get_window_size
 
+# Root children appended per UI update when loading in the background
+ROOT_LOAD_BATCH = 1000
+
 
 class H5Forest:
     """The main application for the HDF5 Forest.
@@ -204,6 +207,8 @@ class H5Forest:
         self.mini_buffer_content = None
         # A message that arrived while the user was typing in the mini buffer
         self._pending_message = None
+        # Thread loading root children beyond ROOT_PRELOAD (large files)
+        self._root_loader = None
         self.progress_bar_content = None
         self.plot_content = None
         self.hist_content = None
@@ -254,7 +259,59 @@ class H5Forest:
 
     def run(self):
         """Run the application."""
-        self.app.run()
+        try:
+            self.app.run(pre_run=self.load_root_in_background)
+        finally:
+            self.stop_root_loader()
+
+    def stop_root_loader(self):
+        """Stop a background root load and wait for it to finish.
+
+        A daemon thread frozen part way through an h5py call at interpreter
+        shutdown deadlocks HDF5's own clean up, so quitting while a large
+        file is still loading would hang without this.
+        """
+        self.tree.root_generation += 1
+        if self._root_loader is not None:
+            self._root_loader.join(timeout=5)
+            self._root_loader = None
+
+    def load_root_in_background(self):
+        """Load the root children skipped at start-up without blocking.
+
+        Files can have hundreds of thousands of root groups. Only the first
+        ``ROOT_PRELOAD`` are read when the tree is built; the rest are read
+        here in a worker thread and appended in batches on the UI thread.
+        Must be called with the event loop running.
+        """
+        tree = self.tree
+        if not tree.root.unloaded_keys:
+            return
+        generation = tree.root_generation
+        batches = tree.root.load_remaining_children(ROOT_LOAD_BATCH)
+
+        def append(nodes):
+            # Skip if the root was collapsed or rebuilt since we started
+            if generation != tree.root_generation:
+                return
+            if tree.append_root_children(nodes):
+                self.set_cursor_position(
+                    tree.tree_text, self.tree_buffer.cursor_position
+                )
+
+        @error_handler
+        def work():
+            try:
+                for nodes in batches:
+                    if generation != tree.root_generation:
+                        return
+                    self.call_in_ui(append, nodes)
+            finally:
+                # Close the file the generator holds open, in this thread
+                batches.close()
+
+        self._root_loader = threading.Thread(target=work, daemon=True)
+        self._root_loader.start()
 
     @property
     def current_row(self):

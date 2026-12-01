@@ -185,3 +185,74 @@ def test_message_while_typing_waits_until_input_done(temp_h5_file):
     app = _run(temp_h5_file, start, "abc\r")
     assert got == ["abc"]
     assert app.mini_buffer_content.text == "background result"
+
+
+def test_large_root_loads_in_background(tmp_path):
+    """Only the first root groups load up front; the rest stream in."""
+    import h5py
+
+    path = tmp_path / "many.h5"
+    with h5py.File(path, "w") as hdf:
+        for i in range(50):
+            hdf.create_group(f"g{i:02d}")
+
+    state = {}
+
+    def start(app):
+        state["initial"] = len(app.tree.nodes_by_row)
+        app.set_cursor_position(app.tree.tree_text, 3 * 5)  # row 3
+        state["row"] = app.current_row
+        app.load_root_in_background()
+
+        def wait():
+            if len(app.tree.nodes_by_row) == 51:
+                app.app.exit()
+            else:
+                app.app.loop.call_later(0.01, wait)
+
+        wait()
+
+    with (
+        patch("h5forest.node.ROOT_PRELOAD", 10),
+        patch("h5forest.h5_forest.ROOT_LOAD_BATCH", 7),
+    ):
+        app = _run(str(path), start, "")
+
+    assert state["initial"] == 11  # root + first 10 groups
+    names = [n.name for n in app.tree.nodes_by_row[1:]]
+    assert names == [f"g{i:02d}" for i in range(50)]
+    assert app.tree_buffer.text == app.tree.tree_text
+    assert app.current_row == state["row"]  # cursor did not jump
+
+
+def test_quitting_mid_load_stops_the_loader(tmp_path):
+    """run() joins the background root loader so exit cannot deadlock."""
+    import h5py
+
+    from h5forest.h5_forest import H5Forest
+
+    path = tmp_path / "many.h5"
+    with h5py.File(path, "w") as hdf:
+        for i in range(200):
+            hdf.create_group(f"g{i:03d}")
+
+    seen = {}
+    with (
+        create_pipe_input() as inp,
+        create_app_session(input=inp, output=DummyOutput()),
+        patch("h5forest.node.ROOT_PRELOAD", 10),
+        patch("h5forest.h5_forest.ROOT_LOAD_BATCH", 1),
+        patch("h5forest.h5_forest.get_window_size", return_value=(40, 120)),
+    ):
+        app = H5Forest(str(path))
+
+        def quit_now():
+            seen["loader"] = app._root_loader
+            app.app.exit()
+
+        app.app.pre_run_callables.append(quit_now)
+        app.run()
+
+    assert seen["loader"] is not None
+    assert not seen["loader"].is_alive()
+    assert app._root_loader is None

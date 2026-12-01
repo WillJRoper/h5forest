@@ -119,6 +119,11 @@ class Tree:
         # Store filtered node rows for search navigation
         self.filtered_node_rows = []
 
+        # Bumped whenever the root's children are thrown away, so a
+        # background load of the remaining root children can tell its
+        # results are stale (see H5Forest.load_root_in_background)
+        self.root_generation = 0
+
     @property
     def length(self):
         """Return the length of the tree text."""
@@ -129,43 +134,15 @@ class Tree:
         """Return the height of the tree text."""
         return len(self.nodes_by_row)
 
-    def _get_tree_text_recursive(self, current_node, text, nodes_by_row):
-        """
-        Parse the open nodes to produce the text tree representation.
-
-        This will recurse through the open nodes constructing the output.
-
-        Args:
-            current_node (Node):
-                The current node to parse.
-            text (str):
-                The current text representation of the tree.
-            nodes_by_row (list):
-                A list containing the nodes where the index is the row
-                they are on in the text representation.
-
-        Returns:
-            str:
-                The text representation of the tree.
-            list:
-                A list containing the nodes where the index is the row
-                they are on in the text representation.
-        """
-        # Add this nodes representation
-        text += f"{current_node.to_tree_text()}\n"
-
-        # Append this node to the by row list
-        nodes_by_row.append(current_node)
-
-        # And include any children
-        for child in current_node.children:
-            text, nodes_by_row = self._get_tree_text_recursive(
-                child,
-                text,
-                nodes_by_row,
-            )
-
-        return text, nodes_by_row
+    def _visible_nodes(self):
+        """Yield the open nodes in display order (depth first)."""
+        # Iterative rather than recursive: deep files cannot hit the
+        # recursion limit, and nothing is re-copied per level
+        stack = [self.root]
+        while stack:
+            node = stack.pop()
+            yield node
+            stack.extend(reversed(node.children))
 
     def get_tree_text(self):
         """
@@ -180,22 +157,52 @@ class Tree:
             str:
                 The text representation of the tree.
         """
-        text = ""
-        nodes_by_row = []
-        text, nodes_by_row = self._get_tree_text_recursive(
-            self.root,
-            text,
-            nodes_by_row,
+        # Build a list of lines and join once; growing one string with +=
+        # was quadratic and took seconds for files with 100k+ root groups
+        self.nodes_by_row = list(self._visible_nodes())
+        self.tree_text_split = [
+            node.to_tree_text() for node in self.nodes_by_row
+        ]
+        self.tree_text = "\n".join(self.tree_text_split) + "\n"
+        self.tree_text_split.append("")
+
+        return self.tree_text
+
+    def append_root_children(self, nodes):
+        """Attach root children that were loaded in the background.
+
+        Root children always come last in display order, so new rows are
+        appended to the end of the tree. While a search filter is shown they
+        go into the saved unfiltered state instead, appearing on restore.
+
+        Args:
+            nodes (list):
+                The new root child Nodes.
+
+        Returns:
+            bool:
+                Whether the displayed tree text changed.
+        """
+        self.root.children.extend(nodes)
+        lines = [node.to_tree_text() for node in nodes]
+
+        filtered = self.original_tree_text is not None
+        rows = self.original_nodes_by_row if filtered else self.nodes_by_row
+        split = (
+            self.original_tree_text_split if filtered else self.tree_text_split
         )
 
-        # Store the nodes by row
-        self.nodes_by_row = nodes_by_row
+        rows.extend(nodes)
+        # Keep the trailing empty line (the text ends with a newline)
+        end = len(split) - 1 if split and split[-1] == "" else len(split)
+        split[end:end] = lines
+        text = "\n".join(split)
 
-        # Store the tree text
+        if filtered:
+            self.original_tree_text = text
+            return False
         self.tree_text = text
-        self.tree_text_split = text.split("\n")
-
-        return text
+        return True
 
     def update_tree_text(self, parent, current_row):
         """
@@ -240,6 +247,8 @@ class Tree:
         """
         # Close the node itself
         node.close_node()
+        if node is self.root:
+            self.root_generation += 1
 
         # Now we need to remove all the children from the tree, these have
         # already been closed recursively by the call to `close_node` above
