@@ -216,6 +216,23 @@ class DynamicLabelLayout:
             self.labels() if callable(self.labels) else self.labels
         )
 
+        # prompt_toolkit asks for the container many times per key press and
+        # redraw (every layout walk); only rebuild when something changed
+        key = (
+            available_width,
+            tuple(self._get_label_text(label) for label in current_labels),
+        )
+        if key == getattr(self, "_cache_key", None):
+            return self._cache_container
+        self._cache_key = key
+        self._cache_container = self._build_container(
+            current_labels, available_width
+        )
+        return self._cache_container
+
+    def _build_container(self, current_labels, available_width):
+        """Build the rows of padded labels (see ``__pt_container__``)."""
+
         # Temporarily store current labels for distribution
         original_labels = self.labels
         self.labels = current_labels

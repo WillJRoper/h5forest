@@ -1215,3 +1215,25 @@ class TestDynamicLabelLayoutPadding:
                     f"were not executed. "
                     f"All row counts: {row_counts}"
                 )
+
+
+class TestDynamicLabelLayoutCache:
+    """The hotkey layout is rebuilt only when it would look different."""
+
+    def test_same_width_and_labels_reuse_container(self):
+        layout = DynamicLabelLayout([Label("A"), Label("B")])
+        with patch("h5forest.utils.get_window_size", return_value=(24, 80)):
+            first = layout.__pt_container__()
+            assert layout.__pt_container__() is first
+
+    def test_width_or_label_change_rebuilds(self):
+        label = Label("A")
+        layout = DynamicLabelLayout([label])
+        with patch("h5forest.utils.get_window_size", return_value=(24, 80)):
+            first = layout.__pt_container__()
+        with patch("h5forest.utils.get_window_size", return_value=(24, 40)):
+            second = layout.__pt_container__()
+        assert second is not first
+        label.text = "changed"
+        with patch("h5forest.utils.get_window_size", return_value=(24, 40)):
+            assert layout.__pt_container__() is not second

@@ -1098,8 +1098,14 @@ class H5Forest:
 
     def update_hotkeys_panel(self):
         """Update the hotkeys panel to reflect current focus and state."""
-        # Reconstruct the hotkeys panel with fresh label layouts
-        self.hotkeys_frame.body = self.bindings.get_current_hotkeys()
+        # This runs on every redraw: only swap the panel when the set of
+        # hotkeys changed, so the cached layout is reused otherwise
+        hotkeys = self.bindings.get_current_hotkeys()
+        current = getattr(self.hotkeys_frame.body, "labels", None)
+        if current is None or [id(x) for x in current] != [
+            id(x) for x in hotkeys.labels
+        ]:
+            self.hotkeys_frame.body = hotkeys
 
     def update_mode_title(self):
         """Update the mode title based on the current mode."""

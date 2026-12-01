@@ -1476,3 +1476,19 @@ def test_layout_widths_follow_terminal_resize(temp_h5_file):
             app.tree_frame.__pt_container__().preferred_width(200).preferred
             == 60
         )
+
+
+def test_hotkey_panel_kept_when_hotkeys_unchanged(temp_h5_file):
+    """Redraws reuse the hotkey panel unless the set of hotkeys changes."""
+    from h5forest.h5_forest import H5Forest
+
+    app = H5Forest(temp_h5_file)
+    app.update_hotkeys_panel()
+    panel = app.hotkeys_frame.body
+    app.update_hotkeys_panel()
+    assert app.hotkeys_frame.body is panel
+
+    app._flag_normal_mode = False
+    app._flag_dataset_mode = True
+    app.update_hotkeys_panel()
+    assert app.hotkeys_frame.body is not panel
