@@ -57,6 +57,33 @@ def _dots(fraction, cells, per_cell):
     return (position * per_cell).astype(np.intp)  # truncation is floor here
 
 
+def _terminal_figure(width, height):
+    """Return plotext's figure, cleared and sized for a terminal plot.
+
+    The panel, not the terminal, bounds the plot. The colorless theme emits
+    no colour codes at all, so the terminal's own foreground and background
+    show through.
+    """
+    plotext.terminal.limit(False, False)
+    fig = plotext.figure
+    fig.clear()
+    fig.plot_size(width, height)
+    fig.theme("colorless")
+    return fig
+
+
+def _log_ticks(lo, hi, offset=0):
+    """Tick a log10 axis drawn linearly: the decades in [lo, hi], or three
+    evenly spaced ticks when fewer than two decades fit.
+
+    Returns the tick positions (shifted by -offset) and their labels.
+    """
+    ticks = np.arange(np.ceil(lo), np.floor(hi) + 1)
+    if ticks.size < 2:
+        ticks = np.linspace(lo, hi, 3)
+    return list(ticks - offset), [f"{10**t:.3g}" for t in ticks]
+
+
 class PlotThread(threading.Thread):
     """A plotting worker that hands failures back to its caller.
 
@@ -147,6 +174,9 @@ class Plotter:
 
         # Show plots in the terminal or in a Matplotlib window
         self.backend = plotting_config.get("backend", "terminal")
+
+        # The data shown in the terminal plot view while it is open
+        self.terminal_plot = None
 
         # Container for the plot parameters
         self.plot_params = {}
@@ -371,7 +401,9 @@ class Plotter:
 
     def plot_and_show(self, text, use_chunks=False):
         """
-        Plot the data (in the background) and show the plot.
+        Plot in the background, then show it in the terminal plot view.
+
+        With the matplotlib backend a Matplotlib window opens instead.
 
         Args:
             text (str):
@@ -379,7 +411,17 @@ class Plotter:
             use_chunks (bool):
                 Whether to use chunked processing.
         """
-        self._plot_in_background(text, use_chunks, self.show)
+        from h5forest.h5_forest import H5Forest
+
+        if self.backend == "matplotlib":
+            self._plot_in_background(text, use_chunks, self.show)
+            return
+        self._plot_in_background(
+            text,
+            use_chunks,
+            lambda: H5Forest().open_plot_view(self),
+            draw=self._keep,
+        )
 
     def plot_and_save(self, text, use_chunks=False):
         """
@@ -469,9 +511,6 @@ class ScatterPlotter(Plotter):
         self.assignx_thread = None
         self.assigny_thread = None
 
-        # The data shown in the terminal plot view while it is open
-        self.terminal_plot = None
-
     @property
     def data_assigned(self):
         """Return whether data has been assigned."""
@@ -550,20 +589,6 @@ class ScatterPlotter(Plotter):
         """Set the y-axis dataset (see ``_set_axis``)."""
         return self._set_axis("y", node, column)
 
-    def plot_and_show(self, text, use_chunks=False):
-        """Plot in the background, then show it in the terminal plot view.
-
-        With the matplotlib backend a Matplotlib window opens instead.
-        """
-        from h5forest.h5_forest import H5Forest
-
-        if self.backend == "matplotlib":
-            super().plot_and_show(text, use_chunks)
-            return
-        self._plot_in_background(
-            text, use_chunks, H5Forest().open_plot_view, draw=self._keep
-        )
-
     def _keep(self, text, prepared):
         """Keep the prepared data for the terminal plot view (UI thread)."""
         from h5forest.h5_forest import H5Forest
@@ -594,14 +619,7 @@ class ScatterPlotter(Plotter):
         rows = [row.split(": ")[1].strip() for row in text.split("\n")[:6]]
         x_key, y_key, x_label, y_label, x_scale, y_scale = rows
 
-        # The panel, not the terminal, bounds the plot. The colorless theme
-        # emits no colour codes at all, so the terminal's own foreground and
-        # background show through
-        plotext.terminal.limit(False, False)
-        fig = plotext.figure
-        fig.clear()
-        fig.plot_size(width, height)
-        fig.theme("colorless")
+        fig = _terminal_figure(width, height)
         fig.ruler("x").scale(x_scale)
         fig.ruler("y").scale(y_scale)
         fig.label(x_label, "x")
@@ -1174,6 +1192,53 @@ class HistogramPlotter(Plotter):
             return False
 
         return True
+
+    def _keep(self, text, prepared):
+        """Keep the histogram for the terminal plot view (UI thread)."""
+        self.terminal_plot = (text, self.hist.copy(), self.bin_edges.copy())
+        self._rendered = (None, "")
+        return True
+
+    def render(self, width, height):
+        """Return the kept histogram as ANSI text of the given size.
+
+        UI thread only, like ``ScatterPlotter.render``. The result is reused
+        until the size changes.
+        """
+        if self._rendered[0] == (width, height):
+            return self._rendered[1]
+
+        text, hist, edges = self.terminal_plot
+        rows = [row.split(": ")[1].strip() for row in text.split("\n")[:5]]
+        key, _, x_label, x_scale, y_scale = rows
+
+        fig = _terminal_figure(width, height)
+        fig.label(x_label, "x")
+        fig.label("N", "y")
+        fig.title(key)
+
+        # plotext bars are drawn on linear axes (its log axes would size
+        # them wrongly and cannot place their zero base), so log scales are
+        # drawn as log10 values with ticks labelled in the original units.
+        # Drawing bars resets the ticks, so they are set afterwards
+        ticks = {}
+        if x_scale == "log":
+            edges = np.log10(edges)
+            ticks["x"] = _log_ticks(edges[0], edges[-1])
+        if y_scale == "log":
+            logged = np.log10(
+                hist, where=hist > 0, out=np.full(hist.shape, np.nan)
+            )
+            # Rest the bars just below the smallest count so it still shows
+            base = np.nanmin(logged) - 0.3
+            hist = np.nan_to_num(logged - base)
+            ticks["y"] = _log_ticks(base, np.nanmax(logged), base)
+
+        fig.draw(fig.bar((edges[1:] + edges[:-1]) / 2, hist, width=1))
+        for axis, (positions, labels) in ticks.items():
+            fig.ruler(axis).ticks(positions, labels)
+        self._rendered = ((width, height), str(fig.build()))
+        return self._rendered[1]
 
     def reset(self):
         """Reset the histogram."""

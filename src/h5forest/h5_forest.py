@@ -703,7 +703,7 @@ class H5Forest:
 
         # The terminal plot view, drawn to fit whatever size it is given
         self.plot_view_content = Window(
-            PlotControl(self.scatter_plotter.render)
+            PlotControl(lambda w, h: self.plot_view_plotter.render(w, h))
         )
 
     def set_cursor_position(self, text, new_cursor_pos):
@@ -1163,8 +1163,10 @@ class H5Forest:
         # Update the app
         get_app().invalidate()
 
-    def open_plot_view(self):
-        """Show the terminal plot view, remembering where focus was."""
+    def open_plot_view(self, plotter):
+        """Show plotter's plot in the terminal plot view, remembering where
+        focus was."""
+        self.plot_view_plotter = plotter
         self._focus_before_plot_view = self.app.layout.current_window
         self.flag_plot_view_visible = True
         self.shift_focus(self.plot_view_content)
@@ -1172,7 +1174,7 @@ class H5Forest:
     def close_plot_view(self):
         """Close the plot view, dropping its data and restoring focus."""
         self.flag_plot_view_visible = False
-        self.scatter_plotter.terminal_plot = None
+        self.plot_view_plotter.terminal_plot = None
         self.shift_focus(self._focus_before_plot_view)
 
     def prompt_letter(self, prompt, on_letter):

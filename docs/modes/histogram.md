@@ -70,7 +70,11 @@ From Normal Mode, press **`H`** to enter Histogram Mode.
 **Show Histogram** (**`h`**)
 
 - Computes histogram using current configuration
-- Displays histogram in an external window (using `matplotlib`)
+- Draws the histogram inside h5forest, filling the screen, in your
+  terminal's own colours. Log scales are labelled in the data's own units.
+  Press **`q`** or **`Esc`** to close it (other keys are ignored meanwhile)
+- With `plotting.backend: matplotlib` it opens a `matplotlib` window instead
+  (see the [configuration](../configuration.md#2-plotting))
 
 **Save Histogram** (**`H`**)
 

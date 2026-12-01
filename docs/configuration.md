@@ -86,11 +86,12 @@ plotting:
     bbox_inches: tight
 ```
 
-`backend` chooses where scatter plots (`p` in Plotting Mode) are shown:
-`terminal` (the default) draws them inside h5forest in your terminal's own
-colours, while `matplotlib` opens a `matplotlib` window. Saved plots and
-histograms always use `matplotlib`. The `figure` and `scatter` appearance
-options below apply to `matplotlib` plots only.
+`backend` chooses where scatter plots (`p` in Plotting Mode) and histograms
+(`h` in Histogram Mode) are shown: `terminal` (the default) draws them inside
+h5forest in your terminal's own colours, while `matplotlib` opens a
+`matplotlib` window. Saved plots always use `matplotlib`. The `figure`,
+`scatter` and `histogram` appearance options below apply to `matplotlib`
+plots only (the terminal backend uses the bin count).
 
 Colors and line/marker styles accept values understood by `matplotlib`. A
 `null` value leaves that setting at the `matplotlib` default. Setting

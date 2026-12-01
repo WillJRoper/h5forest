@@ -7,6 +7,7 @@ from unittest.mock import Mock, patch
 
 import h5py
 import numpy as np
+import plotext
 import pytest
 
 from h5forest.plotting import (
@@ -258,7 +259,7 @@ class TestPlotter:
     @patch("h5forest.plotting.plt.show")
     def test_plot_and_show(self, mock_show):
         """Data is prepared in the worker, drawn and shown on the UI side."""
-        plotter = Plotter()
+        plotter = Plotter({"backend": "matplotlib"})
         plotter._prepare = Mock(return_value="data")
         plotter._draw = Mock(return_value=True)
 
@@ -272,7 +273,7 @@ class TestPlotter:
     @patch("h5forest.plotting.plt.show")
     def test_plot_and_show_skips_incomplete_plot(self, mock_show):
         """Validation failures never open an empty figure."""
-        plotter = Plotter()
+        plotter = Plotter({"backend": "matplotlib"})
         plotter._prepare = Mock(return_value=None)
         plotter._draw = Mock(return_value=True)
         with inline_background():
@@ -288,7 +289,7 @@ class TestPlotter:
     @patch("h5forest.plotting.plt.show")
     def test_plot_and_show_catches_worker_error(self, mock_show):
         """Errors in the worker are reported, not raised."""
-        plotter = Plotter()
+        plotter = Plotter({"backend": "matplotlib"})
         plotter._prepare = Mock(side_effect=ValueError("worker failed"))
 
         with inline_background() as forest:
@@ -303,7 +304,7 @@ class TestPlotter:
         import threading
 
         release = threading.Event()
-        plotter = Plotter()
+        plotter = Plotter({"backend": "matplotlib"})
         plotter._prepare = Mock(side_effect=lambda *a: release.wait(5))
         plotter._draw = Mock(return_value=False)
 
@@ -2021,7 +2022,7 @@ class TestPlotterIntegration:
         mock_window_size.return_value = (24, 80)
 
         # Create plotter
-        plotter = HistogramPlotter()
+        plotter = HistogramPlotter({"backend": "matplotlib"})
 
         # Create mock node to avoid ProgressBar issues
         node = Mock()
@@ -2355,7 +2356,7 @@ class TestBackgroundPlotGuards:
     """Second review: one plot at a time, stale results dropped."""
 
     def test_busy_while_preparing_and_cleared_after(self):
-        plotter = Plotter()
+        plotter = Plotter({"backend": "matplotlib"})
         seen = {}
         plotter._prepare = Mock(
             side_effect=lambda *a: seen.setdefault("busy", plotter.busy)
@@ -2367,7 +2368,7 @@ class TestBackgroundPlotGuards:
         assert plotter.busy is False
 
     def test_busy_cleared_when_prepare_fails(self):
-        plotter = Plotter()
+        plotter = Plotter({"backend": "matplotlib"})
         plotter._prepare = Mock(side_effect=ValueError("boom"))
         with inline_background():
             plotter.plot_and_show("text")
@@ -2448,7 +2449,7 @@ class TestTerminalScatter:
             inline_background() as forest,
         ):
             plotter.plot_and_show("text")
-        forest.open_plot_view.assert_called_once()
+        forest.open_plot_view.assert_called_once_with(plotter)
         mock_show.assert_not_called()
         assert plotter.fig is None
         assert plotter.terminal_plot[0] == "text"
@@ -2559,3 +2560,66 @@ class TestTerminalScatter:
         plotter._keep(self.TEXT.format("linear", "linear"), [(x, y)])
         thinned = plotext.uncolorize(plotter.render(40, 10))
         assert thinned == self._every_point(x, y, (40, 10))
+
+
+class TestTerminalHistogram:
+    """The terminal backend draws histograms with plotext bars."""
+
+    TEXT = (
+        "data:        /mass\n"
+        "nbins:       20\n"
+        "x-label:     Mass\n"
+        "x-scale:     {}\n"
+        "y-scale:     {}\n"
+    )
+
+    @staticmethod
+    def _kept(x_scale="linear", y_scale="linear"):
+        plotter = HistogramPlotter()
+        if x_scale == "log":
+            plotter.bin_edges = np.logspace(-2, 2, 21)
+        else:
+            plotter.bin_edges = np.linspace(0.0, 20.0, 21)
+        plotter.hist = np.array([0, 1, 10, 100, 1000] * 4)
+        plotter._keep(
+            TestTerminalHistogram.TEXT.format(x_scale, y_scale), True
+        )
+        return plotter
+
+    def test_plot_and_show_opens_the_plot_view(self):
+        """The terminal backend keeps the counts and opens the view."""
+        plotter = self._kept()
+        plotter._prepare = Mock(return_value=True)
+        with inline_background() as forest:
+            plotter.plot_and_show("text")
+        forest.open_plot_view.assert_called_once_with(plotter)
+        assert plotter.fig is None
+        assert plotter.terminal_plot[0] == "text"
+
+    def test_render_linear(self):
+        """Bars, title and labels, reused until the size changes."""
+        plotter = self._kept()
+        first = plotter.render(60, 15)
+        assert plotter.render(60, 15) is first
+        text = plotext.uncolorize(first)
+        assert "/mass" in text and "Mass" in text and "█" in text
+        assert (
+            len(plotext.uncolorize(plotter.render(40, 10)).splitlines()) == 10
+        )
+
+    def test_render_log_scales_label_decades(self):
+        """Log axes are labelled in the original units, by decade."""
+        text = plotext.uncolorize(self._kept("log", "log").render(70, 20))
+        lines = text.splitlines()
+        y_ticks = {line.split("┤")[0].strip() for line in lines if "┤" in line}
+        assert {"1", "10", "100", "1e+03"} <= y_ticks
+        x_ticks = lines[-2].split()
+        assert {"0.01", "0.1", "1", "10", "100"} <= set(x_ticks)
+
+    def test_log_ticks_fall_back_inside_one_decade(self):
+        """With under two decades in range, three even ticks are used."""
+        from h5forest.plotting import _log_ticks
+
+        positions, labels = _log_ticks(0.1, 0.5, offset=0.1)
+        np.testing.assert_allclose(positions, [0.0, 0.2, 0.4])
+        assert labels == ["1.26", "2", "3.16"]
