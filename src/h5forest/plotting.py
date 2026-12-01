@@ -32,6 +32,31 @@ def _index(rows, column):
     return rows if column is None else (rows, column)
 
 
+def _fraction(values, scale, flip=False):
+    """Place values along a plotext 6 axis: 0 at its start, 1 at its end.
+
+    The limits are the data extremes and the y-axis runs downwards.
+    """
+    if scale == "log":
+        values = np.log10(values)
+    lo, hi = values.min(), values.max()
+    if flip:
+        lo, hi = hi, lo
+    return (values - lo) / ((hi - lo) or 1)
+
+
+def _dots(fraction, cells, per_cell):
+    """Number the braille dot plotext lights for each axis fraction.
+
+    plotext 6 maps the axis to half a character, plus a hair, inside each
+    end of the canvas (its ``rescale_element``) and lights the dot at
+    ``floor(position * per_cell)``.
+    """
+    left, right = 0.5016585662, 0.501516152
+    position = left + (cells - left - right) * fraction
+    return (position * per_cell).astype(np.intp)  # truncation is floor here
+
+
 class PlotThread(threading.Thread):
     """A plotting worker that hands failures back to its caller.
 
@@ -552,17 +577,16 @@ class ScatterPlotter(Plotter):
             return False
         self.terminal_plot = (text, x[finite], y[finite])
         self._rendered = (None, "")
+        self._fractions = None
         return True
 
     def render(self, width, height):
         """Return the kept scatter plot as ANSI text of the given size.
 
         Called on every render of the plot view (UI thread only: plotext's
-        figure is shared state). Drawing many points is slow, so the result
-        is reused until the size changes.
+        figure is shared state). The result is reused until the size
+        changes.
         """
-        # ponytail: plotext costs ~10s per million points on each rebuild;
-        # thin the data to one point per braille dot if that bites
         if self._rendered[0] == (width, height):
             return self._rendered[1]
 
@@ -578,12 +602,28 @@ class ScatterPlotter(Plotter):
         fig.clear()
         fig.plot_size(width, height)
         fig.theme("colorless")
-        fig.draw(fig.signal(x, y, marker="braille"))
         fig.ruler("x").scale(x_scale)
         fig.ruler("y").scale(y_scale)
         fig.label(x_label, "x")
         fig.label(y_label, "y")
         fig.title(f"{y_key} vs {x_key}")
+
+        # plotext takes ~10s per million points, so it only gets one point
+        # per braille dot it would light. The extreme points alone fix the
+        # limits, ticks and so the canvas size: build once to learn it
+        if self._fractions is None:
+            fx, fy = _fraction(x, x_scale), _fraction(y, y_scale, flip=True)
+            ends = [fx.argmin(), fx.argmax(), fy.argmin(), fy.argmax()]
+            self._fractions = (fx, fy, ends)
+        fx, fy, ends = self._fractions
+        fig.draw(fig.signal(x[ends], y[ends], marker="braille"))
+        fig.build()
+        cols, lines = fig._parts.canvas.size()
+        dots = _dots(fx, cols, 2) * 4 * lines + _dots(fy, lines, 4)
+        point = np.full(8 * cols * lines, -1)
+        point[dots] = np.arange(dots.size)  # any point in a dot will do
+        point = point[point >= 0]
+        fig.draw(fig.signal(x[point], y[point], marker="braille"))
         self._rendered = ((width, height), str(fig.build()))
         return self._rendered[1]
 

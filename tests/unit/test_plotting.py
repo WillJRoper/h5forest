@@ -2507,3 +2507,55 @@ class TestTerminalScatter:
             kept = plotter._keep("text", [(np.array([np.nan]), np.ones(1))])
         assert kept is False and plotter.terminal_plot is None
         assert "no finite" in forest.return_value.print.call_args[0][0]
+
+    @staticmethod
+    def _every_point(x, y, size, scales=("linear", "linear")):
+        """Draw every point with plotext directly, as uncoloured text."""
+        import plotext
+
+        fig = plotext.figure
+        fig.clear()
+        fig.plot_size(*size)
+        fig.theme("colorless")
+        fig.ruler("x").scale(scales[0])
+        fig.ruler("y").scale(scales[1])
+        fig.label("Mass", "x")
+        fig.label("SFR", "y")
+        fig.title("/sfr vs /mass")
+        fig.draw(fig.signal(x, y, marker="braille"))
+        return plotext.uncolorize(str(fig.build()))
+
+    @pytest.mark.parametrize(
+        "scales,size",
+        [
+            (("linear", "linear"), (70, 20)),
+            (("log", "linear"), (53, 17)),
+            (("linear", "log"), (100, 30)),
+        ],
+    )
+    def test_render_matches_drawing_every_point(self, scales, size):
+        """One point per braille dot draws exactly what all points do."""
+        import plotext
+
+        rng = np.random.default_rng(0)
+        x, y = rng.lognormal(0, 2, 20_000), rng.lognormal(0, 1, 20_000)
+        y[:10] = 5.0  # several points in one dot
+        plotter = ScatterPlotter()
+        plotter._keep(self.TEXT.format(*scales), [(x, y)])
+        signal = plotext.figure.signal
+        with patch.object(plotext.figure, "signal", wraps=signal) as spy:
+            thinned = plotext.uncolorize(plotter.render(*size))
+        # The extremes, then at most one point per dot of the canvas
+        assert len(spy.call_args_list[0][0][0]) == 4
+        assert len(spy.call_args_list[1][0][0]) < 8 * size[0] * size[1]
+        assert thinned == self._every_point(x, y, size, scales)
+
+    def test_render_single_valued_axis(self):
+        """Points sharing one y value are still drawn as plotext would."""
+        import plotext
+
+        plotter = ScatterPlotter()
+        x, y = np.array([1.0, 2.0, 3.0]), np.full(3, 2.0)
+        plotter._keep(self.TEXT.format("linear", "linear"), [(x, y)])
+        thinned = plotext.uncolorize(plotter.render(40, 10))
+        assert thinned == self._every_point(x, y, (40, 10))

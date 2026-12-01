@@ -46,7 +46,7 @@ dependencies = [
   "numpy",
   "prompt_toolkit",
   "matplotlib",
-  "plotext>=6.1",
+  "plotext>=6.1,<7",
   "rapidfuzz>=3.0.0",
   "ruamel.yaml>=0.18",
 ]
