@@ -68,6 +68,35 @@ metadata panel lists the fields and their types) and only that field is
 read, e.g. `/path/to/table["mass"]: Mean = 9.5`. Unknown or non-numeric
 fields are refused, as are string datasets.
 
+### Exporting and Reusing Data
+
+| Key     | Action       | Description                                          |
+| ------- | ------------ | ---------------------------------------------------- |
+| **`E`** | Export       | Write a selection to a `.npy`, `.csv` or `.txt` file |
+| **`C`** | Copy Snippet | Copy an h5py snippet that reads this dataset         |
+
+**`E`** first asks for an index (same syntax as **`V`**, leave it empty
+for the whole dataset), then for the output path, which defaults to
+`<current directory>/<dataset name>.npy` (`~` is expanded). The extension
+picks the format:
+
+- `.npy` writes the selection with `numpy.save`. Compound (table)
+  datasets are written as structured arrays.
+- `.csv` (comma separated) and `.txt` (space separated) use
+  `numpy.savetxt` and only accept 1D or 2D numeric selections.
+
+The selection is held in memory to be written, so selections over 1 GB
+are refused; export a slice instead. On success the message reads
+`Exported N values to <path>`.
+
+**`C`** copies a ready-to-paste snippet to the clipboard, e.g.
+
+```python
+import h5py
+with h5py.File("/abs/path/file.h5", "r") as f:
+    data = f["/group/dataset"][...]
+```
+
 ### Mode Control
 
 | Key     | Action            | Description           |

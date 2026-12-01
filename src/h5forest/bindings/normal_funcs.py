@@ -229,6 +229,17 @@ def copy_to_clipboard(text, output):
     return False
 
 
+def copy_and_report(app, text, output, what):
+    """Copy ``text`` to the clipboard and tell the user (``what`` names it)."""
+    if copy_to_clipboard(text, output):
+        app.print(f"Copied {what} into the clipboard")
+    else:
+        app.print(
+            f"No clipboard tool worked, asked the terminal to copy "
+            f"{what} (needs a terminal with OSC 52 support)"
+        )
+
+
 @error_handler
 def copy_key(event):
     """Copy the HDF5 key of the current node to the clipboard."""
@@ -247,12 +258,6 @@ def copy_key(event):
         app.print("The root group has no key to copy")
         return
 
-    if copy_to_clipboard(hdf5_key, event.app.output):
-        app.print(f"Copied {hdf5_key} into the clipboard")
-    else:
-        app.print(
-            f"No clipboard tool worked, asked the terminal to copy "
-            f"{hdf5_key} (needs a terminal with OSC 52 support)"
-        )
+    copy_and_report(app, hdf5_key, event.app.output, hdf5_key)
 
     event.app.invalidate()

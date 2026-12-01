@@ -966,8 +966,12 @@ class H5Forest:
             )
             return
 
-        # Store the current focus
+        # Remember where focus was, to return it when the prompt ends. A
+        # prompt opened from another prompt's callback would otherwise record
+        # the input line itself and leave focus stuck there afterwards
         current_focus = self.app.layout.current_window
+        if current_focus is self.mini_buffer_content.window:
+            current_focus = self.tree_content
 
         # Prepare to recieve an input
         self.user_input = None
