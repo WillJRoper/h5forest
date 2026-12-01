@@ -1,5 +1,6 @@
 """Tests for exporting dataset selections and copying h5py snippets."""
 
+import json
 import os
 from unittest.mock import MagicMock, patch
 
@@ -123,7 +124,9 @@ def test_export_refuses_unknown_extension(tmp_path):
 
 
 def test_export_expands_home(tmp_path, monkeypatch):
+    # Windows expands ~ from USERPROFILE, not HOME
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
     node = _nodes(_file(tmp_path))["line"]
     app, _ = _export(node, "[:5]", "~/out.npy")
     np.testing.assert_array_equal(np.load(tmp_path / "out.npy"), LINE[:5])
@@ -185,7 +188,8 @@ def test_copy_snippet(tmp_path, monkeypatch):
     snippet = copy.call_args[0][0]
     assert snippet == (
         "import h5py\n"
-        f'with h5py.File("{path}", "r") as f:\n'
+        # Quoted and escaped (Windows backslashes) as valid Python
+        f'with h5py.File({json.dumps(str(path))}, "r") as f:\n'
         '    data = f["/line"][...]\n'
     )
     app.print.assert_called_once_with(
