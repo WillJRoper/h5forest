@@ -770,7 +770,7 @@ class Node:
                 return np.sqrt(m2 / count)
 
     @handle_plugins
-    def get_summary(self, use_chunks=True):
+    def get_summary(self, use_chunks=True, column=None):
         """
         Return summary statistics of the dataset from a single read pass.
 
@@ -783,6 +783,8 @@ class Node:
             use_chunks (bool):
                 Read chunk by chunk when the dataset is chunked. If False the
                 whole dataset is read at once.
+            column (int):
+                Only use this column of a 2D dataset.
 
         Returns:
             dict:
@@ -847,10 +849,13 @@ class Node:
             dataset = hdf[self.path]
             if not chunked:
                 # ``[()]`` also works for scalar datasets, unlike ``[:]``
-                add(dataset[()])
+                add(dataset[() if column is None else np.s_[:, column]])
             else:
-                with ProgressBar(total=self.size, description="Summary") as pb:
-                    for slices in chunk_slices(self.shape, self.chunks):
+                total = self.size if column is None else self.shape[0]
+                with ProgressBar(total=total, description="Summary") as pb:
+                    for slices in chunk_slices(
+                        self.shape, self.chunks, column
+                    ):
                         chunk_data = dataset[slices]
                         add(chunk_data)
                         pb.advance(step=chunk_data.size)
