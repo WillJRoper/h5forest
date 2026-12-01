@@ -42,6 +42,8 @@ Omitted trailing axes are taken whole, as in numpy. Steps must be
 positive. Large selections are truncated to roughly 1000 values; the
 footer shows how many elements are displayed and which part was read.
 
+String datasets (fixed or variable length) are shown as decoded text.
+
 ### Statistical Analysis
 
 | Key     | Action             | Description                          |
@@ -61,6 +63,11 @@ For a 2D dataset these first prompt for a column (e.g. `1`) and compute the
 statistic over that column only; the result is labelled with it, e.g.
 `/path/to/dataset[:, 1]: Mean = 9.5`. Other dimensionalities use every value.
 
+For a compound (table) dataset they prompt for a field name instead (the
+metadata panel lists the fields and their types) and only that field is
+read, e.g. `/path/to/table["mass"]: Mean = 9.5`. Unknown or non-numeric
+fields are refused, as are string datasets.
+
 ### Mode Control
 
 | Key     | Action            | Description           |
@@ -71,5 +78,5 @@ statistic over that column only; the result is labelled with it, e.g.
 
 - Only available when a dataset is selected (not a group)
 - Large datasets display progress bars during computations
-- Statistical operations require numeric data types
+- Statistical operations require numeric data (or a numeric field)
 - Values panel appears on the right side of the screen

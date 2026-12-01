@@ -303,6 +303,8 @@ class TestDatasetBindings:
         _init_dataset_bindings(mock_app)
         node = MagicMock()
         node.is_group = False
+        node.dtype.names = None  # not compound
+        node.dtype.kind = "f"
         node.path = "/dataset"
         node.get_min_max = MagicMock(return_value=(0, 100))
         mock_app.tree.get_current_node = MagicMock(return_value=node)
@@ -364,6 +366,8 @@ class TestDatasetBindings:
         _init_dataset_bindings(mock_app)
         node = MagicMock()
         node.is_group = False
+        node.dtype.names = None  # not compound
+        node.dtype.kind = "f"
         node.path = "/dataset"
         node.get_mean = MagicMock(return_value=50.0)
         mock_app.tree.get_current_node = MagicMock(return_value=node)
@@ -422,6 +426,8 @@ class TestDatasetBindings:
         _init_dataset_bindings(mock_app)
         node = MagicMock()
         node.is_group = False
+        node.dtype.names = None  # not compound
+        node.dtype.kind = "f"
         node.path = "/dataset"
         node.get_std = MagicMock(return_value=15.0)
         mock_app.tree.get_current_node = MagicMock(return_value=node)

@@ -9,9 +9,10 @@ intended to be used by the main application.
 
 import threading
 
-from h5forest.bindings.utils import prompt_column
+from h5forest.bindings.utils import prompt_select
 from h5forest.dataset_prompts import prompt_for_dataset_operation
 from h5forest.errors import error_handler
+from h5forest.node import selection_label
 from h5forest.utils import parse_index
 
 
@@ -138,10 +139,11 @@ def _leave_dataset_mode(app):
 def _run_statistic(compute, describe):
     """Compute a statistic of the dataset under the cursor in the background.
 
-    For a 2D dataset the user is first asked which column to use.
+    The user is first asked for a column or field if needed (see
+    ``prompt_select``).
 
     Args:
-        compute (callable): Called as ``compute(node, use_chunks, column)``.
+        compute (callable): Called as ``compute(node, use_chunks, select)``.
         describe (callable): Turns the result into the message text.
     """
     # Avoid circular imports
@@ -158,13 +160,13 @@ def _run_statistic(compute, describe):
         app.print(f"{node.path} is not a Dataset")
         return
 
-    def run_operation(use_chunks, column=None):
+    def run_operation(use_chunks, select):
         """Run the computation after user confirmation."""
-        label = node.path if column is None else f"{node.path}[:, {column}]"
+        label = selection_label(node.path, select)
 
         @error_handler
         def run_in_thread():
-            result = compute(node, use_chunks, column)
+            result = compute(node, use_chunks, select)
 
             # Leave dataset mode and report (both are routed to the UI
             # thread, in order)
@@ -174,24 +176,21 @@ def _run_statistic(compute, describe):
         # Start the operation in a new thread
         threading.Thread(target=run_in_thread, daemon=True).start()
 
-    # Prompt user if needed (column first for 2D), then run operation
-    if node.ndim == 2:
-        prompt_column(
-            app,
-            node,
-            lambda column: prompt_for_dataset_operation(
-                app, node, lambda use_chunks: run_operation(use_chunks, column)
-            ),
-        )
-    else:
-        prompt_for_dataset_operation(app, node, run_operation)
+    # Ask for a column/field if needed, then whether to read in chunks
+    prompt_select(
+        app,
+        node,
+        lambda select: prompt_for_dataset_operation(
+            app, node, lambda use_chunks: run_operation(use_chunks, select)
+        ),
+    )
 
 
 @error_handler
 def minimum_maximum(event):
     """Show the minimum and maximum values of a dataset."""
     _run_statistic(
-        lambda node, use_chunks, column: node.get_min_max(use_chunks, column),
+        lambda node, use_chunks, select: node.get_min_max(use_chunks, select),
         lambda r: f"Minimum = {r[0]},  Maximum = {r[1]}",
     )
 
@@ -200,7 +199,7 @@ def minimum_maximum(event):
 def mean(event):
     """Show the mean of a dataset."""
     _run_statistic(
-        lambda node, use_chunks, column: node.get_mean(use_chunks, column),
+        lambda node, use_chunks, select: node.get_mean(use_chunks, select),
         lambda r: f"Mean = {r}",
     )
 
@@ -209,7 +208,7 @@ def mean(event):
 def std(event):
     """Show the standard deviation of a dataset."""
     _run_statistic(
-        lambda node, use_chunks, column: node.get_std(use_chunks, column),
+        lambda node, use_chunks, select: node.get_std(use_chunks, select),
         lambda r: f"Standard Deviation = {r}",
     )
 
@@ -232,8 +231,8 @@ def _describe_summary(s):
 def summary(event):
     """Show summary statistics of a dataset (one pass over the data)."""
     _run_statistic(
-        lambda node, use_chunks, column: node.get_summary(
-            use_chunks=use_chunks, column=column
+        lambda node, use_chunks, select: node.get_summary(
+            use_chunks=use_chunks, select=select
         ),
         _describe_summary,
     )

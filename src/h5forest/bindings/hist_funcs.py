@@ -112,7 +112,7 @@ def _plot_hist(save):
         return
 
     # With nothing selected yet, select the dataset under the cursor (this
-    # may ask for a column) and carry on once it is assigned
+    # may ask for a column or field) and carry on once it is assigned
     if len(plotter.plot_params) == 0:
         select_dataset(
             app,
