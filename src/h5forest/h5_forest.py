@@ -182,6 +182,10 @@ class H5Forest:
         # Timer for debouncing search input
         self.search_timer = None
 
+        # Goto mode jump history (Node objects, see jump_funcs)
+        self.jump_back = []
+        self.jump_forward = []
+
         # Attributes for dynamic titles
         self.value_title = DynamicTitle("Values")
         self.mode_title = DynamicTitle("Normal Mode")

@@ -223,6 +223,8 @@ def add_config_mock(mock_app):
         ("jump_mode", "parent"): "p",
         ("jump_mode", "next_sibling"): "n",
         ("jump_mode", "jump_to_key"): "K",
+        ("jump_mode", "back"): "[",
+        ("jump_mode", "forward"): "]",
         ("dataset_mode", "leader"): "d",
         ("dataset_mode", "view_values"): "v",
         ("dataset_mode", "view_values_range"): "V",

@@ -138,6 +138,8 @@ keymaps:
     parent: p
     next_sibling: n
     jump_to_key: K
+    back: "[" # Back to where the last jump came from
+    forward: "]" # Redo a jump undone with back
 
   # Dataset mode - operations on datasets (press 'd' to enter)
   dataset_mode:

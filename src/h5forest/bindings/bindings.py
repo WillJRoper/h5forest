@@ -30,7 +30,9 @@ from h5forest.bindings.hist_funcs import (
     toggle_y_scale,
 )
 from h5forest.bindings.jump_funcs import (
+    goto_back,
     goto_bottom,
+    goto_forward,
     goto_next,
     goto_parent,
     goto_top,
@@ -289,6 +291,14 @@ class H5KeyBindings:
             "jump_mode",
             "jump_to_key",
         )
+        self.back_key = self.config.get_keymap(
+            "jump_mode",
+            "back",
+        )
+        self.forward_key = self.config.get_keymap(
+            "jump_mode",
+            "forward",
+        )
 
         # Histogram mode keys
         self.edit_config_key = self.config.get_keymap(
@@ -482,6 +492,10 @@ class H5KeyBindings:
         )
         self.jump_to_key_label = Label(
             f"{translate_key_label(self.jump_to_key_key)} → Jump to Key"
+        )
+        self.goto_back_forward_label = Label(
+            f"{translate_key_label(self.back_key)}/"
+            f"{translate_key_label(self.forward_key)} → Back/Forward"
         )
 
         # Histogram mode labels
@@ -912,6 +926,16 @@ class H5KeyBindings:
             jump_to_key,
             self.filter_jump_mode,
         )
+        self.bind_function(
+            self.back_key,
+            goto_back,
+            self.filter_jump_mode,
+        )
+        self.bind_function(
+            self.forward_key,
+            goto_forward,
+            self.filter_jump_mode,
+        )
 
     def _init_histogram_bindings(self):
         """Initialize histogram mode keybindings."""
@@ -1107,6 +1131,7 @@ class H5KeyBindings:
             hotkeys.append(self.goto_bottom_label)
             hotkeys.append(self.goto_parent_label)
             hotkeys.append(self.jump_to_key_label)
+            hotkeys.append(self.goto_back_forward_label)
 
         # Show the histogram mode keys if in histogram mode
         if self.filter_hist_mode():

@@ -10,6 +10,56 @@ application.
 
 from h5forest.errors import error_handler
 
+# Maximum number of locations kept in each direction of the jump history
+HISTORY_LIMIT = 100
+
+
+def _node_at_cursor(app):
+    """Return the node under the cursor, or None if the tree is empty."""
+    rows = app.tree.nodes_by_row
+    row = app.current_row
+    return rows[row] if row < len(rows) else None
+
+
+def _push(stack, node):
+    """Push a node onto a history stack, dropping the oldest past the cap."""
+    stack.append(node)
+    del stack[:-HISTORY_LIMIT]
+
+
+def _record_jump(app, from_node):
+    """Record from_node in the back history if the cursor left it.
+
+    History holds Node objects, not rows, because rows shift whenever
+    groups open/close, a search filters the tree or children load.
+    A new jump truncates the forward history (vim jumplist semantics).
+    """
+    if from_node is not None and _node_at_cursor(app) is not from_node:
+        _push(app.jump_back, from_node)
+        app.jump_forward.clear()
+
+
+def _travel(app, src, dst, direction):
+    """Move to the most recent displayed node in src, pushing to dst.
+
+    Nodes that are no longer displayed (an ancestor was collapsed or a
+    search filtered them out) are skipped and dropped rather than
+    re-expanding their ancestors.
+    """
+    rows = app.tree.nodes_by_row
+    current = _node_at_cursor(app)
+    while src:
+        node = src.pop()
+        if node is current or node not in rows:
+            continue
+        row = rows.index(node)
+        pos = sum(len(line) + 1 for line in app.tree.tree_text_split[:row])
+        app.set_cursor_position(app.tree.tree_text, pos)
+        if current is not None:
+            _push(dst, current)
+        return
+    app.print(f"No {direction} history")
+
 
 @error_handler
 def goto_top(event):
@@ -21,7 +71,9 @@ def goto_top(event):
     app = H5Forest()
 
     # Move to the top
+    from_node = _node_at_cursor(app)
     app.set_cursor_position(app.tree.tree_text, new_cursor_pos=0)
+    _record_jump(app, from_node)
 
     # Exit goto mode
     app.return_to_normal_mode()
@@ -37,7 +89,9 @@ def goto_bottom(event):
     app = H5Forest()
 
     # Move to the end
+    from_node = _node_at_cursor(app)
     app.set_cursor_position(app.tree.tree_text, new_cursor_pos=app.tree.length)
+    _record_jump(app, from_node)
 
     # Exit goto mode
     app.return_to_normal_mode()
@@ -82,6 +136,7 @@ def goto_parent(event):
 
     # Move the cursor
     app.set_cursor_position(app.tree.tree_text, pos)
+    _record_jump(app, node)
 
     app.return_to_normal_mode()
 
@@ -113,6 +168,7 @@ def goto_next(event):
         # If we found a node at lower or equal depth, we found a sibling
         if node.depth <= current_depth:
             app.set_cursor_position(app.tree.tree_text, pos)
+            _record_jump(app, current_node)
             app.return_to_normal_mode()
             return
 
@@ -165,10 +221,34 @@ def jump_to_key(event):
         app.return_to_normal_mode()
 
         # Move the cursor
+        from_node = _node_at_cursor(app)
         app.set_cursor_position(app.tree.tree_text, pos)
+        _record_jump(app, from_node)
 
     # Get the search string from the user
     app.input(
         "Jump to next key containing:",
         jump_to_key_callback,
     )
+
+
+@error_handler
+def goto_back(event):
+    """Go back to the location before the last jump (vim ctrl-o)."""
+    # Avoid circular imports
+    from h5forest.h5_forest import H5Forest
+
+    app = H5Forest()
+    _travel(app, app.jump_back, app.jump_forward, "back")
+    app.return_to_normal_mode()
+
+
+@error_handler
+def goto_forward(event):
+    """Redo a jump undone with goto_back (vim ctrl-i)."""
+    # Avoid circular imports
+    from h5forest.h5_forest import H5Forest
+
+    app = H5Forest()
+    _travel(app, app.jump_forward, app.jump_back, "forward")
+    app.return_to_normal_mode()
