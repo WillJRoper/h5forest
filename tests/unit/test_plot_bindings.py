@@ -527,7 +527,7 @@ class TestPlotBindings:
         mock_app.scatter_plotter.plot_and_save.assert_not_called()
 
     @patch("h5forest.h5_forest.H5Forest")
-    @patch("h5forest.bindings.plot_funcs.WaitIndicator")
+    @patch("h5forest.bindings.utils.WaitIndicator")
     @patch("h5forest.bindings.plot_funcs.prompt_for_chunking_preference")
     def test_plot_scatter_calls_default_focus(
         self,

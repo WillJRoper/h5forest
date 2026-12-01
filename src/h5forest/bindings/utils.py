@@ -1,5 +1,9 @@
 """A submodule containing utility functions for H5Forest bindings."""
 
+from prompt_toolkit.document import Document
+
+from h5forest.utils import WaitIndicator
+
 
 def translate_key_label(key: str) -> str:
     """Translate a prompt_toolkit key name to a nice display label.
@@ -76,3 +80,125 @@ def translate_key_label(key: str) -> str:
 
     # For anything else, just capitalize the first letter
     return key.capitalize()
+
+
+# ---------------------------------------------------------------------------
+# Helpers shared by the scatter (plot_funcs) and histogram (hist_funcs)
+# configuration panels. Each panel is a TextArea of "key:   value" rows that
+# mirrors ``plotter.plot_text``.
+# ---------------------------------------------------------------------------
+
+
+def set_panel_text(app, plotter, content, text, cursor=None):
+    """Show new config text in a panel and keep the plotter in sync."""
+    content.text = text
+    if cursor is not None:
+        # Put the cursor back where it was (clamped, the text may be shorter)
+        content.document = Document(
+            text=text, cursor_position=min(cursor, len(text))
+        )
+    plotter.plot_text = text
+    app.app.invalidate()
+
+
+def wait_for_range(app, plotter, thread_attr, range_name):
+    """Wait for a background min/max calculation to finish.
+
+    The thread attribute is cleared even if the worker failed, so selecting
+    another dataset can retry rather than re-joining the failed worker.
+    """
+    thread = getattr(plotter, thread_attr)
+    if thread is None:
+        return
+    with WaitIndicator(app, f"Computing {range_name}..."):
+        try:
+            thread.join()
+        finally:
+            setattr(plotter, thread_attr, None)
+
+
+def toggle_scale(
+    app,
+    plotter,
+    content,
+    row,
+    label,
+    axis,
+    thread_attr,
+    range_name,
+    select_hint,
+    check_log=True,
+):
+    """Toggle a "<label>: linear/log" row of a plot config panel.
+
+    Args:
+        app (H5Forest): The application.
+        plotter (Plotter): The plotter owning the panel.
+        content (TextArea): The panel.
+        row (int): The row holding the scale.
+        label (str): The row's key, e.g. "x-scale".
+        axis (str): Which ``<axis>_min``/``<axis>_max`` range applies.
+        thread_attr (str): The plotter thread computing that range.
+        range_name (str): How to describe the range in messages.
+        select_hint (str): What to select if the range is missing.
+        check_log (bool): Refuse log scale for non-positive data.
+    """
+    wait_for_range(app, plotter, thread_attr, range_name)
+
+    vmin = getattr(plotter, f"{axis}_min")
+    if vmin is None or getattr(plotter, f"{axis}_max") is None:
+        app.print(
+            f"Cannot toggle {label}: {range_name} not yet computed. "
+            f"Please select {select_hint}"
+        )
+        return
+
+    split_text = content.text.split("\n")
+    current = split_text[row].split(": ")[1].strip()
+    new_scale = "log" if current == "linear" else "linear"
+
+    if check_log and new_scale == "log" and vmin <= 0:
+        app.print(
+            f"Cannot use log scale on {label[0]}-axis: data contains "
+            f"{'zero' if vmin == 0 else 'negative'} values (min = {vmin})"
+        )
+        return
+
+    split_text[row] = f"{label}:     {new_scale}"
+    set_panel_text(app, plotter, content, "\n".join(split_text))
+
+
+def edit_panel_entry(app, plotter, content):
+    """Edit the config row under the cursor (scales toggle in place)."""
+    current_row = content.document.cursor_position_row
+    current_pos = content.document.cursor_position
+    key, _, value = plotter.get_row(current_row).partition(": ")
+    split_text = content.text.split("\n")
+
+    def write(new_value):
+        split_text[current_row] = f"{key}:  ".ljust(13) + new_value
+        set_panel_text(
+            app, plotter, content, "\n".join(split_text), cursor=current_pos
+        )
+
+    # Scales only have two values, so toggle rather than prompt
+    if "scale" in key:
+        write("log" if value.strip() == "linear" else "linear")
+        return
+
+    def edit_callback():
+        """Store the user's new value and return to the panel."""
+        app.shift_focus(content)
+        write(app.user_input.strip())
+
+    app.input(key, edit_callback)
+
+
+def select_dataset(app, assign, content):
+    """Assign the dataset under the cursor via ``assign(node)``."""
+    node = app.tree.get_current_node(app.current_row)
+    if node.is_group:
+        app.print(f"{node.path} is not a Dataset")
+        return
+    # Data ranges are computed asynchronously in the background
+    content.text = assign(node)

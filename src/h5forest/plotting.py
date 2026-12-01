@@ -406,16 +406,18 @@ class ScatterPlotter(Plotter):
         """Return whether data has been assigned."""
         return "x" in self.plot_params and "y" in self.plot_params
 
-    def set_x_key(self, node):
+    def _set_axis(self, axis, node):
         """
-        Set the x-axis key for the plot.
+        Set the dataset for one axis of the plot.
 
-        This will set the plot parameter for the x-axis key and update the
-        plotting text.
+        This sets the plot parameter, updates the plotting text and starts
+        computing the axis' data range in the background.
 
         Args:
+            axis (str):
+                "x" or "y".
             node (h5forest.h5_forest.Node):
-                The node to use for the x-axis.
+                The node to use for that axis.
         """
         from h5forest.h5_forest import H5Forest
 
@@ -423,7 +425,7 @@ class ScatterPlotter(Plotter):
         # user changes their selection quickly, finish the earlier worker
         # before replacing it so the old result cannot arrive late and
         # overwrite the range for this dataset.
-        self._join_thread("assignx_thread")
+        self._join_thread(f"assign{axis}_thread")
 
         # Check the node is 1D
         if node.ndim > 1:
@@ -431,83 +433,45 @@ class ScatterPlotter(Plotter):
             return self.plot_text
 
         # The other axis (if set) must have a compatible shape
-        other = self.plot_params.get("y")
+        other = self.plot_params.get("y" if axis == "x" else "x")
         if other is not None and node.shape != other.shape:
             H5Forest().print("Datasets must have the same shape!")
             return self.plot_text
 
-        # Set the plot parameter for the x-axis key
-        self.plot_params["x"] = node
+        # Set the plot parameter for this axis
+        self.plot_params[axis] = node
 
-        # Set the text in the plotting area
+        # Set the text in the plotting area (axis key, then its label)
+        row = 0 if axis == "x" else 1
         split_text = self.plot_text.split("\n")
-        split_text[0] = f"x-axis:      {node.path}"
-        split_text[2] = f"x-label:     {node.path}"
+        split_text[row] = f"{axis}-axis:      {node.path}"
+        split_text[row + 2] = f"{axis}-label:     {node.path}"
         self.plot_text = "\n".join(split_text)
 
         # Do not leave the previous dataset's range around while this worker
         # runs. If the new calculation fails, ``None`` correctly prevents log
         # validation from accidentally approving the stale range.
-        self.x_min = None
-        self.x_max = None
+        setattr(self, f"{axis}_min", None)
+        setattr(self, f"{axis}_max", None)
 
         def run_in_thread():
-            # Get the minimum and maximum values for the x and y axes
-            self.x_min, self.x_max = node.get_min_max()
+            vmin, vmax = node.get_min_max()
+            setattr(self, f"{axis}_min", vmin)
+            setattr(self, f"{axis}_max", vmax)
 
-        self.assignx_thread = PlotThread(target=run_in_thread)
-        self.assignx_thread.start()
+        thread = PlotThread(target=run_in_thread)
+        setattr(self, f"assign{axis}_thread", thread)
+        thread.start()
 
         return self.plot_text
+
+    def set_x_key(self, node):
+        """Set the x-axis dataset (see ``_set_axis``)."""
+        return self._set_axis("x", node)
 
     def set_y_key(self, node):
-        """
-        Set the y-axis key for the plot.
-
-        This will set the plot parameter for the y-axis key and update the
-        plotting text.
-
-        Args:
-            node (h5forest.h5_forest.Node):
-                The node to use for the y-axis.
-        """
-        from h5forest.h5_forest import H5Forest
-
-        # See ``set_x_key`` above. Serialising replacements avoids a late
-        # result from an earlier selection winning the race.
-        self._join_thread("assigny_thread")
-
-        # Check the node is 1D
-        if node.ndim > 1:
-            H5Forest().print("Dataset must be 1D!")
-            return self.plot_text
-
-        # The other axis (if set) must have a compatible shape
-        other = self.plot_params.get("x")
-        if other is not None and node.shape != other.shape:
-            H5Forest().print("Datasets must have the same shape!")
-            return self.plot_text
-
-        # Set the plot parameter for the y-axis key
-        self.plot_params["y"] = node
-
-        # Set the text in the plotting area
-        split_text = self.plot_text.split("\n")
-        split_text[1] = f"y-axis:      {node.path}"
-        split_text[3] = f"y-label:     {node.path}"
-        self.plot_text = "\n".join(split_text)
-
-        self.y_min = None
-        self.y_max = None
-
-        def run_in_thread():
-            # Get the minimum and maximum values for the x and y axes
-            self.y_min, self.y_max = node.get_min_max()
-
-        self.assigny_thread = PlotThread(target=run_in_thread)
-        self.assigny_thread.start()
-
-        return self.plot_text
+        """Set the y-axis dataset (see ``_set_axis``)."""
+        return self._set_axis("y", node)
 
     def reset(self):
         """Reset the plotting text."""

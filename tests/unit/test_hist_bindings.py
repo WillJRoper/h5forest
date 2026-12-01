@@ -227,7 +227,7 @@ class TestHistBindings:
 
     @patch("h5forest.h5_forest.H5Forest")
     @patch("h5forest.bindings.hist_funcs.prompt_for_chunking_preference")
-    @patch("h5forest.bindings.hist_funcs.WaitIndicator")
+    @patch("h5forest.bindings.utils.WaitIndicator")
     def test_plot_hist_with_existing_params(
         self,
         mock_wait_indicator,
@@ -315,7 +315,7 @@ class TestHistBindings:
 
     @patch("h5forest.h5_forest.H5Forest")
     @patch("h5forest.bindings.hist_funcs.prompt_for_chunking_preference")
-    @patch("h5forest.bindings.hist_funcs.WaitIndicator")
+    @patch("h5forest.bindings.utils.WaitIndicator")
     def test_save_hist(
         self,
         mock_wait_indicator,
