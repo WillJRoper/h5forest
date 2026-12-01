@@ -4,7 +4,9 @@ from unittest.mock import patch
 
 import pytest
 from prompt_toolkit.application import create_app_session
+from prompt_toolkit.formatted_text import to_plain_text
 from prompt_toolkit.input import create_pipe_input
+from prompt_toolkit.layout import walk
 from prompt_toolkit.output import DummyOutput
 
 from h5forest.config import ConfigManager
@@ -412,6 +414,109 @@ def test_scale_toggle_waits_for_range_without_blocking_ui(temp_h5_file):
     assert state["returned"] is True
     assert app.plot_content.text.split("\n")[4] == "x-scale:     log"
     assert app.scatter_plotter.assignx_thread is None
+
+
+def _press(temp_h5_file, keys, setup=lambda app: None):
+    """Run a fresh app, apply setup, press keys, then exit shortly after."""
+    from h5forest.h5_forest import H5Forest
+
+    H5Forest._instance = None
+
+    def start(app):
+        setup(app)
+        app.app.loop.call_later(
+            0.2, lambda: app.app.future.done() or app.app.exit()
+        )
+
+    return _run(temp_h5_file, start, keys)
+
+
+def _show_values(app):
+    app.flag_values_visible = True
+
+
+def test_number_keys_focus_panes(temp_h5_file):
+    """1-5 focus their pane; plot/histogram enter their mode."""
+    app = _press(temp_h5_file, "2")
+    assert app.app.layout.has_focus(app.attributes_content)
+    assert app.flag_normal_mode
+
+    app = _press(temp_h5_file, "3", _show_values)
+    assert app.app.layout.has_focus(app.values_content)
+
+    # 4 enters plotting mode in the plot pane, 1 goes back to the tree
+    app = _press(temp_h5_file, "41")
+    assert app.tree_has_focus
+    assert app.flag_normal_mode
+
+
+def test_number_key_refuses_hidden_pane(temp_h5_file):
+    """A hidden pane is not focused; the user is told why."""
+    app = _press(temp_h5_file, "3")
+    assert app.tree_has_focus
+    assert "No values are shown" in app.mini_buffer_content.text
+
+    # Refused from window mode too, which then ends
+    app = _press(temp_h5_file, "w3")
+    assert app.tree_has_focus
+    assert "No values are shown" in app.mini_buffer_content.text
+    assert app.flag_normal_mode
+
+
+def test_plot_and_hist_keys_open_their_pane(temp_h5_file):
+    """4/5 open a hidden plot/histogram pane, like window mode p/h."""
+    app = _press(temp_h5_file, "4")
+    assert app.plot_config_has_focus
+    assert app.flag_plotting_mode
+
+    app = _press(temp_h5_file, "5")
+    assert app.histogram_config_has_focus
+    assert app.flag_hist_mode
+
+
+def test_tab_cycles_visible_panes(temp_h5_file):
+    """Tab/Shift-Tab cycle visible panes in order, wrapping."""
+    app = _press(temp_h5_file, "\t\t", _show_values)
+    assert app.app.layout.has_focus(app.values_content)
+
+    # Plot and histogram are hidden, so the next pane wraps to the tree
+    app = _press(temp_h5_file, "\t\t\t", _show_values)
+    assert app.tree_has_focus
+
+    # Backwards from the tree wraps past the hidden panes to values
+    app = _press(temp_h5_file, "\x1b[Z", _show_values)
+    assert app.app.layout.has_focus(app.values_content)
+    app = _press(temp_h5_file, "\x1b[Z\x1b[Z")
+    assert app.tree_has_focus
+
+
+def test_digits_type_into_prompt(temp_h5_file):
+    """Pane keys are plain text while typing into a prompt."""
+    got = []
+
+    def start(app):
+        app.input(
+            "Range:", lambda: (got.append(app.user_input), app.app.exit())
+        )
+
+    _run(temp_h5_file, start, "1 5\r")
+    assert got == ["1 5"]
+
+
+def test_pane_titles_and_hotkey(temp_h5_file):
+    """Panes are numbered and normal mode advertises the pane keys."""
+    app = _press(temp_h5_file, "")
+    assert app.tree_frame.title == "[1] HDF5 File Tree"
+    app.value_title.update_title("Values: /data")
+    titles = [
+        to_plain_text(c.content.text())
+        for c in walk(app.values_frame)
+        if callable(getattr(getattr(c, "content", None), "text", None))
+    ]
+    assert " [3] Values: /data " in titles
+    labels = app.bindings.get_current_hotkeys().labels
+    assert app.bindings.panes_label in labels
+    assert "1-5/Tab → Panes" in app.bindings.panes_label.text
 
 
 def _names(app):

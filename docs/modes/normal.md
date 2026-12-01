@@ -25,6 +25,21 @@ Normal Mode is designed for:
 | **`m`** + `a-z`   | Set mark        | Mark the item under the cursor     |
 | **`'`** + `a-z`   | Jump to mark    | Jump to a marked item              |
 
+### Pane Navigation
+
+These work in any mode while you are not typing (see
+[Window Mode](window.md#numbered-panes-any-mode)).
+
+| Key             | Action        | Description                                                  |
+| --------------- | ------------- | ------------------------------------------------------------ |
+| **`1`**         | Tree          | Focus the `[1] HDF5 File Tree` pane                          |
+| **`2`**         | Attributes    | Focus the `[2] Attributes` pane                              |
+| **`3`**         | Values        | Focus the `[3] Values` pane (when values are shown)          |
+| **`4`**         | Plotting      | Open and focus the `[4] Plotting` pane (enters Plotting Mode) |
+| **`5`**         | Histogram     | Open and focus the `[5] Histogram` pane (enters Histogram Mode) |
+| **`Tab`**       | Next Pane     | Focus the next visible pane, wrapping round                  |
+| **`Shift+Tab`** | Previous Pane | Focus the previous visible pane, wrapping round              |
+
 ### Mode Switching
 
 | Key     | Mode           | Description                  |
