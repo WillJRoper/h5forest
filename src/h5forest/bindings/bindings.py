@@ -1416,7 +1416,10 @@ class H5KeyBindings:
                 self.plotting_mode_label,
                 self.search_label,
                 self.restore_tree_label,
+                self.match_step_label,
                 self.copy_key_label,
+                self.mark_label,
+                self.panes_label,
                 self.expand_attrs_label,
                 self.dismiss_message_label,
                 self.help_label,
@@ -1433,6 +1436,7 @@ class H5KeyBindings:
                 self.goto_parent_label,
                 f"{k(self.next_sibling_key)} → Go to Next Sibling",
                 self.jump_to_key_label,
+                self.goto_back_forward_label,
             ],
             "Dataset": [
                 self.view_values_label,
@@ -1441,6 +1445,7 @@ class H5KeyBindings:
                 self.min_max_label,
                 self.mean_label,
                 self.std_label,
+                self.summary_label,
             ],
             "Window": [
                 self.focus_tree_label,
@@ -1448,6 +1453,9 @@ class H5KeyBindings:
                 self.focus_values_label,
                 self.focus_plot_label,
                 self.focus_hist_label,
+                self.resize_width_label,
+                self.resize_height_label,
+                self.reset_sizes_label,
                 self.toggle_info_label,
             ],
             "Plot": [
