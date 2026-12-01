@@ -137,6 +137,7 @@ class TestPlotBindings:
         # Create a dataset node
         node = MagicMock()
         node.is_group = False
+        node.ndim = 1
         mock_app.tree.get_current_node = MagicMock(return_value=node)
 
         # Find the select_x handler
@@ -195,6 +196,7 @@ class TestPlotBindings:
         # Create a dataset node
         node = MagicMock()
         node.is_group = False
+        node.ndim = 1
         mock_app.tree.get_current_node = MagicMock(return_value=node)
 
         # Find the select_y handler

@@ -21,6 +21,16 @@ from h5forest.progress import ProgressBar
 warnings.filterwarnings("ignore")
 
 
+def _label(node, column):
+    """Name a selection: the dataset path, plus the column if one."""
+    return node.path if column is None else f"{node.path}[:, {column}]"
+
+
+def _index(rows, column):
+    """Index ``rows`` of a selection, keeping only its column if one."""
+    return rows if column is None else (rows, column)
+
+
 class PlotThread(threading.Thread):
     """A plotting worker that hands failures back to its caller.
 
@@ -431,9 +441,9 @@ class ScatterPlotter(Plotter):
         """Return whether data has been assigned."""
         return "x" in self.plot_params and "y" in self.plot_params
 
-    def _set_axis(self, axis, node):
+    def _set_axis(self, axis, node, column=None):
         """
-        Set the dataset for one axis of the plot.
+        Set the dataset (or a column of a 2D dataset) for one axis.
 
         This sets the plot parameter, updates the plotting text and starts
         computing the axis' data range in the background.
@@ -443,6 +453,8 @@ class ScatterPlotter(Plotter):
                 "x" or "y".
             node (h5forest.h5_forest.Node):
                 The node to use for that axis.
+            column (int):
+                The column to use when the node is 2D, None when 1D.
         """
         from h5forest.h5_forest import H5Forest
 
@@ -452,27 +464,29 @@ class ScatterPlotter(Plotter):
         # overwrite the range for this dataset.
         self._join_thread(f"assign{axis}_thread")
 
-        # Check the node is 1D
-        if node.ndim > 1:
+        # Check the node is 1D (a 2D node needs a column picked)
+        if column is None and node.ndim > 1:
             H5Forest().print("Dataset must be 1D!")
             return self.plot_text
 
-        # The other axis (if set) must have a compatible shape
+        # The other axis (if set) must have the same length (the first
+        # axis is the whole of a 1D dataset and the rows of a column)
         other = self.plot_params.get("y" if axis == "x" else "x")
-        if other is not None and node.shape != other.shape:
+        if other is not None and node.shape[:1] != other[0].shape[:1]:
             H5Forest().print("Datasets must have the same shape!")
             return self.plot_text
 
         # Set the plot parameter for this axis (any plot in progress for
         # the old selection is now stale)
         self.generation += 1
-        self.plot_params[axis] = node
+        self.plot_params[axis] = (node, column)
 
         # Set the text in the plotting area (axis key, then its label)
         row = 0 if axis == "x" else 1
+        label = _label(node, column)
         split_text = self.plot_text.split("\n")
-        split_text[row] = f"{axis}-axis:      {node.path}"
-        split_text[row + 2] = f"{axis}-label:     {node.path}"
+        split_text[row] = f"{axis}-axis:      {label}"
+        split_text[row + 2] = f"{axis}-label:     {label}"
         self.plot_text = "\n".join(split_text)
 
         # Do not leave the previous dataset's range around while this worker
@@ -482,7 +496,7 @@ class ScatterPlotter(Plotter):
         setattr(self, f"{axis}_max", None)
 
         def run_in_thread():
-            vmin, vmax = node.get_min_max()
+            vmin, vmax = node.get_min_max(column=column)
             setattr(self, f"{axis}_min", vmin)
             setattr(self, f"{axis}_max", vmax)
 
@@ -492,13 +506,13 @@ class ScatterPlotter(Plotter):
 
         return self.plot_text
 
-    def set_x_key(self, node):
+    def set_x_key(self, node, column=None):
         """Set the x-axis dataset (see ``_set_axis``)."""
-        return self._set_axis("x", node)
+        return self._set_axis("x", node, column)
 
-    def set_y_key(self, node):
+    def set_y_key(self, node, column=None):
         """Set the y-axis dataset (see ``_set_axis``)."""
-        return self._set_axis("y", node)
+        return self._set_axis("y", node, column)
 
     def reset(self):
         """Reset the plotting text."""
@@ -530,8 +544,8 @@ class ScatterPlotter(Plotter):
         self._join_thread("assigny_thread")
 
         # Unpack the nodes and scales
-        x_node = self.plot_params["x"]
-        y_node = self.plot_params["y"]
+        x_node, x_col = self.plot_params["x"]
+        y_node, y_col = self.plot_params["y"]
         split_text = text.split("\n")
         x_scale = split_text[4].split(": ")[1].strip()
         y_scale = split_text[5].split(": ")[1].strip()
@@ -563,17 +577,28 @@ class ScatterPlotter(Plotter):
                 return None
 
         # Load all at once unless the user wants chunking and x is chunked
-        # (y is read with x's chunk slices, the shapes match)
+        # (y is read with x's row chunks, the lengths match). Only the
+        # selected column of a 2D dataset is read.
         with h5py.File(x_node.filepath, "r") as hdf:
             x_dset = hdf[x_node.path]
             y_dset = hdf[y_node.path]
             if not use_chunks or not x_node.is_chunked:
-                return [(x_dset[...], y_dset[...])]
+                return [
+                    (x_dset[_index(..., x_col)], y_dset[_index(..., y_col)])
+                ]
 
             pairs = []
-            with ProgressBar(total=x_node.size, description="Scatter") as pb:
-                for slices in chunk_slices(x_node.shape, x_node.chunks):
-                    pairs.append((x_dset[slices], y_dset[slices]))
+            total = x_node.shape[0]
+            with ProgressBar(total=total, description="Scatter") as pb:
+                for (rows,) in chunk_slices(
+                    x_node.shape[:1], x_node.chunks[:1]
+                ):
+                    pairs.append(
+                        (
+                            x_dset[_index(rows, x_col)],
+                            y_dset[_index(rows, y_col)],
+                        )
+                    )
                     pb.advance(step=pairs[-1][0].size)
             return pairs
 
@@ -754,9 +779,9 @@ class HistogramPlotter(Plotter):
         """Return whether data has been assigned."""
         return "data" in self.plot_params
 
-    def set_data_key(self, node):
+    def set_data_key(self, node, column=None):
         """
-        Set the data key for the plot.
+        Set the data key (a dataset or a column of a 2D one) for the plot.
 
         This will set the plot parameter for the data key and update the
         plotting text.
@@ -764,6 +789,8 @@ class HistogramPlotter(Plotter):
         Args:
             node (h5forest.h5_forest.Node):
                 The node to use for the data.
+            column (int):
+                The column to use when the node is 2D, None otherwise.
         """
         # Finish any previous range calculation before replacing its thread.
         # Otherwise a late result from the old dataset could overwrite the
@@ -773,12 +800,13 @@ class HistogramPlotter(Plotter):
         # Set the plot parameter for the data key (any plot in progress for
         # the old selection is now stale)
         self.generation += 1
-        self.plot_params["data"] = node
+        self.plot_params["data"] = (node, column)
 
         # Set the text in the plotting area
+        label = _label(node, column)
         split_text = self.plot_text.split("\n")
-        split_text[0] = f"data:        {node.path}"
-        split_text[2] = f"x-label:     {node.path}"
+        split_text[0] = f"data:        {label}"
+        split_text[2] = f"x-label:     {label}"
         self.plot_text = "\n".join(split_text)
 
         # Clear the old range up front. A failed worker should leave an
@@ -788,7 +816,7 @@ class HistogramPlotter(Plotter):
 
         def run_in_thread():
             # Get the minimum and maximum values for the x and y axes
-            self.x_min, self.x_max = node.get_min_max()
+            self.x_min, self.x_max = node.get_min_max(column=column)
 
         # Run the thread but don't move on until it's finished
         self.assign_data_thread = PlotThread(target=run_in_thread)
@@ -813,7 +841,7 @@ class HistogramPlotter(Plotter):
         def run_in_thread():
             """Compute the histogram."""
             # Unpack the node
-            node = self.plot_params["data"]
+            node, column = self.plot_params["data"]
 
             # Split the text
             split_text = text.split("\n")
@@ -869,7 +897,7 @@ class HistogramPlotter(Plotter):
             if should_load_all:
                 # Get the data all at once
                 with h5py.File(node.filepath, "r") as hdf:
-                    data = hdf[node.path][...]
+                    data = hdf[node.path][_index(..., column)]
 
                 # Compute the histogram
                 hist, _ = np.histogram(data, bins=bins)
@@ -885,10 +913,11 @@ class HistogramPlotter(Plotter):
                     data = hdf[node.path]
 
                     # Loop over the chunks
-                    with ProgressBar(
-                        total=node.size, description="Hist"
-                    ) as pb:
-                        for slices in chunk_slices(node.shape, node.chunks):
+                    total = node.size if column is None else node.shape[0]
+                    with ProgressBar(total=total, description="Hist") as pb:
+                        for slices in chunk_slices(
+                            node.shape, node.chunks, column
+                        ):
                             # Get the chunk
                             chunk_data = data[slices]
 

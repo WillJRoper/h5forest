@@ -97,7 +97,7 @@ def _plot_scatter(save):
             plotter.plot_and_show(app.plot_content.text, use_chunks=use_chunks)
             app.default_focus()
 
-    nodes = [plotter.plot_params["x"], plotter.plot_params["y"]]
+    nodes = [plotter.plot_params["x"][0], plotter.plot_params["y"][0]]
     prompt_for_chunking_preference(app, nodes, run)
 
 

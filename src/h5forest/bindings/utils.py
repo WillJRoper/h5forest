@@ -236,11 +236,45 @@ def edit_panel_entry(app, plotter, content):
     app.input(key, edit_callback)
 
 
-def select_dataset(app, assign, content):
-    """Assign the dataset under the cursor via ``assign(node)``."""
+def select_dataset(app, assign, content, then=None):
+    """Assign the dataset under the cursor via ``assign(node[, column])``.
+
+    A 1D dataset is assigned straight away. For a 2D dataset the user is
+    asked which column to use. Anything else is refused. ``then`` (if
+    given) is called once something has been assigned.
+    """
     node = app.tree.get_current_node(app.current_row)
     if node.is_group:
         app.print(f"{node.path} is not a Dataset")
         return
-    # Data ranges are computed asynchronously in the background
-    content.text = assign(node)
+
+    def done(*column):
+        # Data ranges are computed asynchronously in the background
+        content.text = assign(node, *column)
+        if then is not None:
+            then()
+
+    if node.ndim == 1:
+        done()
+        return
+    if node.ndim != 2:
+        app.print(
+            f"{node.path} is {node.ndim}D: only 1D datasets or a column "
+            "of a 2D dataset can be selected"
+        )
+        return
+
+    ncols = node.shape[1]
+
+    def column_callback():
+        """Assign the chosen column, refusing anything out of range."""
+        text = app.user_input.strip()
+        if not (text.isdecimal() and int(text) < ncols):
+            app.print(
+                f"Invalid column '{text}': expected an integer "
+                f"from 0 to {ncols - 1}"
+            )
+            return
+        done(int(text))
+
+    app.input(f"Column of {node.path} (0-{ncols - 1}):", column_callback)
