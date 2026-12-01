@@ -117,6 +117,9 @@ keymaps:
     next_match: n # only while search results are shown
     prev_match: N
     dismiss_message: escape
+    set_mark: m # then a letter a-z to mark the item under the cursor
+    jump_mark: "'" # then a letter a-z to jump back to that mark
+
     help: "?"
 
   # Tree navigation - moving through the HDF5 structure
@@ -141,6 +144,8 @@ keymaps:
     parent: p
     next_sibling: n
     jump_to_key: K
+    back: "[" # Back to where the last jump came from
+    forward: "]" # Redo a jump undone with back
 
   # Dataset mode - operations on datasets (press 'd' to enter)
   dataset_mode:

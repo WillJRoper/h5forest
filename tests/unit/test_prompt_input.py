@@ -414,6 +414,210 @@ def test_scale_toggle_waits_for_range_without_blocking_ui(temp_h5_file):
     assert app.scatter_plotter.assignx_thread is None
 
 
+def _names(app):
+    """Return the displayed node names, for readable assertions."""
+    return [n.name for n in app.tree.nodes_by_row]
+
+
+def test_goto_back_and_forward_keys(temp_h5_file):
+    """g[ returns to where a goto jump came from and g] redoes it."""
+    app = _run(temp_h5_file, lambda app: None, "gbg[g]g[q")
+
+    assert app.current_row == 0  # back at the top after the last g[
+    assert app.jump_forward == [app.tree.nodes_by_row[-1]]
+    assert app.jump_back == []
+
+
+def test_new_jump_after_back_truncates_forward(temp_h5_file):
+    """A fresh jump after going back clears the forward history."""
+    app = _run(temp_h5_file, lambda app: None, "gbg[gbq")
+    assert app.jump_forward == []
+    assert app.jump_back == [app.tree.nodes_by_row[0]]
+
+
+def test_goto_back_with_no_history_reports(temp_h5_file):
+    """Going back with nothing recorded says so and does not move."""
+    app = _run(temp_h5_file, lambda app: None, "g[q")
+    assert "No back history" in app.mini_buffer_content.text
+    assert app.current_row == 0
+
+
+def test_goto_back_skips_nodes_no_longer_displayed(temp_h5_file):
+    """History entries hidden by a collapsed parent are dropped."""
+
+    def start(app):
+        tree = app.tree
+        row = _names(app).index("test_group")
+        group = tree.nodes_by_row[row]
+        tree.update_tree_text(group, row)  # expand test_group
+        nested = group.children[0]
+        # Pretend we jumped from the nested dataset, then the root
+        app.jump_back[:] = [nested, tree.root]
+        tree.close_node(group, row)  # collapse it again
+        app.set_cursor_position(tree.tree_text, len(tree.tree_text))
+
+    app = _run(temp_h5_file, start, "g[g[q")
+
+    assert app.current_row == 0  # landed on the root, nested was skipped
+    assert app.jump_back == []
+    assert "No back history" in app.mini_buffer_content.text
+
+
+def test_jump_history_is_capped(temp_h5_file):
+    """Only the most recent HISTORY_LIMIT locations are kept."""
+    from h5forest.bindings import jump_funcs
+
+    with patch.object(jump_funcs, "HISTORY_LIMIT", 2):
+        app = _run(temp_h5_file, lambda app: None, "gbggggbggq")
+
+    assert len(app.jump_back) == 2
+
+
+def test_parent_next_and_key_jumps_are_recorded(temp_h5_file):
+    """Every goto jump records the node it left, in order."""
+
+    def start(app):
+        row = _names(app).index("test_data")
+        pos = sum(len(t) + 1 for t in app.tree.tree_text_split[:row])
+        app.set_cursor_position(app.tree.tree_text, pos)
+
+    app = _run(temp_h5_file, start, "gngpgKtest_d\rq")
+
+    root = app.tree.root.name
+    assert [n.name for n in app.jump_back] == ["test_data", "test_group", root]
+    assert app.tree.nodes_by_row[app.current_row].name == "test_data"
+
+
+def _cursor_to(app, name):
+    """Put the cursor on the displayed node called name."""
+    row = _names(app).index(name)
+    pos = sum(len(t) + 1 for t in app.tree.tree_text_split[:row])
+    app.set_cursor_position(app.tree.tree_text, pos)
+
+
+def _at_cursor(app):
+    return app.tree.nodes_by_row[app.current_row].name
+
+
+def test_set_and_jump_to_mark(temp_h5_file):
+    """m<letter> marks the node under the cursor and '<letter> returns."""
+    app = _run(
+        temp_h5_file, lambda app: _cursor_to(app, "test_group"), "mags'aq"
+    )
+
+    assert app.marks == {"a": "//test_group"}
+    assert _at_cursor(app) == "test_group"
+    assert "Mark a set on //test_group" in app.mini_buffer_content.text
+
+
+def test_back_returns_after_mark_jump(temp_h5_file):
+    """A mark jump is recorded in the history, so g[ goes back."""
+
+    def start(app):
+        _cursor_to(app, "test_group")
+        app.marks["a"] = app.tree.root.path
+
+    app = _run(temp_h5_file, start, "'ag[q")
+    assert _at_cursor(app) == "test_group"
+
+
+def test_jump_to_unknown_mark_reports(temp_h5_file):
+    """Jumping to a mark that was never set says so and does not move."""
+    app = _run(temp_h5_file, lambda app: None, "'zq")
+    assert "No mark 'z'" in app.mini_buffer_content.text
+    assert app.current_row == 0
+    assert app.jump_back == []
+
+
+def test_mark_prompt_locks_other_keys(temp_h5_file):
+    """While waiting for the letter, bound keys and non-letters do nothing."""
+
+    def start(app):
+        app._bindings_before = len(app.kb.bindings)
+
+    # A would expand the attributes, 1 is not a mark letter
+    app = _run(temp_h5_file, start, "mA1aq")
+
+    assert not app.flag_expanded_attrs
+    assert app.marks == {"a": "/"}
+    assert len(app.kb.bindings) == app._bindings_before
+
+
+def test_escape_cancels_mark_prompt(temp_h5_file):
+    """Esc while waiting for the letter cancels and cleans up."""
+
+    def start(app):
+        app._bindings_before = len(app.kb.bindings)
+        # Exit once the prompt has finished (Esc is resolved after a delay)
+        done = app._run_queued_prompt
+        app._run_queued_prompt = lambda: (done(), app.app.exit())
+
+    app = _run(temp_h5_file, start, "m\x1b")
+
+    assert app.marks == {}
+    assert not app.flag_in_prompt
+    assert app.input_buffer_content.text == ""
+    assert len(app.kb.bindings) == app._bindings_before
+
+
+def test_mark_prompt_shows_its_hotkeys(temp_h5_file):
+    """The hotkey panel shows the letter prompt's keys while it waits."""
+    shown = []
+
+    def start(app):
+        app.prompt_letter("Set mark (a-z):", lambda letter: None)
+        shown.extend(app.bindings.get_current_hotkeys().labels)
+        app.app.exit()
+
+    app = _run(temp_h5_file, start, "")
+    assert shown == [app.bindings.letter_answer_label]
+
+
+def test_jump_to_mark_reveals_collapsed_node(temp_h5_file):
+    """Jumping to a mark inside a collapsed group expands it."""
+
+    def start(app):
+        row = _names(app).index("test_group")
+        app.tree.update_tree_text(app.tree.nodes_by_row[row], row)
+        _cursor_to(app, "nested_data")
+
+    # Mark nested_data, collapse its parent with gp + Enter, jump back
+    app = _run(temp_h5_file, start, "magp\r'aq")
+
+    assert _at_cursor(app) == "nested_data"
+    assert app.jump_back[-1].name == "test_group"
+
+
+def test_mark_hidden_by_search_filter_is_not_revealed(temp_h5_file):
+    """Under a search filter, a hidden mark is reported, not expanded."""
+
+    def start(app):
+        app.marks["a"] = "//test_group/nested_data"
+        app.tree._save_tree_state()  # as filter_tree does
+
+    app = _run(temp_h5_file, start, "'aq")
+
+    assert "Mark 'a' is not visible" in app.mini_buffer_content.text
+    assert "nested_data" not in _names(app)
+    assert app.jump_back == []
+
+
+def test_mark_on_missing_node_keeps_cursor(temp_h5_file):
+    """A mark whose node is gone is reported; the cursor stays put."""
+
+    def start(app):
+        app.marks["a"] = "//test_group/gone"
+        _cursor_to(app, "test_group")
+
+    app = _run(temp_h5_file, start, "'aq")
+
+    assert "Mark 'a' is not visible" in app.mini_buffer_content.text
+    assert _at_cursor(app) == "test_group"
+    assert "nested_data" in _names(app)  # opened on the way
+    assert app.tree_buffer.text == app.tree.tree_text  # and redrawn
+    assert app.jump_back == []
+
+
 def _match_file(tmp_path):
     """Objects with a "hit" attribute: g1/m1, g2/m2 and m3."""
     import h5py
