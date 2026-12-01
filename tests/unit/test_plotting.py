@@ -2048,7 +2048,6 @@ class TestPlotterIntegration:
             plotter.compute_hist_thread.join()
 
         # Create plot
-        plotter.plot_and_show(text, use_chunks=False)
         with inline_background():
             plotter.plot_and_show(text, use_chunks=False)
         # Verify plot was shown

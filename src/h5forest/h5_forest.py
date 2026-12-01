@@ -202,6 +202,8 @@ class H5Forest:
         self.attributes_content = None
         self.values_content = None
         self.mini_buffer_content = None
+        # A message that arrived while the user was typing in the mini buffer
+        self._pending_message = None
         self.progress_bar_content = None
         self.plot_content = None
         self.hist_content = None
@@ -792,9 +794,23 @@ class H5Forest:
         self.call_in_ui(self._show_message, " ".join(str(a) for a in args))
 
     def _show_message(self, text):
-        """Put text in the mini buffer (UI thread only)."""
+        """Put text in the mini buffer (UI thread only).
+
+        The mini buffer doubles as the input line, so while the user is
+        typing a message is held back and shown once they finish rather
+        than overwriting what they typed.
+        """
+        if self.app.layout.has_focus(self.mini_buffer_content):
+            self._pending_message = text
+            return
         self.mini_buffer_content.text = text
         self.app.invalidate()
+
+    def _show_pending_message(self):
+        """Show a message held back while the user was typing."""
+        if self._pending_message is not None:
+            text, self._pending_message = self._pending_message, None
+            self._show_message(text)
 
     def call_in_ui(self, func, *args):
         """Run ``func(*args)`` on the UI thread.
@@ -872,6 +888,7 @@ class H5Forest:
                     self.app.layout.has_focus(self.mini_buffer_content)
                 ):
                     self.shift_focus(current_focus)
+                self._show_pending_message()
 
         def on_esc(event):
             """Return to normal mode."""
@@ -880,6 +897,7 @@ class H5Forest:
             remove_bindings()
             self.return_to_normal_mode()
             self.shift_focus(current_focus)
+            self._show_pending_message()
 
         # Add temporary keybindings for Enter/Escape for this input action
         has_focus = Condition(

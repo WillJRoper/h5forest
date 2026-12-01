@@ -168,3 +168,20 @@ def test_scatter_reads_off_ui_thread_and_draws_on_it(tmp_path):
     offsets = [c.get_offsets() for c in app.scatter_plotter.ax.collections]
     assert len(offsets) == 10
     assert sum(len(o) for o in offsets) == 100
+
+
+def test_message_while_typing_waits_until_input_done(temp_h5_file):
+    """A message arriving mid-prompt neither clobbers the input nor is lost."""
+    got = []
+
+    def start(app):
+        def done():
+            got.append(app.user_input)
+            app.app.loop.call_soon(app.app.exit)
+
+        app.input("Name:", done)
+        app.print("background result")
+
+    app = _run(temp_h5_file, start, "abc\r")
+    assert got == ["abc"]
+    assert app.mini_buffer_content.text == "background result"
