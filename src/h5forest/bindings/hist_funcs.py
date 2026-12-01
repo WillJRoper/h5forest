@@ -6,11 +6,11 @@ histogram, and resetting the histogram configuration.
 """
 
 from h5forest.bindings.utils import (
+    after_range,
     edit_panel_entry,
     select_dataset,
     set_panel_text,
     toggle_scale,
-    wait_for_range,
 )
 from h5forest.dataset_prompts import prompt_for_chunking_preference
 from h5forest.errors import error_handler
@@ -36,26 +36,31 @@ def edit_bins(event):
     app = _app()
     plotter = app.histogram_plotter
 
-    wait_for_range(app, plotter, "assign_data_thread", "data range")
-    if plotter.x_min is None or plotter.x_max is None:
-        app.print(
-            "Cannot edit bins: data range not yet computed. "
-            "Please select a dataset first (Enter)"
+    def ask_for_bins():
+        """Prompt for the bin count once the data range is known."""
+        if plotter.x_min is None or plotter.x_max is None:
+            app.print(
+                "Cannot edit bins: data range not yet computed. "
+                "Please select a dataset first (Enter)"
+            )
+            return
+
+        split_text = app.hist_content.text.split("\n")
+        current_bins = split_text[1].split(": ")[1].strip()
+
+        def edit_bins_callback():
+            """Update the bins value and return to the tree."""
+            split_text[1] = f"nbins:       {app.user_input.strip()}"
+            set_panel_text(
+                app, plotter, app.hist_content, "\n".join(split_text)
+            )
+            app.shift_focus(app.tree_content)
+
+        app.input(
+            "Number of bins", edit_bins_callback, mini_buffer_text=current_bins
         )
-        return
 
-    split_text = app.hist_content.text.split("\n")
-    current_bins = split_text[1].split(": ")[1].strip()
-
-    def edit_bins_callback():
-        """Update the bins value and return to the tree."""
-        split_text[1] = f"nbins:       {app.user_input.strip()}"
-        set_panel_text(app, plotter, app.hist_content, "\n".join(split_text))
-        app.shift_focus(app.tree_content)
-
-    app.input(
-        "Number of bins", edit_bins_callback, mini_buffer_text=current_bins
-    )
+    after_range(app, plotter, "assign_data_thread", "data range", ask_for_bins)
 
 
 def _toggle(label, row, check_log):

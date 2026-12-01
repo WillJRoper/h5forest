@@ -1,7 +1,10 @@
 """A submodule containing utility functions for H5Forest bindings."""
 
+import threading
+
 from prompt_toolkit.document import Document
 
+from h5forest.errors import error_handler
 from h5forest.utils import WaitIndicator
 
 
@@ -101,20 +104,38 @@ def set_panel_text(app, plotter, content, text, cursor=None):
     app.app.invalidate()
 
 
-def wait_for_range(app, plotter, thread_attr, range_name):
-    """Wait for a background min/max calculation to finish.
+def after_range(app, plotter, thread_attr, range_name, then):
+    """Call ``then()`` on the UI thread once a min/max calculation is done.
 
-    The thread attribute is cleared even if the worker failed, so selecting
-    another dataset can retry rather than re-joining the failed worker.
+    If the calculation is still running, wait for it in a worker thread (with
+    a spinner) rather than blocking the UI. If it failed, its error is
+    reported and ``then`` is not called. Either way the finished thread is
+    cleared, so selecting another dataset can retry.
     """
     thread = getattr(plotter, thread_attr)
-    if thread is None:
-        return
-    with WaitIndicator(app, f"Computing {range_name}..."):
-        try:
-            thread.join()
-        finally:
+
+    def finished(ok):
+        # A newer selection may have replaced the thread meanwhile
+        if getattr(plotter, thread_attr) is thread:
             setattr(plotter, thread_attr, None)
+        if ok:
+            then()
+
+    if thread is None:
+        then()
+        return
+
+    @error_handler
+    def wait():
+        ok = False
+        try:
+            with WaitIndicator(app, f"Computing {range_name}..."):
+                thread.join()  # re-raises the worker's error
+            ok = True
+        finally:
+            app.call_in_ui(error_handler(finished), ok)
+
+    threading.Thread(target=wait, daemon=True).start()
 
 
 def toggle_scale(
@@ -143,8 +164,29 @@ def toggle_scale(
         select_hint (str): What to select if the range is missing.
         check_log (bool): Refuse log scale for non-positive data.
     """
-    wait_for_range(app, plotter, thread_attr, range_name)
+    after_range(
+        app,
+        plotter,
+        thread_attr,
+        range_name,
+        lambda: _toggle_scale_now(
+            app,
+            plotter,
+            content,
+            row,
+            label,
+            axis,
+            range_name,
+            select_hint,
+            check_log,
+        ),
+    )
 
+
+def _toggle_scale_now(
+    app, plotter, content, row, label, axis, range_name, select_hint, check_log
+):
+    """Toggle the scale row once the data range is known (UI thread)."""
     vmin = getattr(plotter, f"{axis}_min")
     if vmin is None or getattr(plotter, f"{axis}_max") is None:
         app.print(

@@ -794,7 +794,10 @@ class TestHistBindings:
             if b.keys == ("x",) and b.filter is not None
         ]
         handler = bindings[0].handler
-        handler(mock_event)
+        from tests.conftest import inline_range_wait
+
+        with inline_range_wait(mock_app):
+            handler(mock_event)
         # Verify thread was joined
         mock_thread.join.assert_called_once()
         # Verify scale was toggled
@@ -817,7 +820,10 @@ class TestHistBindings:
             if b.keys == ("b",) and b.filter is not None
         ]
         handler = bindings[0].handler
-        handler(mock_event)
+        from tests.conftest import inline_range_wait
+
+        with inline_range_wait(mock_app):
+            handler(mock_event)
         # Verify thread was joined
         mock_thread.join.assert_called_once()
         # Verify input was called (since x_min/x_max are valid)
@@ -840,7 +846,10 @@ class TestHistBindings:
             if b.keys == ("y",) and b.filter is not None
         ]
         handler = bindings[0].handler
-        handler(mock_event)
+        from tests.conftest import inline_range_wait
+
+        with inline_range_wait(mock_app):
+            handler(mock_event)
         # Verify thread was joined
         mock_thread.join.assert_called_once()
         # Verify scale was toggled

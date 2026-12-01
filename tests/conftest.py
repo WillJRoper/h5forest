@@ -1,5 +1,6 @@
 """Shared pytest fixtures for h5forest tests."""
 
+import contextlib
 import os
 import tempfile
 from unittest.mock import Mock, patch
@@ -282,3 +283,25 @@ def add_config_mock(mock_app):
     mock_app.scatter_plotter.busy = False
     mock_app.histogram_plotter.busy = False
     return mock_app
+
+
+class _InlineThread:
+    """Stand-in for threading.Thread that runs its target on start()."""
+
+    def __init__(self, target, daemon=None):
+        self.target = target
+
+    def start(self):
+        self.target()
+
+
+@contextlib.contextmanager
+def inline_range_wait(mock_app):
+    """Run after_range's waiter thread and UI hand-off inline."""
+
+    mock_app.call_in_ui.side_effect = lambda f, *a: f(*a)
+    with (
+        patch("h5forest.bindings.utils.threading.Thread", _InlineThread),
+        patch("h5forest.bindings.utils.WaitIndicator"),
+    ):
+        yield

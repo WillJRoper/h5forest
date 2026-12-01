@@ -370,3 +370,44 @@ def test_collapsing_mid_load_discards_late_batches(tmp_path):
     assert names == ["A", "Z"]
     a = app.tree.nodes_by_row[1]
     assert a.children == [] and not a.is_expanded
+
+
+def test_scale_toggle_waits_for_range_without_blocking_ui(temp_h5_file):
+    """Toggling a scale while the range is computed does not freeze the UI;
+    the toggle is applied once the range arrives."""
+    import threading
+
+    from h5forest.bindings.plot_funcs import plot_toggle_x_scale
+    from h5forest.plotting import PlotThread
+
+    release = threading.Event()
+    state = {}
+
+    def start(app):
+        plotter = app.scatter_plotter
+        app.plot_content.text = plotter.plot_text
+
+        def compute():
+            release.wait(5)
+            plotter.x_min, plotter.x_max = 1.0, 10.0
+
+        plotter.assignx_thread = PlotThread(target=compute)
+        plotter.assignx_thread.start()
+
+        plot_toggle_x_scale(None)
+        # The handler returned straight away: the UI loop is still free
+        state["returned"] = "linear" in app.plot_content.text.split("\n")[4]
+        release.set()
+
+        def wait():
+            if "log" in app.plot_content.text.split("\n")[4]:
+                app.app.exit()
+            else:
+                app.app.loop.call_later(0.01, wait)
+
+        wait()
+
+    app = _run(temp_h5_file, start, "")
+    assert state["returned"] is True
+    assert app.plot_content.text.split("\n")[4] == "x-scale:     log"
+    assert app.scatter_plotter.assignx_thread is None
