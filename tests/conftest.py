@@ -273,4 +273,9 @@ def add_config_mock(mock_app):
     mock_app.config.get_keymap = MagicMock(side_effect=get_keymap_side_effect)
     mock_app.config.is_vim_mode_enabled = MagicMock(return_value=False)
     mock_app.config.always_chunk_datasets = MagicMock(return_value=False)
+
+    # State a MagicMock would otherwise report as truthy
+    mock_app.flag_in_prompt = False
+    mock_app.scatter_plotter.busy = False
+    mock_app.histogram_plotter.busy = False
     return mock_app

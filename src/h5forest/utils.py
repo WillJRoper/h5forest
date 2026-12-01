@@ -350,7 +350,10 @@ class WaitIndicator:
         # Frames are queued onto the prompt-toolkit event loop. The operation
         # may finish before a queued frame gets its turn, so check again here
         # rather than letting an old spinner overwrite the final result.
-        if self.running:
+        # Skip frames while the user is typing in the mini buffer: they
+        # would be held until the prompt ends and then left there for good
+        typing = self.app.app.layout.has_focus(self.app.mini_buffer_content)
+        if self.running and not typing:
             self.app.print(f"{char} {self.message}")
 
     def _clear_frame(self):

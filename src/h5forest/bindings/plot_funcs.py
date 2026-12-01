@@ -74,6 +74,12 @@ def _plot_scatter(save):
     app = _app()
     plotter = app.scatter_plotter
 
+    # One background plot at a time: a second one would race the first
+    # (e.g. two histogram computations adding into the same counts)
+    if plotter.busy:
+        app.print("Still generating the previous plot, please wait")
+        return
+
     if "x" not in plotter.plot_params or "y" not in plotter.plot_params:
         app.print(
             "Please select both x-axis (x) and y-axis (y) datasets first"

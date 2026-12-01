@@ -401,6 +401,9 @@ class H5KeyBindings:
             f"{translate_key_label(self.toggle_attrs_key)} → Shrink Attributes"
         )
 
+        # Shown while a y/n question is open
+        self.prompt_answer_label = Label("y/n → Answer   ESC → Cancel")
+
         # Tree labels
         self.expand_collapse_label = Label(
             f"{translate_key_label(self.expand_collapse_key)} → "
@@ -604,7 +607,14 @@ class H5KeyBindings:
             filter_lambda (callable): A lambda function that returns a boolean
                 indicating whether the binding should be active.
         """
-        self.app.kb.add(key, filter=Condition(filter_lambda))(function)
+        # While a y/n question is open only its own keys (y/n/Esc) work, so
+        # e.g. "q" cannot leave the question half answered
+        self.app.kb.add(
+            key,
+            filter=Condition(
+                lambda: not self.app.flag_in_prompt and filter_lambda()
+            ),
+        )(function)
 
     def _init_normal_mode_bindings(self):
         """Initialise normal mode keybindings."""
@@ -1024,6 +1034,10 @@ class H5KeyBindings:
 
     def get_current_hotkeys(self):
         """Get the current hotkeys based on application state."""
+        # While a y/n question is open only its answers apply
+        if self.app.flag_in_prompt:
+            return DynamicLabelLayout([self.prompt_answer_label])
+
         # Initialise a list in which we will store the hotkey labels to show
         # Note that order matters here as it defines the order in which the
         # hotkeys are shown in the UI

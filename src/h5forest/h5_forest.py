@@ -209,6 +209,8 @@ class H5Forest:
         self._pending_message = None
         # Thread loading root children beyond ROOT_PRELOAD (large files)
         self._root_loader = None
+        # Prompts waiting for the current prompt to end (see input)
+        self._queued_prompts = []
         self.progress_bar_content = None
         self.plot_content = None
         self.hist_content = None
@@ -863,6 +865,18 @@ class H5Forest:
         self.mini_buffer_content.text = text
         self.app.invalidate()
 
+    def _prompt_active(self):
+        """Return whether a y/n question or text prompt is open."""
+        return self._flag_in_prompt or bool(
+            self.input_buffer_content.text
+            and self.app.layout.has_focus(self.mini_buffer_content)
+        )
+
+    def _run_queued_prompt(self):
+        """Open the next prompt that was waiting for the last one to end."""
+        if self._queued_prompts and not self._prompt_active():
+            self._queued_prompts.pop(0)()
+
     def _show_pending_message(self):
         """Show a message held back while the user was typing."""
         if self._pending_message is not None:
@@ -901,6 +915,14 @@ class H5Forest:
             callback (function):
                 The function using user input.
         """
+        # Only one prompt at a time: one opened from the background (e.g. a
+        # save that just finished) waits until the current prompt ends
+        if self._prompt_active():
+            self._queued_prompts.append(
+                lambda: self.input(prompt, callback, mini_buffer_text)
+            )
+            return
+
         # Store the current focus
         current_focus = self.app.layout.current_window
 
@@ -946,6 +968,7 @@ class H5Forest:
                 ):
                     self.shift_focus(current_focus)
                 self._show_pending_message()
+                self._run_queued_prompt()
 
         def on_esc(event):
             """Return to normal mode."""
@@ -955,6 +978,7 @@ class H5Forest:
             self.return_to_normal_mode()
             self.shift_focus(current_focus)
             self._show_pending_message()
+            self._run_queued_prompt()
 
         # Add temporary keybindings for Enter/Escape for this input action
         has_focus = Condition(
@@ -1008,16 +1032,19 @@ class H5Forest:
             """Handle 'y' keypress."""
             cleanup()
             on_yes()
+            self._run_queued_prompt()
 
         def handle_no(event):
             """Handle 'n' keypress."""
             cleanup()
             on_no()
+            self._run_queued_prompt()
 
         def handle_escape(event):
             """Handle escape key (cancel, which defaults to 'no')."""
             cleanup()
             (on_cancel or on_no)()
+            self._run_queued_prompt()
 
         # Add temporary keybindings for y/n/escape with filter
         # These bindings are ONLY active when _flag_in_prompt is True

@@ -124,3 +124,24 @@ def test_progress_flag_cleared_and_completes_at_100_percent():
             pb.advance(4)
         assert forest.flag_progress_bar is False
         assert "100.00% (10/10)" in pb.text_area.text
+
+
+def test_progress_redraws_only_when_percent_changes_and_bars_share_panel():
+    """Many tiny chunks do not flood the UI; overlapping bars keep it shown."""
+    with (
+        patch("h5forest.h5_forest.H5Forest") as forest_cls,
+        patch("h5forest.progress.get_window_size", return_value=(24, 80)),
+    ):
+        forest = forest_cls.return_value
+        forest.call_in_ui.side_effect = lambda f, *a: f(*a)
+        renders = []
+        with ProgressBar(total=10_000) as first:
+            first._render = renders.append
+            for _ in range(10_000):
+                first.advance(1)
+            with ProgressBar(total=1):
+                assert forest.flag_progress_bar is True
+            # The inner bar finishing must not hide the outer one
+            assert forest.flag_progress_bar is True
+        assert forest.flag_progress_bar is False
+        assert len(renders) <= 101

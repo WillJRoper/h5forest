@@ -38,6 +38,9 @@ class ProgressBar:
             The text area to display the progress bar in.
     """
 
+    # Bars currently shown (only touched on the UI thread)
+    _active = 0
+
     def __init__(self, total, description=""):
         """
         Initialize the progress bar.
@@ -55,6 +58,10 @@ class ProgressBar:
         self.forest = H5Forest()
         self.text_area = self.forest.progress_bar_content
 
+        # Last whole percentage drawn (redraw only when it changes, so a
+        # dataset with very many chunks cannot flood the UI event loop)
+        self._shown_percent = None
+
     def update_progress(self, step):
         """
         Update the progress bar.
@@ -70,6 +77,10 @@ class ProgressBar:
         fraction = (
             self.current_step / self.total_steps if self.total_steps else 1.0
         )
+        percent = int(fraction * 100)
+        if percent == self._shown_percent:
+            return
+        self._shown_percent = percent
 
         # Define the text that'll appear at the end
         back = (
@@ -96,8 +107,14 @@ class ProgressBar:
         self.forest.app.invalidate()
 
     def _set_visible(self, visible):
-        """Show or hide the progress panel (UI thread only)."""
-        self.forest.flag_progress_bar = visible
+        """Show or hide the progress panel (UI thread only).
+
+        Several bars can run at once (e.g. a statistic and a histogram), so
+        count them and only hide the panel when the last one finishes.
+        """
+        ProgressBar._active += 1 if visible else -1
+        ProgressBar._active = max(ProgressBar._active, 0)
+        self.forest.flag_progress_bar = ProgressBar._active > 0
         self.forest.app.invalidate()
 
     def __enter__(self):
@@ -125,6 +142,7 @@ class ProgressBar:
 
         # Reset the progress bar for potential reuse
         self.current_step = 0
+        self._shown_percent = None
 
         # Cleanup and final update if necessary
         self.forest.call_in_ui(self._set_visible, False)

@@ -7,6 +7,7 @@ from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.widgets import Label
 
 from h5forest.bindings.bindings import H5KeyBindings
+from h5forest.bindings.dataset_funcs import _leave_dataset_mode
 
 
 def _init_dataset_bindings(app):
@@ -290,7 +291,7 @@ class TestDatasetBindings:
         thread_func = mock_thread.call_args[1]["target"]
         thread_func()
         mock_app.call_in_ui.assert_called_once_with(
-            mock_app.return_to_normal_mode
+            _leave_dataset_mode, mock_app
         )
         mock_app.print.assert_called_once()
 
@@ -350,7 +351,7 @@ class TestDatasetBindings:
         thread_func = mock_thread.call_args[1]["target"]
         thread_func()
         mock_app.call_in_ui.assert_called_once_with(
-            mock_app.return_to_normal_mode
+            _leave_dataset_mode, mock_app
         )
         mock_app.print.assert_called_once()
 
@@ -408,7 +409,7 @@ class TestDatasetBindings:
         thread_func = mock_thread.call_args[1]["target"]
         thread_func()
         mock_app.call_in_ui.assert_called_once_with(
-            mock_app.return_to_normal_mode
+            _leave_dataset_mode, mock_app
         )
         mock_app.print.assert_called_once()
 
@@ -438,3 +439,15 @@ class TestDatasetBindings:
         for key in ["v", "V", "c", "m", "M", "s"]:
             bindings = [b for b in mock_app.kb.bindings if key in str(b.keys)]
             assert len(bindings) > 0, f"Key '{key}' not bound"
+
+
+def test_late_statistic_leaves_other_modes_alone():
+    """A result arriving after the user moved on does not reset the mode."""
+    app = MagicMock()
+    app._flag_dataset_mode = False
+    _leave_dataset_mode(app)
+    app.return_to_normal_mode.assert_not_called()
+
+    app._flag_dataset_mode = True
+    _leave_dataset_mode(app)
+    app.return_to_normal_mode.assert_called_once()

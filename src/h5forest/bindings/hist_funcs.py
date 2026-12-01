@@ -100,6 +100,12 @@ def _plot_hist(save):
     app = _app()
     plotter = app.histogram_plotter
 
+    # One background plot at a time: a second one would race the first
+    # (e.g. two histogram computations adding into the same counts)
+    if plotter.busy:
+        app.print("Still generating the previous plot, please wait")
+        return
+
     # With nothing selected yet, use the dataset under the cursor
     if len(plotter.plot_params) == 0:
         node = app.tree.get_current_node(app.current_row)

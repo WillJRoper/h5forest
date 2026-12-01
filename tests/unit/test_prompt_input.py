@@ -256,3 +256,40 @@ def test_quitting_mid_load_stops_the_loader(tmp_path):
     assert seen["loader"] is not None
     assert not seen["loader"].is_alive()
     assert app._root_loader is None
+
+
+def test_prompt_opened_during_another_waits_its_turn(temp_h5_file):
+    """A second input() (e.g. a background save) queues behind the first."""
+    got = []
+
+    def start(app):
+        app._bindings_before = len(app.kb.bindings)
+        app.input("First:", lambda: got.append(("first", app.user_input)))
+        app.input(
+            "Second:",
+            lambda: (
+                got.append(("second", app.user_input)),
+                app.app.loop.call_soon(app.app.exit),
+            ),
+        )
+
+    app = _run(temp_h5_file, start, "a\rb\r")
+    assert got == [("first", "a"), ("second", "b")]
+    assert app.tree_has_focus
+    assert len(app.kb.bindings) == app._bindings_before
+
+
+def test_mode_keys_ignored_while_yes_no_prompt_open(temp_h5_file):
+    """'q' must not quit (or leave a mode) mid-question."""
+    answers = []
+
+    def start(app):
+        app.prompt_yn(
+            "Continue?",
+            lambda: (answers.append("y"), app.app.exit()),
+            lambda: answers.append("n"),
+        )
+
+    app = _run(temp_h5_file, start, "qy")
+    assert answers == ["y"]
+    assert not app.flag_in_prompt

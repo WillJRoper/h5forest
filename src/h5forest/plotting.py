@@ -116,6 +116,12 @@ class Plotter:
         self.fig = None
         self.ax = None
 
+        # A plot is being prepared in the background (refuse another), and
+        # a counter bumped whenever the data or settings are reset so a
+        # stale background result is dropped instead of drawn
+        self.busy = False
+        self.generation = 0
+
     def _join_thread(self, name):
         """Join and clear a thread attribute, propagating worker failures."""
         thread = getattr(self, name)
@@ -284,20 +290,39 @@ class Plotter:
         from h5forest.utils import WaitIndicator
 
         app = H5Forest()
+        self.busy = True
+        generation = self.generation
+
+        def done():
+            self.busy = False
 
         @error_handler
         def finish(prepared):
-            # Validation failures return False with a message already shown,
-            # in which case there is no complete figure to show or save
-            if self._draw(text, prepared):
+            done()
+            # Drop the result if the plotter was reset or re-pointed at new
+            # data meanwhile. Validation failures return False with a
+            # message already shown; then there is no figure to show/save.
+            if generation == self.generation and self._draw(text, prepared):
                 then()
 
         @error_handler
         def work():
-            with WaitIndicator(app, self.wait_message):
-                prepared = self._prepare(text, use_chunks)
-            if prepared is not None:
-                app.call_in_ui(finish, prepared)
+            handed_over = False
+            try:
+                with WaitIndicator(app, self.wait_message):
+                    prepared = self._prepare(text, use_chunks)
+                if prepared is not None:
+                    app.call_in_ui(finish, prepared)
+                    handed_over = True
+            except Exception:
+                # A reset mid-read can pull the data out from under us;
+                # that is not an error worth reporting
+                if generation != self.generation:
+                    return
+                raise
+            finally:
+                if not handed_over:
+                    app.call_in_ui(done)
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -438,7 +463,9 @@ class ScatterPlotter(Plotter):
             H5Forest().print("Datasets must have the same shape!")
             return self.plot_text
 
-        # Set the plot parameter for this axis
+        # Set the plot parameter for this axis (any plot in progress for
+        # the old selection is now stale)
+        self.generation += 1
         self.plot_params[axis] = node
 
         # Set the text in the plotting area (axis key, then its label)
@@ -475,6 +502,7 @@ class ScatterPlotter(Plotter):
 
     def reset(self):
         """Reset the plotting text."""
+        self.generation += 1
         self.plot_text = self.default_plot_text
         self.x_min = self.x_max = self.y_min = self.y_max = None
         self.close()
@@ -742,7 +770,9 @@ class HistogramPlotter(Plotter):
         # range we are about to calculate for this one.
         self._join_thread("assign_data_thread")
 
-        # Set the plot parameter for the data key
+        # Set the plot parameter for the data key (any plot in progress for
+        # the old selection is now stale)
+        self.generation += 1
         self.plot_params["data"] = node
 
         # Set the text in the plotting area
@@ -829,9 +859,6 @@ class HistogramPlotter(Plotter):
                 if x_min == x_max:
                     x_min, x_max = x_min - 0.5, x_max + 0.5
                 bins = np.linspace(x_min, x_max, nbins + 1)
-            self.widths = bins[1:] - bins[:-1]
-            self.xs = (bins[1:] + bins[:-1]) / 2
-            self.bin_edges = bins
 
             # Use chunk preference to determine if we should load in chunks
             # Load all at once if:
@@ -845,13 +872,13 @@ class HistogramPlotter(Plotter):
                     data = hdf[node.path][...]
 
                 # Compute the histogram
-                self.hist, _ = np.histogram(data, bins=bins)
+                hist, _ = np.histogram(data, bins=bins)
 
             else:
                 # Load in chunks - read the data chunk by chunk and add each
                 # chunk's histogram to the total
                 # Initialise the histogram
-                self.hist = np.zeros(nbins)
+                hist = np.zeros(nbins)
 
                 # Get the data
                 with h5py.File(node.filepath, "r") as hdf:
@@ -871,9 +898,16 @@ class HistogramPlotter(Plotter):
                             )
 
                             # Add it to the total
-                            self.hist += chunk_density
+                            hist += chunk_density
 
                             pb.advance(step=chunk_data.size)
+
+            # Publish everything together at the end so a reader never
+            # sees counts and bins from different computations
+            self.widths = bins[1:] - bins[:-1]
+            self.xs = (bins[1:] + bins[:-1]) / 2
+            self.bin_edges = bins
+            self.hist = hist
 
         self.hist = None
         self.xs = None
@@ -1001,6 +1035,7 @@ class HistogramPlotter(Plotter):
 
     def reset(self):
         """Reset the histogram."""
+        self.generation += 1
         self.hist = None
         self.xs = None
         self.widths = None

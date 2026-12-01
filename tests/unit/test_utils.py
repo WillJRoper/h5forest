@@ -869,12 +869,25 @@ class TestWaitIndicator:
     def test_show_frame_while_running(self):
         """Test a live indicator displays its queued spinner frame."""
         mock_app = MagicMock()
+        mock_app.app.layout.has_focus.return_value = False
         indicator = WaitIndicator(mock_app, "Generating histogram...")
         indicator.running = True
 
         indicator._show_frame("⠋")
 
         mock_app.print.assert_called_once_with("⠋ Generating histogram...")
+
+    def test_show_frame_skipped_while_typing(self):
+        """No frames while the user types in the mini buffer (they would be
+        held until the prompt ends and then never cleared)."""
+        mock_app = MagicMock()
+        mock_app.app.layout.has_focus.return_value = True
+        indicator = WaitIndicator(mock_app, "Generating histogram...")
+        indicator.running = True
+
+        indicator._show_frame("⠋")
+
+        mock_app.print.assert_not_called()
 
     def test_start_when_already_running(self):
         """Test that calling start() when already running does nothing."""

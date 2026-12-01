@@ -2328,3 +2328,54 @@ class TestPlottingRegressions:
         assert len(plt.get_fignums()) == 1
         plotter.reset()
         assert plt.get_fignums() == []
+
+
+class TestBackgroundPlotGuards:
+    """Second review: one plot at a time, stale results dropped."""
+
+    def test_busy_while_preparing_and_cleared_after(self):
+        plotter = Plotter()
+        seen = {}
+        plotter._prepare = Mock(
+            side_effect=lambda *a: seen.setdefault("busy", plotter.busy)
+        )
+        plotter._draw = Mock(return_value=False)
+        with inline_background():
+            plotter.plot_and_show("text")
+        assert seen["busy"] is True
+        assert plotter.busy is False
+
+    def test_busy_cleared_when_prepare_fails(self):
+        plotter = Plotter()
+        plotter._prepare = Mock(side_effect=ValueError("boom"))
+        with inline_background():
+            plotter.plot_and_show("text")
+        assert plotter.busy is False
+
+    @patch("h5forest.plotting.plt.show")
+    def test_reset_during_read_drops_result(self, mock_show):
+        plotter = HistogramPlotter()
+
+        def prepare(*args):
+            plotter.reset()  # user resets while data is being read
+            return True
+
+        plotter._prepare = Mock(side_effect=prepare)
+        plotter._draw = Mock(return_value=True)
+        with inline_background() as forest:
+            plotter.plot_and_show("text")
+        plotter._draw.assert_not_called()
+        mock_show.assert_not_called()
+        forest.print.assert_not_called()
+
+    def test_reset_during_read_error_is_not_reported(self):
+        plotter = ScatterPlotter()
+
+        def prepare(*args):
+            plotter.reset()
+            raise KeyError("x")  # plot_params vanished mid-read
+
+        plotter._prepare = Mock(side_effect=prepare)
+        with inline_background() as forest:
+            plotter.plot_and_show("text")
+        forest.print.assert_not_called()

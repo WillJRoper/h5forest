@@ -934,3 +934,17 @@ class TestHistBindings:
         )
         # Should not call compute_hist
         mock_app.histogram_plotter.compute_hist.assert_not_called()
+
+
+def test_second_plot_refused_while_busy():
+    """Pressing show again while a histogram is generating is refused."""
+    from h5forest.bindings.hist_funcs import plot_hist
+    from tests.conftest import add_config_mock
+
+    app = add_config_mock(MagicMock())
+    app.histogram_plotter.busy = True
+    app.histogram_plotter.plot_params = {"data": MagicMock()}
+    with patch("h5forest.h5_forest.H5Forest", return_value=app):
+        plot_hist(MagicMock())
+    app.histogram_plotter.compute_hist.assert_not_called()
+    assert "Still generating" in app.print.call_args[0][0]

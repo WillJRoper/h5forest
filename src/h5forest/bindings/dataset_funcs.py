@@ -137,6 +137,12 @@ def close_values(event):
     app.return_to_normal_mode()
 
 
+def _leave_dataset_mode(app):
+    """Return to normal mode, unless the user already moved on elsewhere."""
+    if app._flag_dataset_mode:
+        app.return_to_normal_mode()
+
+
 def _run_statistic(compute, describe):
     """Compute a statistic of the dataset under the cursor in the background.
 
@@ -167,7 +173,7 @@ def _run_statistic(compute, describe):
 
             # Leave dataset mode and report (both are routed to the UI
             # thread, in order)
-            app.call_in_ui(app.return_to_normal_mode)
+            app.call_in_ui(_leave_dataset_mode, app)
             app.print(f"{node.path}: {describe(result)}")
 
         # Start the operation in a new thread
