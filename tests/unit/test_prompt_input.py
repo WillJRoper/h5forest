@@ -897,3 +897,28 @@ def test_help_page_mentions_vim_motions(temp_h5_file):
     """With vim mode on, the help page lists the h/j/k/l motions too."""
     app = _run(temp_h5_file, lambda app: app.app.exit(), "", vim_mode=True)
     assert "↑/↓/←/→ → Move (or k/j/h/l)" in app.bindings.get_help_text()
+
+
+def test_help_page_lists_every_hotkey(temp_h5_file):
+    """Every hotkey label appears on the help page, so it can't drift."""
+    from prompt_toolkit.widgets import Label
+
+    app = _run(temp_h5_file, lambda app: app.app.exit(), "")
+    help_text = app.bindings.get_help_text()
+    # Context-only labels (prompts, toggles back, the help page itself)
+    skip = {
+        "close_help_label",
+        "prompt_answer_label",
+        "letter_answer_label",
+        "shrink_attrs_label",
+        "exit_edit_label",
+        "exit_plot_edit_label",
+    }
+    missing = [
+        name
+        for name, label in vars(app.bindings).items()
+        if isinstance(label, Label)
+        and name not in skip
+        and label.text not in help_text
+    ]
+    assert missing == []
