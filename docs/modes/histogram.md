@@ -6,7 +6,8 @@ Histogram Mode provides tools for generating histograms and analyzing data distr
 
 Histogram Mode is designed for:
 
-- Creating histograms to understand data distributions
+- Creating histograms to understand data distributions, optionally weighted
+  by another dataset (**`w`**, see [Weighted Histograms](#weighted-histograms))
 - Quality assessment and outlier detection
 
 ## Keyboard Reference
@@ -165,6 +166,10 @@ Histogram Mode provides direct key bindings for common configuration tasks, elim
 - **Immediate validation**: Scale compatibility is checked immediately when toggling to log scale, providing instant feedback.
 
 ## Tips
+
+!!! tip "Two Variables"
+To see how two datasets are distributed against each other, draw a 2D
+density map with **`D`** in [Plotting Mode](plotting.md#density-maps).
 
 !!! tip "Start Simple"
 Begin with default histogram settings, then refine configuration based on initial results. Use direct key bindings (**`b`**, **`x`**, **`y`**) for quick adjustments.

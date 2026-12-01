@@ -2581,6 +2581,29 @@ class TestDensityPlot:
         plotter.plot_text = plotter.plot_text.replace("100", "5")
         assert plotter.reset().split("\n")[7] == "density bins: 100"
 
+    def test_configured_bins(self):
+        plotter = ScatterPlotter({"density": {"bins": 30}})
+        assert plotter.plot_text.split("\n")[7] == "density bins: 30"
+        assert plotter.reset().split("\n")[7] == "density bins: 30"
+
+    def test_bad_density_section_uses_defaults(self):
+        plotter = ScatterPlotter({"density": "red"})
+        assert plotter.density_config == {
+            "bins": 100,
+            "log_color": True,
+            "colormap": None,
+        }
+
+    def test_chunked_read_labelled_density(self, tmp_path):
+        x = y = np.arange(6.0)
+        plotter = self._plotter(tmp_path, x, y)
+        with patch("h5forest.plotting.ProgressBar") as bar:
+            plotter._prepare(plotter.plot_text, True)
+            assert bar.call_args.kwargs["description"] == "Density"
+            plotter.density = False
+            plotter._prepare(plotter.plot_text, True)
+            assert bar.call_args.kwargs["description"] == "Scatter"
+
     @pytest.mark.parametrize("use_chunks", [False, True])
     def test_counts_match_numpy(self, tmp_path, use_chunks):
         rng = np.random.default_rng(1)
@@ -2649,4 +2672,23 @@ class TestDensityPlot:
         np.testing.assert_array_equal(mesh.get_array(), counts.T)
         assert isinstance(mesh.norm, LogNorm) is not empty
         assert plotter.fig.axes[1].get_ylabel() == "Count"
+        plotter.close()
+
+    @pytest.mark.parametrize("log_color", [True, False])
+    def test_draw_configured(self, log_color):
+        from matplotlib.collections import QuadMesh
+        from matplotlib.colors import LogNorm
+
+        plotter = ScatterPlotter(
+            {"density": {"log_color": log_color, "colormap": "magma"}}
+        )
+        plotter.density = True
+        counts = np.array([[0, 1, 2]] * 2)
+        edges = np.arange(3.0), np.arange(4.0)
+        assert plotter._draw(plotter.plot_text, (counts, *edges))
+        (mesh,) = [
+            c for c in plotter.ax.collections if isinstance(c, QuadMesh)
+        ]
+        assert isinstance(mesh.norm, LogNorm) is log_color
+        assert mesh.get_cmap().name == "magma"
         plotter.close()

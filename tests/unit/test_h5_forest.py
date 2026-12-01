@@ -105,6 +105,24 @@ class TestH5ForestInitialization:
         assert app.scatter_plotter is not None
         assert app.histogram_plotter is not None
 
+    def test_init_passes_density_config(self, temp_h5_file):
+        """Test the density plotting section reaches the scatter plotter."""
+        from h5forest.config import ConfigManager
+        from h5forest.h5_forest import H5Forest
+
+        options = ConfigManager.get_plotting_options
+
+        def fake(self, section):
+            if section == "density":
+                return {"bins": 7, "log_color": False, "colormap": "magma"}
+            return options(self, section)
+
+        with patch.object(ConfigManager, "get_plotting_options", fake):
+            app = H5Forest(temp_h5_file)
+
+        assert app.scatter_plotter.density_config["bins"] == 7
+        assert app.scatter_plotter.density_config["colormap"] == "magma"
+
     def test_init_creates_text_areas(self, temp_h5_file):
         """Test that initialization creates all text areas."""
         from h5forest.h5_forest import H5Forest

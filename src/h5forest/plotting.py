@@ -427,6 +427,16 @@ class ScatterPlotter(Plotter):
             "line_color": scatter_config.get("line_color"),
             "line_width": scatter_config.get("line_width"),
         }
+        density_config = {}
+        if isinstance(plotting_config, dict):
+            density_config = plotting_config.get("density", {})
+        if not isinstance(density_config, dict):
+            density_config = {}
+        self.density_config = {
+            "bins": density_config.get("bins", 100),
+            "log_color": density_config.get("log_color", True),
+            "colormap": density_config.get("colormap"),
+        }
 
         # The marker is editable in the plot TextArea, so seed that interface
         # from config as well as retaining the other, non-editable style values
@@ -439,7 +449,7 @@ class ScatterPlotter(Plotter):
             "x-scale:     linear\n"
             "y-scale:     linear\n"
             f"marker:      {self.scatter_config['marker']}\n"
-            "density bins: 100\n"
+            f"density bins: {self.density_config['bins']}\n"
         )
 
         # Define the text for the plotting TextArea
@@ -642,7 +652,8 @@ class ScatterPlotter(Plotter):
                 return
 
             total = x_node.shape[0]
-            with ProgressBar(total=total, description="Scatter") as pb:
+            description = "Density" if self.density else "Scatter"
+            with ProgressBar(total=total, description=description) as pb:
                 for (rows,) in chunk_slices(
                     x_node.shape[:1], x_node.chunks[:1]
                 ):
@@ -721,12 +732,15 @@ class ScatterPlotter(Plotter):
 
         if self.density:
             counts, x_edges, y_edges = prepared
-            # Log colours, unless every bin is empty (nothing to log-scale)
+            # Log colours if configured, unless every bin is empty (nothing
+            # to log-scale)
+            log = self.density_config["log_color"] and counts.any()
             mesh = self.ax.pcolormesh(
                 x_edges,
                 y_edges,
                 counts.T,
-                norm=LogNorm() if counts.any() else None,
+                norm=LogNorm() if log else None,
+                cmap=self.density_config["colormap"],
             )
             self.fig.colorbar(mesh, ax=self.ax, label="Count")
             return True

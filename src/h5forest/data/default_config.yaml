@@ -55,6 +55,15 @@ plotting:
     line_width: null
     alpha: null
 
+  # 2D density maps (D in plot mode)
+  density:
+    # Bins per axis (editable in the plot panel)
+    bins: 100
+    # Log colour scale; false uses a linear one
+    log_color: true
+    # A matplotlib colormap name; null uses the matplotlib default
+    colormap: null
+
   save:
     dpi: 100
     bbox_inches: tight

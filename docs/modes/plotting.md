@@ -7,6 +7,8 @@ Plotting Mode enables creation of scatter plots to visualize relationships betwe
 Plotting Mode is designed for:
 
 - Creating scatter plots from numeric datasets
+- Drawing 2D density maps (**`D`**, see [Density Maps](#density-maps)) when
+  there are too many points to scatter
 - Exploring relationships between different variables
 
 ## Entering Plotting Mode
@@ -67,7 +69,8 @@ From Normal Mode, press **`p`** to enter Plotting Mode.
 - X/Y axis labels
 - X/Y axis scaling (linear or logarithmic)
 - Marker style
-- Density bins (bins per axis of the density map, default 100)
+- Density bins (bins per axis of the density map, default
+  `plotting.density.bins`)
 
 Persistent defaults for colors, marker size, transparency, marker edges,
 optional connecting lines, figure dimensions, grids, and saved image DPI can
@@ -82,7 +85,10 @@ be set in the [`plotting` configuration section](../configuration.md#2-plotting)
   stays readable (and fast to draw) for any number of points
 - The bins span the x and y data ranges, `density bins:` per axis, and are
   log-spaced on a log-scaled axis
-- Colours are on a log scale (empty bins are left blank)
+- Colours are on a log scale by default (empty bins are left blank); set
+  `plotting.density.log_color: false` for a linear scale and
+  `plotting.density.colormap` to change the colormap (see
+  [Configuration](../configuration.md#2-plotting))
 - Chunked datasets can be read chunk by chunk, adding up each chunk's counts,
   so memory use stays bounded
 - Data with no finite range (e.g. empty datasets) cannot be binned and is
@@ -117,6 +123,10 @@ Plotting Mode provides direct key bindings for toggling axis scales:
 - **Immediate validation**: Scale compatibility is checked immediately when toggling to log scale
 
 ## Tips
+
+!!! tip "Weighted Histograms"
+To histogram one dataset weighted by another, use **`w`** in
+[Histogram Mode](histogram.md#weighted-histograms).
 
 !!! tip "Start Simple"
 Begin with basic scatter plots using default settings. Adjust configurations as needed for better visualization.
