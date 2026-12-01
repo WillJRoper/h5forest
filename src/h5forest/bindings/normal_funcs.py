@@ -6,6 +6,7 @@ exiting the app, entering leader modes, expanding/collapsing attributes,
 searching, restoring the tree, and copying keys to the clipboard.
 """
 
+import base64
 import platform
 import subprocess
 
@@ -141,6 +142,58 @@ def restore_tree_to_initial(event):
     event.app.invalidate()
 
 
+def _clipboard_commands():
+    """Return the clipboard commands to try, in order, for this platform."""
+    system = platform.system()
+    if system == "Darwin":
+        return [["pbcopy"]]
+    if system == "Windows":
+        return [["clip"]]
+    # Linux and others: Wayland first, then the X11 tools
+    return [
+        ["wl-copy"],
+        ["xclip", "-selection", "clipboard"],
+        ["xsel", "--clipboard", "--input"],
+    ]
+
+
+def copy_to_clipboard(text, output):
+    """Copy text to the system clipboard.
+
+    Tries the platform's clipboard tools in turn. If none work (none
+    installed, no display, e.g. over SSH) falls back to OSC 52, an escape
+    sequence asking the terminal itself to set the clipboard.
+
+    Args:
+        text (str): The text to copy.
+        output: The prompt_toolkit output to write the escape sequence to.
+
+    Returns:
+        bool: True if a clipboard tool succeeded, False if we fell back to
+            OSC 52 (which cannot report whether the terminal accepted it).
+    """
+    for command in _clipboard_commands():
+        try:
+            # Output goes to DEVNULL: xclip forks a process that keeps the
+            # selection alive, and a pipe it inherited would block us forever
+            result = subprocess.run(
+                command,
+                input=text.encode("utf-8"),
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=2,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        if result.returncode == 0:
+            return True
+
+    payload = base64.b64encode(text.encode("utf-8")).decode("ascii")
+    output.write_raw(f"\x1b]52;c;{payload}\x07")
+    output.flush()
+    return False
+
+
 @error_handler
 def copy_key(event):
     """Copy the HDF5 key of the current node to the clipboard."""
@@ -155,46 +208,16 @@ def copy_key(event):
 
     # Get the HDF5 key path (without filename and leading slashes)
     hdf5_key = node.path.lstrip("/")
+    if not hdf5_key:
+        app.print("The root group has no key to copy")
+        return
 
-    # Copy to clipboard using platform-specific command
-    try:
-        system = platform.system()
-        if system == "Darwin":  # macOS
-            process = subprocess.Popen(
-                ["pbcopy"],
-                stdin=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-            )
-        elif system == "Windows":
-            process = subprocess.Popen(
-                ["clip"],
-                stdin=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-            )
-        else:  # Linux and others
-            process = subprocess.Popen(
-                ["xclip", "-selection", "clipboard"],
-                stdin=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-            )
-
-        # Write the path to clipboard
-        process.communicate(input=hdf5_key.encode("utf-8"))
-
-        if process.returncode == 0:
-            app.print(f"Copied {hdf5_key} into the clipboard")
-        else:
-            app.print("Error: Failed to copy to clipboard")
-
-    except FileNotFoundError:
-        # Clipboard tool not found
-        if system == "Linux":
-            app.print(
-                "Error: xclip not found. Install with: apt install xclip"
-            )
-        else:
-            app.print("Error: Clipboard tool not available")
-    except Exception as e:
-        app.print(f"Error copying to clipboard: {e}")
+    if copy_to_clipboard(hdf5_key, event.app.output):
+        app.print(f"Copied {hdf5_key} into the clipboard")
+    else:
+        app.print(
+            f"No clipboard tool worked, asked the terminal to copy "
+            f"{hdf5_key} (needs a terminal with OSC 52 support)"
+        )
 
     event.app.invalidate()

@@ -107,6 +107,10 @@ h5dump -H /path/to/your/file.h5
 
 **A:** If the key is displayed in the hotkey panel but doesn't work, please raise an issue with details of the issue (including your OS, terminal, and `h5forest` version). If the key isn't displayed, you may be in the wrong mode - check the mode indicator at the bottom of the screen and use `q` to exit to Normal Mode.
 
+### Q: Copying a key (`c`) doesn't reach my clipboard
+
+**A:** `h5forest` uses `pbcopy` on macOS and `clip` on Windows. On Linux it tries `wl-copy` (Wayland), then `xclip`, then `xsel`, so install one of those for your desktop. If none of them work (for example over SSH), it asks the terminal itself to set the clipboard using the OSC 52 escape sequence. Most modern terminals support this, though some ask for permission first and `tmux` needs `set -g set-clipboard on`.
+
 ## Data Analysis
 
 ### Q: Statistical calculations are very slow
