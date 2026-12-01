@@ -541,3 +541,51 @@ class TestChunkedReads:
                 assert node.get_min_max() == (0, 999)
                 assert np.isclose(node.get_mean(), data.mean())
                 assert np.isclose(node.get_std(), data.std())
+
+
+class TestUnusualChildren:
+    """Groups containing links and named datatypes."""
+
+    def test_expand_group_with_broken_link_and_datatype(self, tmp_path):
+        """Expansion lists every child, including ones it cannot open."""
+        import h5py
+
+        from h5forest.node import Node
+
+        path = tmp_path / "links.h5"
+        with h5py.File(path, "w") as hdf:
+            hdf["data"] = np.arange(3)
+            hdf["dangling"] = h5py.SoftLink("/nowhere")
+            hdf["external"] = h5py.ExternalLink("missing.h5", "/x")
+            hdf["dtype"] = np.dtype("f8")
+            root = Node("root", hdf, str(path))
+
+        kinds = {child.name: child.kind for child in root.children}
+        assert kinds == {
+            "data": "Dataset",
+            "dangling": "Broken link",
+            "external": "Broken link",
+            "dtype": "Datatype",
+        }
+        for child in root.children:
+            child.get_meta_text()
+            if child.kind != "Dataset":
+                # Dataset operations must refuse these, not crash
+                assert child.is_group and not child.has_children
+
+    def test_value_view_caps_total_elements(self, tmp_path):
+        """A large 3D dataset shows about 1000 values, not millions."""
+        import h5py
+
+        from h5forest.node import Node
+
+        path = tmp_path / "cube.h5"
+        with h5py.File(path, "w") as hdf:
+            hdf["cube"] = np.zeros((200, 200, 200), dtype=np.int8)
+            root = Node("root", hdf, str(path))
+            node = Node("cube", hdf["cube"], str(path), parent=root)
+
+        text = node.get_value_text()
+        assert "Showing 1000/8000000 elements." in text
+        # numpy only elides ("...") arrays over 1000 elements
+        assert "..." not in text

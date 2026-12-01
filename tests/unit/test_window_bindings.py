@@ -155,6 +155,22 @@ class TestWindowBindings:
         mock_app.return_to_normal_mode.assert_called_once()
 
     @patch("h5forest.h5_forest.H5Forest")
+    def test_move_values_when_hidden(
+        self, mock_h5forest_class, mock_app, mock_event
+    ):
+        """Focus stays put when the values pane is not visible."""
+        mock_h5forest_class.return_value = mock_app
+        mock_app.flag_values_visible = False
+        _init_window_bindings(mock_app)
+
+        v_bindings = [b for b in mock_app.kb.bindings if "v" in str(b.keys)]
+        v_bindings[0].handler(mock_event)
+
+        mock_app.shift_focus.assert_not_called()
+        mock_app.print.assert_called_once()
+        mock_app.return_to_normal_mode.assert_called_once()
+
+    @patch("h5forest.h5_forest.H5Forest")
     def test_move_plot_handler(
         self, mock_h5forest_class, mock_app, mock_event
     ):

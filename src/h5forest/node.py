@@ -151,26 +151,31 @@ class Node:
         # Store the type of the obj
         self.obj_type = type(obj)
 
-        # Store whether the node is a group or dataset
-        if isinstance(obj, h5py.Group):
-            self.is_group = True
-            self.is_dataset = False
+        # Store whether the node is a dataset. Anything else (groups, but also
+        # named datatypes and broken links) is treated like a group, so the
+        # "not a Dataset" guards on dataset operations still apply to it
+        self.is_dataset = isinstance(obj, h5py.Dataset)
+        self.is_group = not self.is_dataset
+        if isinstance(obj, (h5py.Group, h5py.Dataset)):
+            self.kind = "Group" if self.is_group else "Dataset"
+        elif isinstance(obj, h5py.Datatype):
+            self.kind = "Datatype"
         else:
-            self.is_group = False
-            self.is_dataset = True
+            self.kind = "Broken link"
 
         # Does this node have children?
-        if self.is_group:
+        if isinstance(obj, h5py.Group):
             self.nr_child = len(obj.keys())
             self.has_children = bool(self.nr_child > 0)
         else:
             self.nr_child = 0
             self.has_children = False
 
-        # Does this node have attributes?
-        self.nr_attrs = len(obj.attrs.keys())
+        # Does this node have attributes? (link objects have none)
+        attrs = getattr(obj, "attrs", {})
+        self.nr_attrs = len(attrs.keys())
         self.has_attrs = bool(self.nr_attrs > 0)
-        self.attrs = {key: obj.attrs[key] for key in obj.attrs.keys()}
+        self.attrs = {key: attrs[key] for key in attrs.keys()}
 
         # For a dataset we can get a bunch of metadata to display
         if self.is_dataset:
@@ -262,8 +267,15 @@ class Node:
 
         with h5py.File(self.filepath, "r") as hdf:
             if self.nr_child > 0:
-                for key in hdf[self.path].keys():
-                    child = hdf[f"{self.path}/{key}"]
+                group = hdf[self.path]
+                for key in group.keys():
+                    # A dangling soft link or missing external file cannot be
+                    # opened; show the link itself rather than aborting the
+                    # expansion half way through
+                    try:
+                        child = group[key]
+                    except (KeyError, OSError):
+                        child = group.get(key, getlink=True)
                     self.children.append(
                         Node(key, child, self.filepath, parent=self)
                     )
@@ -283,10 +295,7 @@ class Node:
             str:
                 The metadata text for the node.
         """
-        if self.is_group:
-            text = f"Group:              {self.print_path}\n"
-        else:
-            text = f"Dataset:            {self.print_path}\n"
+        text = f"{self.kind + ':':<20}{self.print_path}\n"
 
         # For a group there isn't much to display
         if self.is_group:
@@ -402,19 +411,16 @@ class Node:
                     truncated = ""
 
                 else:
-                    # Divide the max count by the number of dimensions
-                    dim_count = max_count // dataset.ndim
-
-                    # Work out how many elements we can read and display
-                    slices = []
-                    for dim in dataset.shape:
-                        slices.append(slice(0, dim_count))
-
-                    data_subset = dataset[tuple(slices)]
+                    # Take the same number of leading elements along every
+                    # axis so the total stays around max_count
+                    dim_count = max(1, round(max_count ** (1 / dataset.ndim)))
+                    slices = tuple(slice(0, dim_count) for _ in dataset.shape)
+                    data_subset = dataset[slices]
 
                     # Flag in the header we are only showing a truncated view
                     truncated = (
-                        f"\n\nShowing {max_count}/{dataset.size} elements."
+                        f"\n\nShowing {data_subset.size}/{dataset.size} "
+                        "elements."
                     )
 
                 # Combine path and data for output
