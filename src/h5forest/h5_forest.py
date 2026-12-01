@@ -733,7 +733,7 @@ class H5Forest:
         # all into the layout
         self.tree_frame = Frame(
             self.tree_content,
-            title="HDF5 File Tree",
+            title="[1] HDF5 File Tree",
             width=tree_width,
         )
 
@@ -748,7 +748,7 @@ class H5Forest:
         self.attrs_frame = ConditionalContainer(
             Frame(
                 self.attributes_content,
-                title="Attributes",
+                title="[2] Attributes",
                 height=bottom_height,
                 width=half_width,
             ),
@@ -757,7 +757,7 @@ class H5Forest:
         self.expanded_attrs_frame = ConditionalContainer(
             Frame(
                 self.attributes_content,
-                title="Attributes",
+                title="[2] Attributes",
                 width=right_width,
             ),
             filter=Condition(lambda: self.flag_expanded_attrs),
@@ -767,7 +767,7 @@ class H5Forest:
         # a dataset)
         self.values_frame = Frame(
             self.values_content,
-            title=self.value_title,
+            title=lambda: f"[3] {self.value_title()}",
         )
 
         # Set up the mini buffer and input buffer (these are where we'll
@@ -812,7 +812,7 @@ class H5Forest:
         self.plot_frame = ConditionalContainer(
             Frame(
                 self.plot_content,
-                title="Plotting",
+                title="[4] Plotting",
             ),
             filter=Condition(
                 lambda: (
@@ -825,7 +825,7 @@ class H5Forest:
         self.hist_frame = ConditionalContainer(
             Frame(
                 self.hist_content,
-                title="Histogram",
+                title="[5] Histogram",
             ),
             filter=Condition(
                 lambda: self.flag_hist_mode or len(self.histogram_plotter) > 0

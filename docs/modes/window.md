@@ -22,6 +22,24 @@ Window Mode is designed for:
 | **`p`** | Focus Plot       | Move input focus to plot panel (also enters Plotting Mode)       |
 | **`h`** | Focus Histogram  | Move input focus to histogram panel (also enters Histogram Mode) |
 
+### Numbered Panes (Any Mode)
+
+Each focusable pane shows its number in its title: `[1] HDF5 File Tree`,
+`[2] Attributes`, `[3] Values`, `[4] Plotting`, `[5] Histogram` (Metadata
+cannot be focused). These keys work from any mode, without entering Window
+Mode, whenever you are not typing into a prompt or the search box:
+
+| Key               | Action         | Description                                                    |
+| ----------------- | -------------- | -------------------------------------------------------------- |
+| **`1`**-**`3`**   | Focus Pane N   | Focus the tree, attributes or values and return to Normal Mode |
+| **`4`** / **`5`** | Plot/Histogram | Open and focus the plot/histogram pane, entering its mode (like **`p`**/**`h`** here) |
+| **`Tab`**         | Next Pane      | Focus the next visible pane, wrapping round                    |
+| **`Shift+Tab`**   | Previous Pane  | Focus the previous visible pane, wrapping round                |
+
+**`3`** is refused with a message while no values are shown, and Tab only
+cycles through the panes currently on screen. Remap these keys under `keymaps.pane_navigation` in the
+[configuration file](../configuration.md).
+
 ### Panel Sizing
 
 | Key     | Action         | Description                                                                         |

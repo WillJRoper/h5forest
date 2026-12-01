@@ -118,6 +118,17 @@ keymaps:
     shrink_height: "-"  # shorter metadata/attributes row
     reset_sizes: "="    # restore the default pane sizes
 
+  # Pane navigation - works in any mode while not typing. Panes are numbered
+  # in their titles; tab/s-tab cycle through the visible panes
+  pane_navigation:
+    focus_tree: "1"
+    focus_attributes: "2"
+    focus_values: "3"
+    focus_plot: "4"
+    focus_hist: "5"
+    next_pane: tab
+    prev_pane: s-tab
+
   # Plot mode - scatter plot creation (press 'p' to enter)
   plot_mode:
     leader: p

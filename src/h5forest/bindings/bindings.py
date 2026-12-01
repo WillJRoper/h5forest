@@ -85,6 +85,8 @@ from h5forest.bindings.window_funcs import (
     move_plot,
     move_tree,
     move_values,
+    next_pane,
+    prev_pane,
     reset_panel_sizes,
     shrink_bottom_panel,
     shrink_right_panel,
@@ -283,6 +285,26 @@ class H5KeyBindings:
         self.reset_sizes_key = self.config.get_keymap(
             "window_mode",
             "reset_sizes",
+        )
+
+        # Pane navigation keys (focus pane N, cycle through panes)
+        self.pane_keys = [
+            self.config.get_keymap("pane_navigation", action)
+            for action in (
+                "focus_tree",
+                "focus_attributes",
+                "focus_values",
+                "focus_plot",
+                "focus_hist",
+            )
+        ]
+        self.next_pane_key = self.config.get_keymap(
+            "pane_navigation",
+            "next_pane",
+        )
+        self.prev_pane_key = self.config.get_keymap(
+            "pane_navigation",
+            "prev_pane",
         )
 
         # Go to mode keys
@@ -502,6 +524,13 @@ class H5KeyBindings:
         )
         self.reset_sizes_label = Label(
             f"{translate_key_label(self.reset_sizes_key)} → Reset Sizes"
+        )
+
+        # Pane navigation label
+        self.panes_label = Label(
+            f"{translate_key_label(self.pane_keys[0])}-"
+            f"{translate_key_label(self.pane_keys[-1])}/"
+            f"{translate_key_label(self.next_pane_key)} → Panes"
         )
 
         # Go to mode labels
@@ -920,6 +949,25 @@ class H5KeyBindings:
         ):
             self.bind_function(key, func, self.filter_window_mode)
 
+    def _init_pane_bindings(self):
+        """Initialize the pane navigation keybindings (active in any mode)."""
+        # Same handlers as window mode, so 4/5 open the plot/histogram
+        for key, func in zip(
+            self.pane_keys,
+            (move_tree, move_attr, move_values, move_plot, move_hist),
+        ):
+            self.bind_function(key, func, self.filter_not_searching)
+        self.bind_function(
+            self.next_pane_key,
+            next_pane,
+            self.filter_not_searching,
+        )
+        self.bind_function(
+            self.prev_pane_key,
+            prev_pane,
+            self.filter_not_searching,
+        )
+
     def _init_jump_bindings(self):
         """Initialize jump mode keybindings."""
         # Bind jump mode keys
@@ -1075,6 +1123,7 @@ class H5KeyBindings:
         self._init_dataset_bindings()
         self._init_search_bindings()
         self._init_window_bindings()
+        self._init_pane_bindings()
         self._init_jump_bindings()
         self._init_histogram_bindings()
         self._init_plot_bindings()
@@ -1101,6 +1150,7 @@ class H5KeyBindings:
             hotkeys.append(self.window_mode_label)
             hotkeys.append(self.hist_mode_label)
             hotkeys.append(self.plotting_mode_label)
+            hotkeys.append(self.panes_label)
 
         # If tree has focus, show jump 10 keys
         if self.filter_tree_focus():
