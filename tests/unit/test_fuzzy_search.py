@@ -486,3 +486,31 @@ class TestSearchIntegration:
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
+
+
+class TestSearchRegressions:
+    """Regression tests for search correctness."""
+
+    def test_in_order_matches_not_crowded_out(self):
+        """Near-miss paths must not push real matches past the limit."""
+        paths = [f"PartType{i}/MasJ" for i in range(2400)]
+        real = "Snapshot/PartType0/Coordinates/MassWeightedTemperature"
+        paths.append(real)
+
+        results = search_paths("mass", paths, limit=100)
+
+        assert [p for p, _ in results] == [real]
+
+    def test_restore_closes_groups_opened_by_search(self, search_test_file):
+        """After restore, node expansion state matches the restored text."""
+        tree = Tree(search_test_file)
+        tree.get_tree_text()
+        tree.get_all_paths()
+        tree.unpack_thread.join()
+
+        tree.filter_tree("temperature")
+        tree.restore_tree()
+
+        for row, node in zip(tree.tree_text_split, tree.nodes_by_row):
+            if node.is_group and node.depth > 0:
+                assert ("▼" in row) == node.is_expanded, row

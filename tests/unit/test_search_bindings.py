@@ -36,6 +36,7 @@ class TestSearchBindings:
         app.tree = MagicMock()
         app.tree.restore_tree = MagicMock()
         app.tree.get_tree_text = MagicMock(return_value="Mock tree text")
+        app.tree.tree_text = "Mock tree text"
 
         # Set up mode management
         app.return_to_normal_mode = MagicMock()
@@ -109,8 +110,8 @@ class TestSearchBindings:
         # Verify tree.restore_tree was called
         mock_app.tree.restore_tree.assert_called_once()
 
-        # Verify tree text was rebuilt
-        mock_app.tree.get_tree_text.assert_called_once()
+        # Verify the restored text is used as-is (not rebuilt)
+        mock_app.tree.get_tree_text.assert_not_called()
 
         # Verify we returned to normal mode
         mock_app.return_to_normal_mode.assert_called_once()
@@ -357,3 +358,45 @@ class TestSearchBindings:
         accept_handler = enter_bindings[0].handler
         accept_handler(mock_event)
         assert mock_event.app.invalidate.called
+
+
+def test_accept_with_no_matches_cancels_search(temp_h5_file):
+    """Accepting an empty result restores the tree instead of emptying it."""
+    from h5forest.bindings.search_funcs import accept_search_results
+    from h5forest.h5_forest import H5Forest
+
+    with patch("h5forest.h5_forest.get_window_size", return_value=(24, 80)):
+        app = H5Forest(temp_h5_file)
+    app.tree.get_all_paths()
+    app.tree.unpack_thread.join()
+    original = app.tree.tree_text
+    app._flag_search_mode = True
+
+    app.tree.filter_tree("zzzznotthere")
+    assert app.tree.nodes_by_row == []
+
+    accept_search_results(MagicMock())
+
+    assert app.tree.tree_text == original
+    assert app.tree.nodes_by_row
+    assert "No matches" in app.mini_buffer_content.text
+
+
+def test_pending_search_ignored_after_accept(temp_h5_file):
+    """A debounced search firing after accept must not refilter the tree."""
+    from h5forest.h5_forest import H5Forest
+
+    with patch("h5forest.h5_forest.get_window_size", return_value=(24, 80)):
+        app = H5Forest(temp_h5_file)
+    app.app = MagicMock()
+    app.tree.filter_tree = MagicMock(return_value="")
+    app._flag_search_mode = True
+
+    with patch("h5forest.h5_forest.threading.Timer") as timer:
+        app._on_search_text_changed(None)
+        # User accepts before the timer fires
+        app.return_to_normal_mode()
+        timer.call_args[0][1]()  # timer fires
+        app.app.loop.call_soon_threadsafe.call_args[0][0]()  # UI thread runs
+
+    app.tree.filter_tree.assert_not_called()

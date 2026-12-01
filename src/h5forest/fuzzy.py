@@ -10,6 +10,8 @@ Example usage:
     # Returns: [("/Group1/Mass_Data", 95.0), ("/Group2/Mass", 88.5), ...]
 """
 
+import re
+
 from rapidfuzz import process, utils
 
 
@@ -76,26 +78,16 @@ def search_paths(query, paths, limit=20):
     if not query or not paths:
         return []
 
-    # Use RapidFuzz's process.extract with default scorer and
-    # case-insensitive processor. Request more results than limit
-    # to account for filtering
+    # Keep only paths containing every query character in order before
+    # scoring, otherwise near-misses can crowd real matches out of the limit
+    in_order = re.compile(".*?".join(map(re.escape, query)), re.IGNORECASE)
+    candidates = [path for path in paths if in_order.search(path)]
+
+    # Rank the candidates with RapidFuzz's default scorer, case-insensitive
     results = process.extract(
         query=query,
-        choices=paths,
-        limit=limit * 3,  # Get 3x more results since we'll filter them
+        choices=candidates,
+        limit=limit,
         processor=utils.default_process,  # Lowercase and strip whitespace
     )
-
-    # Filter results to only include paths where all query characters
-    # appear in order
-    filtered_results = []
-    for choice, score, _ in results:
-        # Check if all query characters are present in order
-        matched_indices = get_match_indices(query, choice)
-        if len(matched_indices) == len(query):
-            # All query characters found in order
-            filtered_results.append((choice, score))
-            if len(filtered_results) >= limit:
-                break
-
-    return filtered_results
+    return [(choice, score) for choice, score, _ in results]

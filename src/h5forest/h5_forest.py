@@ -963,21 +963,19 @@ class H5Forest:
         if self.search_timer is not None:
             self.search_timer.cancel()
 
-        # Define the search function to execute after delay
         def perform_search():
-            # Get the current search query
-            query = self.search_content.text
-
-            # Filter the tree based on the query
-            filtered_text = self.tree.filter_tree(query)
-
-            # Update the tree display on the main thread
-            self.app.loop.call_soon_threadsafe(
-                lambda: self._update_search_display(filtered_text)
-            )
+            """Filter on the UI thread so tree state is never shared."""
+            # The user may have accepted or cancelled while this timer was
+            # pending; filtering now would overwrite their result
+            if not self._flag_search_mode:
+                return
+            filtered_text = self.tree.filter_tree(self.search_content.text)
+            self._update_search_display(filtered_text)
 
         # Schedule the search to run after 50ms
-        self.search_timer = threading.Timer(0.05, perform_search)
+        self.search_timer = threading.Timer(
+            0.05, lambda: self.app.loop.call_soon_threadsafe(perform_search)
+        )
         self.search_timer.daemon = True
         self.search_timer.start()
 

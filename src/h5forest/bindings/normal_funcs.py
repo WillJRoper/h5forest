@@ -116,6 +116,7 @@ def restore_tree_to_initial(event):
     app.tree.original_tree_text_split = None
     app.tree.original_nodes_by_row = None
     app.tree.filtered_node_rows = []
+    app.tree.search_opened_nodes = []
 
     # Close all children of the root to collapse everything
     for child in app.tree.root.children:

@@ -113,6 +113,8 @@ class Tree:
 
         # Store the original tree state for search restoration
         self.original_tree_text = None
+        # Groups opened by a search, closed again when the tree is restored
+        self.search_opened_nodes = []
         self.original_tree_text_split = None
         self.original_nodes_by_row = None
 
@@ -530,6 +532,7 @@ class Tree:
             if node.depth == 0 or node_search_path in paths_to_include:
                 if node.is_group and not node.is_expanded:
                     node.open_node()
+                    self.search_opened_nodes.append(node)
 
                 # Recursively process children
                 for child in node.children:
@@ -543,6 +546,12 @@ class Tree:
             self.tree_text = self.original_tree_text
             self.tree_text_split = self.original_tree_text_split.copy()
             self.nodes_by_row = self.original_nodes_by_row.copy()
+
+            # Close groups the search opened so node state matches the
+            # restored text again
+            for node in reversed(self.search_opened_nodes):
+                node.close_node()
+            self.search_opened_nodes = []
 
             # Clear all highlighting
             for node in self.nodes_by_row:
