@@ -31,6 +31,11 @@ def _index(rows, column):
     return rows if column is None else (rows, column)
 
 
+def _length(node, column):
+    """Count the values in a selection (a 1D dataset or a column)."""
+    return node.size if column is None else node.shape[0]
+
+
 class PlotThread(threading.Thread):
     """A plotting worker that hands failures back to its caller.
 
@@ -749,6 +754,7 @@ class HistogramPlotter(Plotter):
             "x-label:     <label>\n"
             "x-scale:     linear\n"
             "y-scale:     linear\n"
+            "weights:     <none>\n"
         )
 
         # Define the text for the plotting TextArea
@@ -827,6 +833,47 @@ class HistogramPlotter(Plotter):
 
         return self.plot_text
 
+    def weights_problem(self, node, column=None):
+        """
+        Explain why a selection cannot weight the data (None if it can).
+
+        Args:
+            node (h5forest.h5_forest.Node):
+                The weights dataset.
+            column (int):
+                The column to use when the node is 2D, None otherwise.
+        """
+        label = _label(node, column)
+        with h5py.File(node.filepath, "r") as hdf:
+            kind = hdf[node.path].dtype.kind
+        if kind not in "biuf":
+            return f"Cannot use {label} as weights: it is not numeric"
+        data, data_column = self.plot_params["data"]
+        n, nw = _length(data, data_column), _length(node, column)
+        if n != nw:
+            return (
+                f"Cannot use {label} as weights: it has {nw} values but "
+                f"{_label(data, data_column)} has {n}"
+            )
+        return None
+
+    def set_weights_key(self, node, column=None):
+        """
+        Set the weights (a dataset or a column of a 2D one) for the plot.
+
+        Args:
+            node (h5forest.h5_forest.Node):
+                The node to use for the weights.
+            column (int):
+                The column to use when the node is 2D, None otherwise.
+        """
+        self.generation += 1
+        self.plot_params["weights"] = (node, column)
+        split_text = self.plot_text.split("\n")
+        split_text[5] = f"weights:     {_label(node, column)}"
+        self.plot_text = "\n".join(split_text)
+        return self.plot_text
+
     def compute_hist(self, text, use_chunks=False):
         """
         Compute the histogram.
@@ -840,8 +887,21 @@ class HistogramPlotter(Plotter):
 
         def run_in_thread():
             """Compute the histogram."""
-            # Unpack the node
+            # Unpack the node (and the weights, if any)
             node, column = self.plot_params["data"]
+            weights = self.plot_params.get("weights")
+            if weights is not None:
+                # The data may have been reselected since the weights were
+                problem = self.weights_problem(*weights)
+                if problem is not None:
+                    raise ValueError(problem)
+
+            def read_weights(hdf, rows):
+                """Read the weights for ``rows`` (NaN weights count as 0)."""
+                if weights is None:
+                    return None
+                w = hdf[weights[0].path][_index(rows, weights[1])]
+                return np.where(np.isnan(w), 0, w)
 
             # Split the text
             split_text = text.split("\n")
@@ -898,9 +958,10 @@ class HistogramPlotter(Plotter):
                 # Get the data all at once
                 with h5py.File(node.filepath, "r") as hdf:
                     data = hdf[node.path][_index(..., column)]
+                    w = read_weights(hdf, ...)
 
                 # Compute the histogram
-                hist, _ = np.histogram(data, bins=bins)
+                hist, _ = np.histogram(data, bins=bins, weights=w)
 
             else:
                 # Load in chunks - read the data chunk by chunk and add each
@@ -921,9 +982,12 @@ class HistogramPlotter(Plotter):
                             # Get the chunk
                             chunk_data = data[slices]
 
-                            # Compute the histogram for the chunk
+                            # Compute the histogram for the chunk, weighting
+                            # by the same rows of the weights
                             chunk_density, _ = np.histogram(
-                                chunk_data, bins=bins
+                                chunk_data,
+                                bins=bins,
+                                weights=read_weights(hdf, slices[0]),
                             )
 
                             # Add it to the total
@@ -1045,7 +1109,8 @@ class HistogramPlotter(Plotter):
 
         # Set the labels
         self.ax.set_xlabel(x_label)
-        self.ax.set_ylabel("$N$")
+        weighted = "weights" in self.plot_params
+        self.ax.set_ylabel("Weighted count" if weighted else "$N$")
 
         # Set the scale with error handling
         try:

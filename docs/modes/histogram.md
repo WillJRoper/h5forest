@@ -16,6 +16,7 @@ Histogram Mode is designed for:
 | Key         | Action         | Description                                                       |
 | ----------- | -------------- | ----------------------------------------------------------------- |
 | **`Enter`** | Select Dataset | Select the dataset under cursor for histogram (when in tree view) |
+| **`w`**     | Select Weights | Weight each value by the dataset under cursor (when in tree view) |
 | **`h`**     | Show Histogram | Compute and display histogram of selected dataset                 |
 | **`H`**     | Save Histogram | Compute histogram and save to file                                |
 
@@ -64,6 +65,20 @@ From Normal Mode, press **`H`** to enter Histogram Mode.
 - When focused on a dataset in the tree view, press **`Enter`** to select it
 - Sets default binning, labels, and scales (linear x and y, configured bin count, key as x-label)
 - Displays configuration in the histogram panel
+
+### Weighted Histograms
+
+**Select Weights** (**`w`**)
+
+- After selecting the data, move to another dataset and press **`w`** to
+  weight each data value by the matching value of that dataset
+- As with the data, a 2D dataset asks which column to use
+- The weights must be numeric and have as many values as the data,
+  otherwise they are refused with a message saying why
+- The `weights:` row of the configuration panel shows the selection
+  (`<none>` when unweighted), and the y-axis is labelled "Weighted count"
+- NaN weights count as zero, so those values add nothing to their bin
+- Reset (**`r`**) clears the weights along with everything else
 
 ### Histogram Generation
 

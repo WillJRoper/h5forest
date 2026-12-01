@@ -2409,3 +2409,129 @@ def test_base_plotter_prepare_and_draw_are_abstract():
         plotter._prepare("text", False)
     with pytest.raises(NotImplementedError):
         plotter._draw("text", None)
+
+
+class TestWeightedHistogram:
+    """Histograms weighted by another dataset (or a column of one)."""
+
+    @pytest.fixture(autouse=True)
+    def _no_progress_bars(self):
+        """Chunked reads show progress bars, which need the app."""
+        from unittest.mock import MagicMock
+
+        with (
+            patch("h5forest.node.ProgressBar", MagicMock()),
+            patch("h5forest.plotting.ProgressBar", MagicMock()),
+        ):
+            yield
+
+    @staticmethod
+    def _nodes(tmp_path, **datasets):
+        """Write chunked datasets to one file and return their Nodes."""
+        from h5forest.node import Node
+
+        path = str(tmp_path / "w.h5")
+        with h5py.File(path, "w") as hdf:
+            root = Node("root", hdf, path)
+            nodes = {}
+            for name, data in datasets.items():
+                hdf.create_dataset(
+                    name, data=data, chunks=(3,) + data.shape[1:]
+                )
+                nodes[name] = Node(name, hdf[name], path, parent=root)
+        return nodes
+
+    @staticmethod
+    def _compute(plotter, use_chunks):
+        plotter.compute_hist(plotter.plot_text, use_chunks=use_chunks)
+        plotter._join_thread("compute_hist_thread")
+
+    @pytest.mark.parametrize("use_chunks", [False, True])
+    def test_weighted_matches_numpy(self, tmp_path, use_chunks):
+        """Whole and chunked reads match numpy; NaN weights count as 0."""
+        data = np.arange(10.0)
+        weights = np.linspace(0.5, 5.0, 10)
+        weights[4] = np.nan
+        nodes = self._nodes(tmp_path, d=data, w=weights)
+        plotter = HistogramPlotter()
+        plotter.set_data_key(nodes["d"])
+        plotter.set_weights_key(nodes["w"])
+        self._compute(plotter, use_chunks)
+        expected, _ = np.histogram(
+            data,
+            bins=plotter.bin_edges,
+            weights=np.nan_to_num(weights, nan=0.0),
+        )
+        np.testing.assert_allclose(plotter.hist, expected)
+        assert np.isfinite(plotter.hist).all()
+
+    @pytest.mark.parametrize("use_chunks", [False, True])
+    def test_weights_from_2d_column(self, tmp_path, use_chunks):
+        """A column of a 2D dataset weights each row's value."""
+        data = np.arange(8.0)
+        table = np.arange(16.0).reshape(8, 2)
+        nodes = self._nodes(tmp_path, d=data, t=table)
+        plotter = HistogramPlotter()
+        plotter.set_data_key(nodes["d"])
+        assert plotter.weights_problem(nodes["t"], 1) is None
+        text = plotter.set_weights_key(nodes["t"], 1)
+        assert text.split("\n")[5] == f"weights:     {nodes['t'].path}[:, 1]"
+        self._compute(plotter, use_chunks)
+        expected, _ = np.histogram(
+            data, bins=plotter.bin_edges, weights=table[:, 1]
+        )
+        np.testing.assert_allclose(plotter.hist, expected)
+
+    def test_panel_row_and_reset(self, tmp_path):
+        """The weights row starts empty, shows the path, reset clears it."""
+        nodes = self._nodes(tmp_path, d=np.arange(5.0), w=np.ones(5))
+        plotter = HistogramPlotter()
+        assert plotter.plot_text.split("\n")[5] == "weights:     <none>"
+        plotter.set_data_key(nodes["d"])
+        text = plotter.set_weights_key(nodes["w"])
+        assert text.split("\n")[5] == f"weights:     {nodes['w'].path}"
+        assert plotter.reset().split("\n")[5] == "weights:     <none>"
+        assert "weights" not in plotter.plot_params
+
+    def test_mismatched_or_non_numeric_weights_refused(self, tmp_path):
+        """Weights must be numeric and as long as the data."""
+        nodes = self._nodes(
+            tmp_path,
+            d=np.arange(5.0),
+            short=np.ones(4),
+            table=np.ones((4, 2)),
+            s=np.array([b"a"] * 5),
+        )
+        plotter = HistogramPlotter()
+        plotter.set_data_key(nodes["d"])
+        assert plotter.weights_problem(nodes["short"]) == (
+            "Cannot use //short as weights: it has 4 values but //d has 5"
+        )
+        assert "has 4 values" in plotter.weights_problem(nodes["table"], 0)
+        assert plotter.weights_problem(nodes["s"]) == (
+            "Cannot use //s as weights: it is not numeric"
+        )
+
+    def test_reselected_data_of_other_length_fails_compute(self, tmp_path):
+        """Data reselected after the weights is checked again at compute."""
+        nodes = self._nodes(tmp_path, d=np.arange(5.0), e=np.arange(6.0))
+        plotter = HistogramPlotter()
+        plotter.set_data_key(nodes["d"])
+        plotter.set_weights_key(nodes["d"])
+        plotter.set_data_key(nodes["e"])
+        with pytest.raises(ValueError, match="has 5 values but //e has 6"):
+            self._compute(plotter, False)
+
+    def test_weighted_y_label(self, tmp_path):
+        """The y-axis says the counts are weighted."""
+        nodes = self._nodes(tmp_path, d=np.arange(5.0), w=np.ones(5))
+        plotter = HistogramPlotter()
+        plotter.set_data_key(nodes["d"])
+        self._compute(plotter, False)
+        assert plotter._draw(plotter.plot_text, None)
+        assert plotter.ax.get_ylabel() == "$N$"
+        plotter.set_weights_key(nodes["w"])
+        self._compute(plotter, False)
+        assert plotter._draw(plotter.plot_text, None)
+        assert plotter.ax.get_ylabel() == "Weighted count"
+        plotter.reset()

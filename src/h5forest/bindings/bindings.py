@@ -27,6 +27,7 @@ from h5forest.bindings.hist_funcs import (
     reset_hist,
     save_hist,
     select_data,
+    select_weights,
     toggle_x_scale,
     toggle_y_scale,
 )
@@ -314,6 +315,10 @@ class H5KeyBindings:
             "hist_mode",
             "select_data",
         )
+        self.select_weights_key = self.config.get_keymap(
+            "hist_mode",
+            "select_weights",
+        )
         self.edit_bins_key = self.config.get_keymap(
             "hist_mode",
             "edit_bins",
@@ -515,6 +520,9 @@ class H5KeyBindings:
         )
         self.select_data_label = Label(
             f"{translate_key_label(self.select_data_key)} → Select Data"
+        )
+        self.select_weights_label = Label(
+            f"{translate_key_label(self.select_weights_key)} → Select Weights"
         )
         self.edit_bins_label = Label(
             f"{translate_key_label(self.edit_bins_key)} → Edit Bins"
@@ -968,6 +976,11 @@ class H5KeyBindings:
             self.filter_hist_mode_tree_focused,
         )
         self.bind_function(
+            self.select_weights_key,
+            select_weights,
+            self.filter_hist_mode_tree_focused,
+        )
+        self.bind_function(
             self.edit_bins_key,
             edit_bins,
             self.filter_hist_mode,
@@ -1154,6 +1167,7 @@ class H5KeyBindings:
             if self.filter_hist_mode_tree_focused():
                 hotkeys.append(self.edit_config_label)
                 hotkeys.append(self.select_data_label)
+                hotkeys.append(self.select_weights_label)
             if self.filter_hist_mode_hist_focused():
                 hotkeys.append(self.edit_entry_label)
                 hotkeys.append(self.exit_edit_label)
@@ -1266,6 +1280,7 @@ class H5KeyBindings:
                 self.edit_config_label,
                 self.edit_entry_label,
                 self.select_data_label,
+                self.select_weights_label,
                 self.edit_bins_label,
                 self.toggle_x_scale_label,
                 self.toggle_y_scale_label,

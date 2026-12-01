@@ -179,6 +179,7 @@ keymaps:
     edit_config: e
     edit_entry: enter
     select_data: enter
+    select_weights: w
     edit_bins: b
     toggle_x_scale: x
     toggle_y_scale: y

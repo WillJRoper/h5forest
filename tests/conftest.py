@@ -252,6 +252,7 @@ def add_config_mock(mock_app):
         ("hist_mode", "edit_config"): "e",
         ("hist_mode", "edit_entry"): "enter",
         ("hist_mode", "select_data"): "enter",
+        ("hist_mode", "select_weights"): "w",
         ("hist_mode", "edit_bins"): "b",
         ("hist_mode", "toggle_x_scale"): "x",
         ("hist_mode", "toggle_y_scale"): "y",
