@@ -12,7 +12,6 @@ from pathlib import Path
 import h5py
 import matplotlib.pyplot as plt
 import numpy as np
-from prompt_toolkit.application import get_app
 
 from h5forest.errors import error_handler
 from h5forest.node import chunk_slices
@@ -800,9 +799,6 @@ class HistogramPlotter(Plotter):
 
             # We need to wait for the data assignment thread to finish
             self._join_thread("assign_data_thread")
-
-            # If we got this far we're ready to go so force a redraw
-            get_app().invalidate()
 
             # Check that min/max values are available
             # If None after joining thread, it means get_min_max() failed

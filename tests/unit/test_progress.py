@@ -15,6 +15,7 @@ class TestProgressBar:
             patch("h5forest.progress.get_window_size") as mock_get_window_size,
         ):
             mock_forest = Mock()
+            mock_forest.call_in_ui.side_effect = lambda f, *a: f(*a)
             mock_forest_class.return_value = mock_forest
             mock_get_window_size.return_value = (24, 80)
 
@@ -31,6 +32,7 @@ class TestProgressBar:
             patch("h5forest.progress.get_window_size") as mock_get_window_size,
         ):
             mock_forest = Mock()
+            mock_forest.call_in_ui.side_effect = lambda f, *a: f(*a)
             mock_forest_class.return_value = mock_forest
             mock_get_window_size.return_value = (24, 80)
 
@@ -48,6 +50,7 @@ class TestProgressBar:
             patch("h5forest.progress.get_window_size") as mock_get_window_size,
         ):
             mock_forest = Mock()
+            mock_forest.call_in_ui.side_effect = lambda f, *a: f(*a)
             mock_forest_class.return_value = mock_forest
             mock_get_window_size.return_value = (24, 80)
 
@@ -63,6 +66,7 @@ class TestProgressBar:
             patch("h5forest.progress.get_window_size") as mock_get_window_size,
         ):
             mock_forest = Mock()
+            mock_forest.call_in_ui.side_effect = lambda f, *a: f(*a)
             mock_forest_class.return_value = mock_forest
             mock_get_window_size.return_value = (24, 80)
 
@@ -77,6 +81,7 @@ class TestProgressBar:
             patch("h5forest.progress.get_window_size") as mock_get_window_size,
         ):
             mock_forest = Mock()
+            mock_forest.call_in_ui.side_effect = lambda f, *a: f(*a)
             mock_forest_class.return_value = mock_forest
             mock_get_window_size.return_value = (24, 80)
 
@@ -95,6 +100,7 @@ class TestProgressBar:
             patch("h5forest.progress.get_window_size") as mock_get_window_size,
         ):
             mock_forest = Mock()
+            mock_forest.call_in_ui.side_effect = lambda f, *a: f(*a)
             mock_forest_class.return_value = mock_forest
             mock_get_window_size.return_value = (24, 80)
 
@@ -111,6 +117,7 @@ def test_progress_flag_cleared_and_completes_at_100_percent():
         patch("h5forest.progress.get_window_size", return_value=(24, 80)),
     ):
         forest = forest_cls.return_value
+        forest.call_in_ui.side_effect = lambda f, *a: f(*a)
         forest.flag_progress_bar = False
         with ProgressBar(total=10) as pb:
             assert forest.flag_progress_bar is True

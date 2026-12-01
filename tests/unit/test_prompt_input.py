@@ -87,3 +87,25 @@ def test_prompt_yn_removes_its_bindings(temp_h5_file):
     app = _run(temp_h5_file, start, "y")
     assert answers == ["y"]
     assert len(app.kb.bindings) == app._bindings_before
+
+
+def test_print_from_worker_runs_on_ui_thread(temp_h5_file):
+    """Messages printed by worker threads are applied on the UI thread."""
+    import threading
+
+    seen = []
+
+    def start(app):
+        original = app._show_message
+
+        def record(text):
+            seen.append(threading.current_thread() is threading.main_thread())
+            original(text)
+            app.app.exit()
+
+        app._show_message = record
+        threading.Thread(target=app.print, args=("from worker",)).start()
+
+    app = _run(temp_h5_file, start, "")
+    assert seen == [True]
+    assert app.mini_buffer_content.text == "from worker"

@@ -789,8 +789,29 @@ class H5Forest:
             *args:
                 Variable arguments to print.
         """
-        self.mini_buffer_content.text = " ".join(str(a) for a in args)
+        self.call_in_ui(self._show_message, " ".join(str(a) for a in args))
+
+    def _show_message(self, text):
+        """Put text in the mini buffer (UI thread only)."""
+        self.mini_buffer_content.text = text
         self.app.invalidate()
+
+    def call_in_ui(self, func, *args):
+        """Run ``func(*args)`` on the UI thread.
+
+        prompt_toolkit state must only be touched from the thread running the
+        event loop. Worker threads (statistics, plotting, search indexing)
+        route their UI updates through here so they never race the renderer.
+        Called from the UI thread (or before the app runs) it runs directly.
+        """
+        loop = self.app.loop
+        if (
+            loop is None
+            or threading.current_thread() is threading.main_thread()
+        ):
+            func(*args)
+        else:
+            loop.call_soon_threadsafe(func, *args)
 
     def input(self, prompt, callback, mini_buffer_text=""):
         """Accept input from the user.

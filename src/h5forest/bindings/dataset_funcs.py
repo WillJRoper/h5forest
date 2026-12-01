@@ -162,14 +162,10 @@ def minimum_maximum(event):
             # Get the value string
             vmin, vmax = node.get_min_max()
 
-            # Print the result on the main thread
-            app.app.loop.call_soon_threadsafe(
-                app.print,
-                f"{node.path}: Minimum = {vmin},  Maximum = {vmax}",
-            )
-
-            # Exit values mode
-            app.return_to_normal_mode()
+            # Leave dataset mode and report (both are routed to the UI
+            # thread, in order)
+            app.call_in_ui(app.return_to_normal_mode)
+            app.print(f"{node.path}: Minimum = {vmin},  Maximum = {vmax}")
 
         # Start the operation in a new thread
         threading.Thread(target=run_in_thread, daemon=True).start()
@@ -203,14 +199,10 @@ def mean(event):
             # Get the value string
             vmean = node.get_mean()
 
-            # Print the result on the main thread
-            app.app.loop.call_soon_threadsafe(
-                app.print,
-                f"{node.path}: Mean = {vmean}",
-            )
-
-            # Exit values mode
-            app.return_to_normal_mode()
+            # Leave dataset mode and report (both are routed to the UI
+            # thread, in order)
+            app.call_in_ui(app.return_to_normal_mode)
+            app.print(f"{node.path}: Mean = {vmean}")
 
         # Start the operation in a new thread
         threading.Thread(target=run_in_thread, daemon=True).start()
@@ -244,14 +236,10 @@ def std(event):
             # Get the value string
             vstd = node.get_std()
 
-            # Print the result on the main thread
-            app.app.loop.call_soon_threadsafe(
-                app.print,
-                f"{node.path}: Standard Deviation = {vstd}",
-            )
-
-            # Exit values mode
-            app.return_to_normal_mode()
+            # Leave dataset mode and report (both are routed to the UI
+            # thread, in order)
+            app.call_in_ui(app.return_to_normal_mode)
+            app.print(f"{node.path}: Standard Deviation = {vstd}")
 
         # Start the operation in a new thread
         threading.Thread(target=run_in_thread, daemon=True).start()

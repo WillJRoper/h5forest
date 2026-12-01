@@ -1174,15 +1174,9 @@ class TestScatterPlotterErrorHandling:
 class TestHistogramPlotterErrorHandling:
     """Test error handling in HistogramPlotter."""
 
-    @patch("h5forest.plotting.get_app")
     @patch("h5forest.plotting.h5py.File")
-    def test_compute_hist_with_negative_values_log_scale(
-        self, mock_h5py_file, mock_get_app
-    ):
+    def test_compute_hist_with_negative_values_log_scale(self, mock_h5py_file):
         """Test that negative log data propagates out of the worker."""
-        mock_app = Mock()
-        mock_get_app.return_value = mock_app
-
         plotter = HistogramPlotter()
 
         # Create mock node
@@ -1212,15 +1206,9 @@ class TestHistogramPlotterErrorHandling:
 
         assert plotter.compute_hist_thread is None
 
-    @patch("h5forest.plotting.get_app")
     @patch("h5forest.plotting.h5py.File")
-    def test_compute_hist_with_zero_values_log_scale(
-        self, mock_h5py_file, mock_get_app
-    ):
+    def test_compute_hist_with_zero_values_log_scale(self, mock_h5py_file):
         """Test that zero log data propagates out of the worker."""
-        mock_app = Mock()
-        mock_get_app.return_value = mock_app
-
         plotter = HistogramPlotter()
 
         # Create mock node
@@ -1320,13 +1308,9 @@ class TestHistogramPlotterErrorHandling:
         )
         mock_figure.assert_not_called()
 
-    @patch("h5forest.plotting.get_app")
     @patch("h5forest.plotting.h5py.File")
-    def test_compute_hist_with_none_values(self, mock_h5py_file, mock_get_app):
+    def test_compute_hist_with_none_values(self, mock_h5py_file):
         """Test that a missing range propagates out of the worker."""
-        mock_app = Mock()
-        mock_get_app.return_value = mock_app
-
         plotter = HistogramPlotter()
 
         # Create mock node
@@ -1570,16 +1554,9 @@ class TestHistogramPlotter:
         assert plotter.x_min == 0.0
         assert plotter.x_max == 100.0
 
-    @patch("h5forest.plotting.get_app")
     @patch("h5forest.plotting.h5py.File")
-    def test_compute_hist_non_chunked_linear(
-        self, mock_h5py_file, mock_get_app
-    ):
+    def test_compute_hist_non_chunked_linear(self, mock_h5py_file):
         """Test compute_hist with non-chunked data and linear scale."""
-        # Setup mock app
-        mock_app = Mock()
-        mock_get_app.return_value = mock_app
-
         plotter = HistogramPlotter()
 
         # Create mock node
@@ -1626,14 +1603,9 @@ class TestHistogramPlotter:
         assert plotter.widths is not None
         assert len(plotter.widths) == 10
 
-    @patch("h5forest.plotting.get_app")
     @patch("h5forest.plotting.h5py.File")
-    def test_compute_hist_non_chunked_log(self, mock_h5py_file, mock_get_app):
+    def test_compute_hist_non_chunked_log(self, mock_h5py_file):
         """Test compute_hist with non-chunked data and log scale."""
-        # Setup mock app
-        mock_app = Mock()
-        mock_get_app.return_value = mock_app
-
         plotter = HistogramPlotter()
 
         # Create mock node
@@ -1676,17 +1648,10 @@ class TestHistogramPlotter:
         assert plotter.hist is not None
         assert len(plotter.hist) == 5
 
-    @patch("h5forest.plotting.get_app")
     @patch("h5forest.plotting.h5py.File")
     @patch("h5forest.plotting.ProgressBar")
-    def test_compute_hist_chunked(
-        self, mock_progress_bar, mock_h5py_file, mock_get_app
-    ):
+    def test_compute_hist_chunked(self, mock_progress_bar, mock_h5py_file):
         """Test compute_hist with chunked data."""
-        # Setup mock app
-        mock_app = Mock()
-        mock_get_app.return_value = mock_app
-
         plotter = HistogramPlotter()
 
         # Create mock node with chunks
@@ -2165,21 +2130,13 @@ class TestChunkedHistogramComputation:
             "y-scale:     linear\n"
         )
 
-        # Mock get_app and ProgressBar for the chunked computation
-        mock_app = MagicMock()
-        mock_app.mini_buffer_content = MagicMock()
-        mock_app.mini_buffer_content.text = ""
-
         # Create a mock progress bar
         mock_pb = MagicMock()
         mock_pb.__enter__ = MagicMock(return_value=mock_pb)
         mock_pb.__exit__ = MagicMock(return_value=False)
         mock_pb.advance = MagicMock()
 
-        with (
-            patch("h5forest.plotting.get_app", return_value=mock_app),
-            patch("h5forest.plotting.ProgressBar", return_value=mock_pb),
-        ):
+        with patch("h5forest.plotting.ProgressBar", return_value=mock_pb):
             # Compute histogram with chunks - this should execute lines 627-660
             plotter.compute_hist(text, use_chunks=True)
 
@@ -2252,11 +2209,6 @@ class TestChunkedHistogramComputation:
             "y-scale:     linear\n"
         )
 
-        # Mock get_app for the chunked computation
-        mock_app = MagicMock()
-        mock_app.mini_buffer_content = MagicMock()
-        mock_app.mini_buffer_content.text = ""
-
         # Create a mock progress bar
         mock_pb = MagicMock()
         mock_pb.__enter__ = MagicMock(return_value=mock_pb)
@@ -2264,10 +2216,7 @@ class TestChunkedHistogramComputation:
         mock_pb.advance = MagicMock()
 
         # Compute histogram with chunks and log scale
-        with (
-            patch("h5forest.plotting.get_app", return_value=mock_app),
-            patch("h5forest.plotting.ProgressBar", return_value=mock_pb),
-        ):
+        with patch("h5forest.plotting.ProgressBar", return_value=mock_pb):
             plotter.compute_hist(text, use_chunks=True)
 
             # Wait for thread to complete

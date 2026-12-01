@@ -289,7 +289,10 @@ class TestDatasetBindings:
         # Call the thread function to test it
         thread_func = mock_thread.call_args[1]["target"]
         thread_func()
-        mock_app.app.loop.call_soon_threadsafe.assert_called_once()
+        mock_app.call_in_ui.assert_called_once_with(
+            mock_app.return_to_normal_mode
+        )
+        mock_app.print.assert_called_once()
 
     @patch("h5forest.h5_forest.H5Forest")
     def test_minimum_maximum_with_group(
@@ -346,7 +349,10 @@ class TestDatasetBindings:
         # Call the thread function
         thread_func = mock_thread.call_args[1]["target"]
         thread_func()
-        mock_app.app.loop.call_soon_threadsafe.assert_called_once()
+        mock_app.call_in_ui.assert_called_once_with(
+            mock_app.return_to_normal_mode
+        )
+        mock_app.print.assert_called_once()
 
     @patch("h5forest.h5_forest.H5Forest")
     def test_mean_with_group(self, mock_h5forest_class, mock_app, mock_event):
@@ -401,7 +407,10 @@ class TestDatasetBindings:
         # Call the thread function
         thread_func = mock_thread.call_args[1]["target"]
         thread_func()
-        mock_app.app.loop.call_soon_threadsafe.assert_called_once()
+        mock_app.call_in_ui.assert_called_once_with(
+            mock_app.return_to_normal_mode
+        )
+        mock_app.print.assert_called_once()
 
     @patch("h5forest.h5_forest.H5Forest")
     def test_std_with_group(self, mock_h5forest_class, mock_app, mock_event):
