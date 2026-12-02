@@ -560,7 +560,11 @@ class ConfigManager:
         # Do not accept 0/1 here even though bool is a subclass of int in
         # Python. Requiring an actual bool catches a surprisingly easy config
         # typo and keeps the public setting unambiguous.
-        if key in {("figure", "grid"), ("density", "log_color")}:
+        if key in {
+            ("figure", "grid"),
+            ("density", "log_color"),
+            ("histogram", "terminal_outline"),
+        }:
             return isinstance(value, bool)
 
         # These values are passed to Matplotlib as enums. Restricting them here

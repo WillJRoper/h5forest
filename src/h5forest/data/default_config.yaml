@@ -65,6 +65,9 @@ plotting:
     bins: 50
     # Supported types: bar, step, stepfilled
     type: bar
+    # In-terminal histograms: draw only each bar's outline (true) or fill
+    # the bars solid (false)
+    terminal_outline: true
     color: null
     edge_color: null
     line_width: null

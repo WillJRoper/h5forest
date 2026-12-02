@@ -853,6 +853,22 @@ class TestConfigErrorHandling:
         assert config.large_dataset_gb() == expected
         assert any("large_dataset_gb" in str(x.message) for x in w) is warns
 
+    @pytest.mark.parametrize(
+        "value, expected", [(False, False), (True, True), ("yes", True)]
+    )
+    def test_histogram_terminal_outline(self, mock_home_dir, value, expected):
+        """terminal_outline must be a real bool; anything else uses the
+        default (true)."""
+        config_path = mock_home_dir / ".h5forest" / "config.yaml"
+        with open(config_path, "w") as f:
+            yaml.dump(
+                {"plotting": {"histogram": {"terminal_outline": value}}}, f
+            )
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            options = ConfigManager().get_plotting_options("histogram")
+        assert options["terminal_outline"] is expected
+
     def test_non_mapping_keymaps_left_alone(self):
         """Pruning skips keymaps (or a mode) that are not mappings."""
         assert not ConfigManager._drop_obsolete_keymaps(

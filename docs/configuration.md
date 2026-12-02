@@ -93,6 +93,7 @@ plotting:
   histogram:
     bins: 50
     type: bar             # bar, step, or stepfilled
+    terminal_outline: true  # in-terminal: outline bars (true) or solid (false)
     color: null
     edge_color: null
     line_width: null

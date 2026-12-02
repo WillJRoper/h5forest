@@ -87,7 +87,9 @@ From Normal Mode, press **`H`** to enter Histogram Mode.
 
 - Computes histogram using current configuration
 - Draws the histogram inside h5forest, filling the screen, in your
-  terminal's own colours. Log scales are labelled in the data's own units.
+  terminal's own colours, with each bar drawn as an outline (set
+  `plotting.histogram.terminal_outline: false` for solid bars). Log scales
+  are labelled in the data's own units.
   Press **`q`** or **`Esc`** to close it (other keys are ignored meanwhile)
 - With `plotting.backend: matplotlib` it opens a `matplotlib` window instead
   (see the [configuration](../configuration.md#2-plotting))

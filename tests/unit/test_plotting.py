@@ -2628,6 +2628,17 @@ class TestTerminalHistogram:
         assert plotter.fig is None
         assert plotter.terminal_plot[0] == "text"
 
+    def test_outline_or_filled_bars(self):
+        """terminal_outline (the default) draws only the bar outlines;
+        turning it off fills the bars solid."""
+        outline = self._kept()
+        assert outline.histogram_config["terminal_outline"] is True
+        filled = self._kept()
+        filled.histogram_config["terminal_outline"] = False
+        n_outline = plotext.uncolorize(outline.render(60, 15)).count("█")
+        n_filled = plotext.uncolorize(filled.render(60, 15)).count("█")
+        assert 0 < n_outline < n_filled
+
     def test_render_linear(self):
         """Bars, title and labels, reused until the size changes."""
         plotter = self._kept()
