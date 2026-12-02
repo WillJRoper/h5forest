@@ -166,7 +166,7 @@ class TestH5ForestInitialization:
 
         app = H5Forest(temp_h5_file)
         with patch(
-            "h5forest.h5_forest.get_window_size", return_value=(rows, 80)
+            "h5forest.h5_forest.get_window_size", return_value=(rows, 250)
         ):
             for frame in (app.metadata_frame, app.attrs_frame):
                 height = to_container(frame).preferred_height(40, 100)
@@ -643,7 +643,7 @@ class TestH5ForestLayout:
 
         # Mock get_window_size to return known values
         with patch("h5forest.h5_forest.get_window_size") as mock_size:
-            mock_size.return_value = (100, 40)  # 100 rows, 40 columns
+            mock_size.return_value = (20, 40)  # 20 rows, 40 columns
 
             # Test with flag_values_visible
             app = H5Forest(temp_h5_file)
@@ -722,7 +722,7 @@ class TestH5ForestLayout:
 
         # Mock get_window_size to return known values
         with patch("h5forest.h5_forest.get_window_size") as mock_size:
-            mock_size.return_value = (100, 40)  # 100 rows, 40 columns
+            mock_size.return_value = (20, 40)  # 20 rows, 40 columns
 
             # Test elif branch for flag_plotting_mode
             app = H5Forest(temp_h5_file)
@@ -1766,3 +1766,50 @@ def test_config_warnings_are_shown_in_message_box(temp_h5_file):
         app = H5Forest(temp_h5_file)
 
     assert "config looked odd" in app.mini_buffer_content.text
+
+
+@pytest.mark.parametrize(
+    "rows, cols, stacked", [(24, 80, False), (40, 80, False), (41, 80, True)]
+)
+def test_is_stacked(rows, cols, stacked):
+    """Panes stack when the terminal is visually taller than wide."""
+    from h5forest.h5_forest import is_stacked
+
+    with patch(
+        "h5forest.h5_forest.get_window_size", return_value=(rows, cols)
+    ):
+        assert is_stacked() is stacked
+
+
+def test_stacked_layout(temp_h5_file):
+    """A tall, narrow terminal stacks the panes at full width, halving the
+    info pane heights and hiding an empty right-hand panel."""
+    from h5forest.h5_forest import H5Forest
+
+    app = H5Forest(temp_h5_file)
+    top, info = (c.content for c in app.layout.container.children[:2])
+
+    with patch("h5forest.h5_forest.get_window_size", return_value=(60, 70)):
+        assert type(top.get_container()).__name__ == "HSplit"
+        assert type(info.get_container()).__name__ == "HSplit"
+        assert _tree_width(app, cols=70) == 70
+        app.flag_values_visible = True
+        assert (
+            app.tree_frame.__pt_container__().preferred_width(200).preferred
+            == 70
+        )
+        # Default 10 line row split between the two stacked panes
+        assert _bottom_height(app) == {5}
+        # The right-hand panel only takes space when it shows something
+        right = top.get_container().children[1]
+        assert right.filter()
+        app.flag_values_visible = False
+        assert not right.filter()
+        # Expanded attributes take the full width too
+        app.flag_expanded_attrs = True
+        frame = app.expanded_attrs_frame.content
+        assert frame.preferred_width(200).preferred == 70
+
+    with patch("h5forest.h5_forest.get_window_size", return_value=(24, 80)):
+        assert type(top.get_container()).__name__ == "VSplit"
+        assert type(info.get_container()).__name__ == "VSplit"

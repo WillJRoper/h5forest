@@ -22,7 +22,12 @@ from prompt_toolkit.formatted_text import ANSI, to_formatted_text
 from prompt_toolkit.formatted_text.utils import split_lines
 from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.keys import Keys
-from prompt_toolkit.layout import ConditionalContainer, HSplit, VSplit
+from prompt_toolkit.layout import (
+    ConditionalContainer,
+    DynamicContainer,
+    HSplit,
+    VSplit,
+)
 from prompt_toolkit.layout.containers import Window
 from prompt_toolkit.layout.controls import (
     BufferControl,
@@ -59,6 +64,16 @@ def default_bottom_panel_height():
     included), so small terminals keep room for the tree.
     """
     return max(4, min(10, get_window_size()[0] // 4))
+
+
+def is_stacked():
+    """Return whether panes should be stacked rather than side by side.
+
+    True when the terminal is visually taller than it is wide (cells are
+    roughly twice as tall as they are wide), e.g. a vertical tmux split.
+    """
+    rows, cols = get_window_size()
+    return cols < 2 * rows
 
 
 class PlotControl(UIControl):
@@ -766,29 +781,42 @@ class H5Forest:
         # Widths are callables so they are re-evaluated on every render and
         # follow the terminal when it is resized
         def half_width():
-            """Return half the current terminal width."""
-            return get_window_size()[1] // 2
+            """Return half the terminal width (all of it when stacked)."""
+            cols = get_window_size()[1]
+            return cols if is_stacked() else cols // 2
 
         def right_width():
-            """Return the width of the right-hand panel."""
-            return get_window_size()[1] * self.right_panel_percent // 100
+            """Return the right-hand panel width (all of it when stacked)."""
+            cols = get_window_size()[1]
+            if is_stacked():
+                return cols
+            return cols * self.right_panel_percent // 100
 
-        def bottom_height():
-            """Return the height of the metadata/attributes row."""
-            return self.bottom_panel_height or default_bottom_panel_height()
-
-        def tree_width():
-            """Return the width of the tree."""
-            # If values, hist, or plot are visible, the tree shares the width
-            # with the right-hand panel
-            if (
+        def right_visible():
+            """Return whether anything is shown in the right-hand panel."""
+            return (
                 self.flag_values_visible
                 or self.flag_plotting_mode
                 or len(self.scatter_plotter) > 0
                 or self.flag_hist_mode
                 or len(self.histogram_plotter) > 0
                 or self.flag_expanded_attrs
-            ):
+            )
+
+        def bottom_height():
+            """Return the height of the metadata/attributes panes.
+
+            Stacked, each pane gets half the row so the pair costs the same
+            height as side by side.
+            """
+            height = self.bottom_panel_height or default_bottom_panel_height()
+            return max(3, (height + 1) // 2) if is_stacked() else height
+
+        def tree_width():
+            """Return the width of the tree."""
+            # If values, hist, or plot are visible, the tree shares the width
+            # with the right-hand panel (unless they are stacked)
+            if right_visible() and not is_stacked():
                 return get_window_size()[1] - right_width()
             return get_window_size()[1]
 
@@ -922,35 +950,61 @@ class H5Forest:
             ]
         )
 
+        # Panes sit side by side, or stacked when the terminal is taller than
+        # it is wide. Both arrangements hold the same frames; only one is in
+        # the layout at a time
+        right_panes = [
+            self.expanded_attrs_frame,
+            self.values_frame,
+            self.plot_frame,
+            self.hist_frame,
+        ]
+        wide_top = VSplit(
+            [
+                self.tree_frame,
+                HSplit(
+                    right_panes,
+                    width=lambda: Dimension(min=0, max=right_width()),
+                ),
+            ]
+        )
+        # Stacked, the window mode width keys resize the panes' height share
+        stacked_top = HSplit(
+            [
+                HSplit(
+                    [self.tree_frame],
+                    height=lambda: Dimension(
+                        weight=100 - self.right_panel_percent
+                    ),
+                ),
+                ConditionalContainer(
+                    HSplit(
+                        right_panes,
+                        height=lambda: Dimension(
+                            weight=self.right_panel_percent
+                        ),
+                    ),
+                    filter=Condition(right_visible),
+                ),
+            ]
+        )
+        info_panes = [self.metadata_frame, self.attrs_frame]
+        wide_info = VSplit(info_panes)
+        stacked_info = HSplit(info_panes)
+
         # Layout using split views
         self.layout = Layout(
             HSplit(
                 [
                     ConditionalContainer(
-                        VSplit(
-                            [
-                                self.tree_frame,
-                                HSplit(
-                                    [
-                                        self.expanded_attrs_frame,
-                                        self.values_frame,
-                                        self.plot_frame,
-                                        self.hist_frame,
-                                    ],
-                                    width=lambda: Dimension(
-                                        min=0, max=right_width()
-                                    ),
-                                ),
-                            ]
+                        DynamicContainer(
+                            lambda: stacked_top if is_stacked() else wide_top
                         ),
                         filter=not_help,
                     ),
                     ConditionalContainer(
-                        VSplit(
-                            [
-                                self.metadata_frame,
-                                self.attrs_frame,
-                            ],
+                        DynamicContainer(
+                            lambda: stacked_info if is_stacked() else wide_info
                         ),
                         filter=not_help
                         & Condition(lambda: not self.flag_info_hidden),
