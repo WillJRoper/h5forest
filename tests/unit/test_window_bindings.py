@@ -1,4 +1,4 @@
-"""Tests for window mode keybindings."""
+"""Tests for the pane focus keybindings and window mode."""
 
 from unittest.mock import MagicMock, patch
 
@@ -13,6 +13,7 @@ def _init_window_bindings(app):
     """Initialize window bindings using H5KeyBindings class."""
     bindings = H5KeyBindings(app)
     bindings._init_window_bindings()
+    bindings._init_pane_bindings()
     bindings._init_normal_mode_bindings()  # For escape key to return to normal
 
     # Return dict of hotkeys matching old interface
@@ -106,8 +107,8 @@ class TestWindowBindings:
         mock_h5forest_class.return_value = mock_app
         _init_window_bindings(mock_app)
 
-        # Find the move_tree handler (bound to 't')
-        t_bindings = [b for b in mock_app.kb.bindings if "t" in str(b.keys)]
+        # Find the move_tree handler (bound to '1')
+        t_bindings = [b for b in mock_app.kb.bindings if b.keys == ("1",)]
         assert len(t_bindings) > 0
 
         handler = t_bindings[0].handler
@@ -127,8 +128,8 @@ class TestWindowBindings:
         mock_h5forest_class.return_value = mock_app
         _init_window_bindings(mock_app)
 
-        # Find the move_attr handler (bound to 'a')
-        a_bindings = [b for b in mock_app.kb.bindings if "a" in str(b.keys)]
+        # Find the move_attr handler (bound to '2')
+        a_bindings = [b for b in mock_app.kb.bindings if b.keys == ("2",)]
         assert len(a_bindings) > 0
 
         handler = a_bindings[0].handler
@@ -150,8 +151,8 @@ class TestWindowBindings:
         mock_h5forest_class.return_value = mock_app
         _init_window_bindings(mock_app)
 
-        # Find the move_values handler (bound to 'v')
-        v_bindings = [b for b in mock_app.kb.bindings if "v" in str(b.keys)]
+        # Find the move_values handler (bound to '3')
+        v_bindings = [b for b in mock_app.kb.bindings if b.keys == ("3",)]
         assert len(v_bindings) > 0
 
         handler = v_bindings[0].handler
@@ -172,7 +173,7 @@ class TestWindowBindings:
         mock_app.values_frame.filter.return_value = False
         _init_window_bindings(mock_app)
 
-        v_bindings = [b for b in mock_app.kb.bindings if "v" in str(b.keys)]
+        v_bindings = [b for b in mock_app.kb.bindings if b.keys == ("3",)]
         v_bindings[0].handler(mock_event)
 
         mock_app.shift_focus.assert_not_called()
@@ -187,8 +188,8 @@ class TestWindowBindings:
         mock_h5forest_class.return_value = mock_app
         _init_window_bindings(mock_app)
 
-        # Find the move_plot handler (bound to 'p')
-        p_bindings = [b for b in mock_app.kb.bindings if "p" in str(b.keys)]
+        # Find the move_plot handler (bound to '4')
+        p_bindings = [b for b in mock_app.kb.bindings if b.keys == ("4",)]
         assert len(p_bindings) > 0
 
         handler = p_bindings[0].handler
@@ -210,8 +211,8 @@ class TestWindowBindings:
         mock_h5forest_class.return_value = mock_app
         _init_window_bindings(mock_app)
 
-        # Find the move_hist handler (bound to 'h')
-        h_bindings = [b for b in mock_app.kb.bindings if "h" in str(b.keys)]
+        # Find the move_hist handler (bound to '5')
+        h_bindings = [b for b in mock_app.kb.bindings if b.keys == ("5",)]
         assert len(h_bindings) > 0
 
         handler = h_bindings[0].handler
@@ -258,8 +259,8 @@ class TestWindowBindings:
         mock_h5forest_class.return_value = mock_app
         _init_window_bindings(mock_app)
 
-        # Expected keys: t, a, v, p, h, q (quit key exits leader modes)
-        expected_keys = ["t", "a", "v", "p", "h", "'q'"]
+        # Expected keys: 1-5 focus panes, q (quit key exits leader modes)
+        expected_keys = ["'1'", "'2'", "'3'", "'4'", "'5'", "'q'"]
 
         for key in expected_keys:
             bindings = [b for b in mock_app.kb.bindings if key in str(b.keys)]
@@ -267,21 +268,21 @@ class TestWindowBindings:
 
     @patch("h5forest.h5_forest.H5Forest")
     def test_t_key_has_filter_condition(self, mock_h5forest_class, mock_app):
-        """Test that 't' key has window mode filter."""
+        """Test that '1' key has a filter."""
         mock_h5forest_class.return_value = mock_app
         _init_window_bindings(mock_app)
 
-        t_bindings = [b for b in mock_app.kb.bindings if "t" in str(b.keys)]
+        t_bindings = [b for b in mock_app.kb.bindings if b.keys == ("1",)]
         assert len(t_bindings) > 0
         assert t_bindings[0].filter is not None
 
     @patch("h5forest.h5_forest.H5Forest")
     def test_a_key_has_filter_condition(self, mock_h5forest_class, mock_app):
-        """Test that 'a' key has window mode filter."""
+        """Test that '2' key has a filter."""
         mock_h5forest_class.return_value = mock_app
         _init_window_bindings(mock_app)
 
-        a_bindings = [b for b in mock_app.kb.bindings if "a" in str(b.keys)]
+        a_bindings = [b for b in mock_app.kb.bindings if b.keys == ("2",)]
         assert len(a_bindings) > 0
         assert a_bindings[0].filter is not None
 
@@ -289,31 +290,31 @@ class TestWindowBindings:
     def test_v_key_has_combined_filter_condition(
         self, mock_h5forest_class, mock_app
     ):
-        """Test that 'v' key has window mode and values visible filter."""
+        """Test that '3' key has a and values visible filter."""
         mock_h5forest_class.return_value = mock_app
         _init_window_bindings(mock_app)
 
-        v_bindings = [b for b in mock_app.kb.bindings if "v" in str(b.keys)]
+        v_bindings = [b for b in mock_app.kb.bindings if b.keys == ("3",)]
         assert len(v_bindings) > 0
         assert v_bindings[0].filter is not None
 
     @patch("h5forest.h5_forest.H5Forest")
     def test_p_key_has_filter_condition(self, mock_h5forest_class, mock_app):
-        """Test that 'p' key has window mode filter."""
+        """Test that '4' key has a filter."""
         mock_h5forest_class.return_value = mock_app
         _init_window_bindings(mock_app)
 
-        p_bindings = [b for b in mock_app.kb.bindings if "p" in str(b.keys)]
+        p_bindings = [b for b in mock_app.kb.bindings if b.keys == ("4",)]
         assert len(p_bindings) > 0
         assert p_bindings[0].filter is not None
 
     @patch("h5forest.h5_forest.H5Forest")
     def test_h_key_has_filter_condition(self, mock_h5forest_class, mock_app):
-        """Test that 'h' key has window mode filter."""
+        """Test that '5' key has a filter."""
         mock_h5forest_class.return_value = mock_app
         _init_window_bindings(mock_app)
 
-        h_bindings = [b for b in mock_app.kb.bindings if "h" in str(b.keys)]
+        h_bindings = [b for b in mock_app.kb.bindings if b.keys == ("5",)]
         assert len(h_bindings) > 0
         assert h_bindings[0].filter is not None
 
@@ -343,7 +344,7 @@ class TestWindowBindings:
 
         _init_window_bindings(mock_app)
 
-        p_bindings = [b for b in mock_app.kb.bindings if "p" in str(b.keys)]
+        p_bindings = [b for b in mock_app.kb.bindings if b.keys == ("4",)]
         handler = p_bindings[0].handler
         handler(mock_event)
 
@@ -368,7 +369,7 @@ class TestWindowBindings:
 
         _init_window_bindings(mock_app)
 
-        h_bindings = [b for b in mock_app.kb.bindings if "h" in str(b.keys)]
+        h_bindings = [b for b in mock_app.kb.bindings if b.keys == ("5",)]
         handler = h_bindings[0].handler
         handler(mock_event)
 

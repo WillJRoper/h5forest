@@ -1626,13 +1626,13 @@ def test_toggle_info_row(window_app):
 
     # Hidden attributes can't be focused, unless expanded to the right
     with patch.object(app, "print") as mock_print:
-        _press(app, "a")
+        _press(app, "2")
     mock_print.assert_called_once()
     assert app.app.layout.has_focus(app.tree_content)
     app.flag_expanded_attrs = True
     app._flag_normal_mode = False
     app._flag_window_mode = True
-    _press(app, "a")
+    _press(app, "2")
     assert app.app.layout.has_focus(app.attributes_content)
 
     # Expanded attributes stay focused when the row is shown and hidden

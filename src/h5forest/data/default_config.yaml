@@ -136,14 +136,9 @@ keymaps:
     export: E
     copy_snippet: C
 
-  # Window mode - focus and pane sizes (press 'w' to enter)
+  # Window mode - pane sizes (press 'w' to enter; focus panes with 1-5)
   window_mode:
     leader: w
-    focus_tree: t
-    focus_attributes: a
-    focus_values: v
-    focus_plot: p
-    focus_hist: h
     grow_width: ">"     # widen the right-hand panel
     shrink_width: "<"   # narrow the right-hand panel
     grow_height: "+"    # taller metadata/attributes row

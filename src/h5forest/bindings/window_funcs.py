@@ -61,7 +61,7 @@ def focus_pane(pane, require_visible=True):
     The plot and histogram panes enter plotting/histogram mode, the others
     return to normal mode. A hidden pane is refused (focusing it would
     strand the user with no visible focus) unless require_visible is False,
-    which window mode uses to open the plot/histogram panes.
+    which the plot/histogram pane keys use to open those panes.
     """
     # Avoid circular imports
     from h5forest.h5_forest import H5Forest
