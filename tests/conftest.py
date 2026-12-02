@@ -226,8 +226,6 @@ def add_config_mock(mock_app):
         ("normal_mode", "next_match"): "n",
         ("normal_mode", "prev_match"): "N",
         ("normal_mode", "dismiss_message"): "escape",
-        ("normal_mode", "set_mark"): "m",
-        ("normal_mode", "jump_mark"): "'",
         ("normal_mode", "help"): "?",
         ("tree_navigation", "move_up"): "up",
         ("tree_navigation", "move_down"): "down",

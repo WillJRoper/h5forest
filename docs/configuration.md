@@ -148,8 +148,6 @@ keymaps:
     next_match: n # only while search results are shown
     prev_match: N
     dismiss_message: escape
-    set_mark: m # then a letter a-z to mark the item under the cursor
-    jump_mark: "'" # then a letter a-z to jump back to that mark
 
     help: "?"
 

@@ -9,7 +9,6 @@ Example Usage:
 """
 
 import argparse
-import string
 import threading
 import warnings
 
@@ -21,7 +20,6 @@ from prompt_toolkit.filters import Condition
 from prompt_toolkit.formatted_text import ANSI, to_formatted_text
 from prompt_toolkit.formatted_text.utils import split_lines
 from prompt_toolkit.key_binding import KeyBindings
-from prompt_toolkit.keys import Keys
 from prompt_toolkit.layout import (
     ConditionalContainer,
     DynamicContainer,
@@ -239,7 +237,6 @@ class H5Forest:
         self._flag_hist_mode = False
         self._flag_search_mode = False
         self._flag_in_prompt = False  # Track if we're in a prompt_yn dialog
-        self._flag_letter_prompt = False  # The prompt is a prompt_letter
 
         # Timer for debouncing search input
         self.search_timer = None
@@ -247,9 +244,6 @@ class H5Forest:
         # Goto mode jump history (Node objects, see jump_funcs)
         self.jump_back = []
         self.jump_forward = []
-
-        # Bookmarks for this session: letter -> node path (see jump_funcs)
-        self.marks = {}
 
         # Attributes for dynamic titles
         self.value_title = DynamicTitle("Values")
@@ -1267,50 +1261,6 @@ class H5Forest:
         self.flag_plot_view_visible = False
         self.plot_view_plotter.terminal_plot = None
         self.shift_focus(self._focus_before_plot_view)
-
-    def prompt_letter(self, prompt, on_letter):
-        """Wait for a single key a-z and pass it to on_letter.
-
-        Escape cancels. Every other key is ignored while waiting, and
-        (via _flag_in_prompt) no other binding can fire.
-
-        Args:
-            prompt (str):
-                The prompt message to display.
-            on_letter (callable):
-                Called with the letter pressed.
-        """
-        self._flag_in_prompt = self._flag_letter_prompt = True
-        self.input_buffer_content.text = prompt
-        self.mini_buffer_content.text = ""
-        active = Condition(lambda: self._flag_letter_prompt)
-
-        def finish():
-            """Close the letter prompt and drop its temporary bindings."""
-            self._flag_in_prompt = self._flag_letter_prompt = False
-            self.kb.remove(handle_key)
-            self.kb.remove(handle_escape)
-            self.input_buffer_content.text = ""
-            self.app.invalidate()
-
-        @self.kb.add(Keys.Any, filter=active)
-        def handle_key(event):
-            """Accept a lower case letter as the answer; ignore other keys."""
-            letter = event.data
-            if len(letter) == 1 and letter in string.ascii_lowercase:
-                finish()
-                on_letter(letter)
-                self._run_queued_prompt()
-
-        # Escape needs its own binding: prompt_toolkit's default bindings
-        # handle it specifically, which beats our Keys.Any
-        @self.kb.add("escape", filter=active)
-        def handle_escape(event):
-            """Cancel the letter prompt."""
-            finish()
-            self._run_queued_prompt()
-
-        self.app.invalidate()
 
     def default_focus(self):
         """Shift the focus to the tree."""
