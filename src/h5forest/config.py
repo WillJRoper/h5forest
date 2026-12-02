@@ -35,6 +35,7 @@ from ruamel.yaml import YAML
 
 from h5forest import __version__
 from h5forest.errors import error_handler
+from h5forest.styles import make_style
 
 
 class ConfigManager:
@@ -230,6 +231,7 @@ class ConfigManager:
 
         # Validate after load/merge.
         self._validate_config()
+        self._validate_cursor_style()
 
     @staticmethod
     def _add_missing_keys(target: Any, reference: Any) -> bool:
@@ -323,6 +325,22 @@ class ConfigManager:
                 + "\nTo use these keys for other actions, disable vim mode "
                 "by setting\n  configuration.vim_mode: false\n"
             )
+
+    def _validate_cursor_style(self) -> None:
+        """Reset an unparseable cursor_style to the default with a warning."""
+        section = self._config["configuration"]
+        value = section.get("cursor_style")
+        default = self._defaults_plain["configuration"]["cursor_style"]
+        try:
+            if not isinstance(value, str):
+                raise ValueError
+            make_style(value)
+        except ValueError:
+            warnings.warn(
+                f"Invalid configuration.cursor_style {value!r}; "
+                f"using {default!r}."
+            )
+            section["cursor_style"] = default
 
     @error_handler
     def get(self, key_path: str, default: Any = None) -> Any:
@@ -626,6 +644,10 @@ class ConfigManager:
             bool: True if datasets should always be chunked; False otherwise.
         """
         return bool(self.get("configuration.always_chunk", False))
+
+    def cursor_style(self) -> str:
+        """Return the prompt_toolkit style string for the cursor row."""
+        return self.get("configuration.cursor_style", "reverse")
 
     @property
     def config_path(self) -> Path:

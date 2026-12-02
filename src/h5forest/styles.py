@@ -1,8 +1,16 @@
 from prompt_toolkit.styles import Style
 
-style = Style.from_dict(
-    {
-        "group": "bold",
-        "under_cursor": "blink",
-    }
-)
+
+def make_style(cursor_style="reverse"):
+    """Build the application style.
+
+    Args:
+        cursor_style (str):
+            prompt_toolkit style string for the row under the cursor.
+    """
+    return Style.from_dict(
+        {
+            "group": "bold",
+            "under_cursor": cursor_style,
+        }
+    )

@@ -40,9 +40,21 @@ configuration:
   # prompts the user each time a large dataset is accessed to ask for
   # confirmation of loading/processing chunk by chunk.
   always_chunk: false
+
+  # How the row under the cursor is highlighted. Any prompt_toolkit style
+  # string works, e.g. "reverse" (solid bar, works in every terminal),
+  # "blink" (flashing text, ignored by some terminals), "underline",
+  # "reverse blink" or "bg:ansiblue".
+  cursor_style: reverse
 ```
 
 **Note:** Vim mode is **optional** and disabled by default. To enable vim-style navigation, edit `~/.h5forest/config.yaml` and set `vim_mode: true`.
+
+**Cursor highlight:** the default `reverse` swaps your terminal theme's
+foreground and background on the cursor row, so it is visible in every
+terminal and theme. Set `cursor_style: blink` for the older flashing cursor
+(some terminals ignore blink, leaving the cursor row unhighlighted). An
+invalid value falls back to `reverse` with a warning.
 
 ### 2. Plotting
 

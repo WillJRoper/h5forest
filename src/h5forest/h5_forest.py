@@ -39,7 +39,7 @@ from h5forest.bindings import H5KeyBindings
 from h5forest.config import ConfigManager
 from h5forest.errors import error_handler
 from h5forest.plotting import HistogramPlotter, ScatterPlotter
-from h5forest.styles import style
+from h5forest.styles import make_style
 from h5forest.tree import Tree, TreeProcessor
 from h5forest.utils import DynamicTitle, get_window_size
 
@@ -293,7 +293,7 @@ class H5Forest:
             mouse_support=False,
             on_invalidate=lambda app: self.refresh(app),
             refresh_interval=None,
-            style=style,
+            style=make_style(self.config.cursor_style()),
         )
 
         # Set up the app bindings (this must be done after the app is created
