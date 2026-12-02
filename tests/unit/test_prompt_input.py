@@ -901,7 +901,7 @@ def test_hist_mode_enter_selects_datasets_and_opens_groups(tmp_path):
         )
 
     app = _run(str(path), start, "")
-    assert seen == ["//g"]
+    assert seen == ["/g"]
     assert app.flag_hist_mode
 
 
@@ -982,10 +982,10 @@ def test_left_and_right_walk_the_hierarchy(temp_h5_file):
 
     _run(temp_h5_file, start, "")
     assert seen[2:] == [
-        ("//test_group", True),  # right: open the group
-        ("//test_group/nested_data", False),  # right: first child
-        ("//test_group", True),  # left: back to the parent
-        ("//test_group", False),  # left: close it
+        ("/test_group", True),  # right: open the group
+        ("/test_group/nested_data", False),  # right: first child
+        ("/test_group", True),  # left: back to the parent
+        ("/test_group", False),  # left: close it
         ("/", True),  # left: up to the root
     ]
 
@@ -1143,11 +1143,11 @@ def test_select_data_then_weights_by_key(tmp_path):
 
     assert printed[:2] == [
         "Please select a dataset first (Enter)",
-        "Cannot use //b as weights: it has 3 values but //a has 6",
+        "Cannot use /b as weights: it has 3 values but /a has 6",
     ]
     node, column = app.histogram_plotter.plot_params["weights"]
-    assert (node.path, column) == ("//t", 1)
-    assert app.hist_content.text.split("\n")[5] == "weights:     //t[:, 1]"
+    assert (node.path, column) == ("/t", 1)
+    assert app.hist_content.text.split("\n")[5] == "weights:     /t[:, 1]"
 
 
 def test_density_key_plots_binned_counts(tmp_path):

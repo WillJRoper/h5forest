@@ -173,7 +173,8 @@ class Node:
 
         # Store the full path of the node
         if parent is not None:
-            self.path = f"{parent.path}/{self.name}"
+            # The root is "/", so its children must not get a double slash
+            self.path = f"{parent.path.rstrip('/')}/{self.name}"
 
         else:
             self.path = "/"

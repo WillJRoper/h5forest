@@ -162,7 +162,7 @@ def test_groups_are_refused(tmp_path, handler):
     app.tree.get_current_node.return_value = node
     with patch("h5forest.h5_forest.H5Forest", return_value=app):
         handler(MagicMock())
-    app.print.assert_called_once_with("//group is not a Dataset")
+    app.print.assert_called_once_with("/group is not a Dataset")
     app.input.assert_not_called()
 
 

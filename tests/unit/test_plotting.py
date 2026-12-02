@@ -2750,11 +2750,11 @@ class TestWeightedHistogram:
         plotter = HistogramPlotter()
         plotter.set_data_key(nodes["d"])
         assert plotter.weights_problem(nodes["t"], "name") == (
-            'Cannot use //t["name"] as weights: it is not numeric'
+            'Cannot use /t["name"] as weights: it is not numeric'
         )
         assert plotter.weights_problem(nodes["t"], "mass") is None
         text = plotter.set_weights_key(nodes["t"], "mass")
-        assert text.split("\n")[5] == 'weights:     //t["mass"]'
+        assert text.split("\n")[5] == 'weights:     /t["mass"]'
         self._compute(plotter, use_chunks)
         expected, _ = np.histogram(
             data, bins=plotter.bin_edges, weights=table["mass"]
@@ -2784,11 +2784,11 @@ class TestWeightedHistogram:
         plotter = HistogramPlotter()
         plotter.set_data_key(nodes["d"])
         assert plotter.weights_problem(nodes["short"]) == (
-            "Cannot use //short as weights: it has 4 values but //d has 5"
+            "Cannot use /short as weights: it has 4 values but /d has 5"
         )
         assert "has 4 values" in plotter.weights_problem(nodes["table"], 0)
         assert plotter.weights_problem(nodes["s"]) == (
-            "Cannot use //s as weights: it is not numeric"
+            "Cannot use /s as weights: it is not numeric"
         )
 
     def test_reselected_data_of_other_length_fails_compute(self, tmp_path):
@@ -2798,7 +2798,7 @@ class TestWeightedHistogram:
         plotter.set_data_key(nodes["d"])
         plotter.set_weights_key(nodes["d"])
         plotter.set_data_key(nodes["e"])
-        with pytest.raises(ValueError, match="has 5 values but //e has 6"):
+        with pytest.raises(ValueError, match="has 5 values but /e has 6"):
             self._compute(plotter, False)
 
     def test_weighted_y_label(self, tmp_path):
