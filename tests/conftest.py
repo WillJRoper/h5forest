@@ -15,6 +15,18 @@ from prompt_toolkit.output import DummyOutput
 
 
 @pytest.fixture(scope="session", autouse=True)
+def isolated_config_home(tmp_path_factory):
+    """Point h5forest's config at a temporary home for the whole session.
+
+    Without this, tests that build a real H5Forest read and rewrite the
+    developer's own ~/.h5forest/config.yaml.
+    """
+    home = tmp_path_factory.mktemp("home")
+    with patch("h5forest.config.Path.home", return_value=home):
+        yield home
+
+
+@pytest.fixture(scope="session", autouse=True)
 def ensure_test_fixtures():
     """Ensure test fixture files exist before running tests."""
     fixtures_dir = os.path.join(os.path.dirname(__file__), "fixtures")
