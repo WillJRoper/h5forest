@@ -15,8 +15,8 @@ Goto Mode is designed for:
 
 | Key               | Action               | Description                                  |
 | ----------------- | -------------------- | -------------------------------------------- |
-| **`t`** / **`g`** | Jump to Top          | Move cursor to the root of the tree          |
-| **`b`** / **`G`** | Jump to Bottom       | Move cursor to the last item in the tree     |
+| **`g`**           | Jump to Top          | Move cursor to the root of the tree          |
+| **`G`**           | Jump to Bottom       | Move cursor to the last item in the tree     |
 | **`p`**           | Jump to Parent       | Move cursor to parent of current item        |
 | **`n`**           | Jump to Next Sibling | Move to next item at same hierarchical level |
 | **`K`**           | Jump to Key          | Jump to next item containing specified text  |

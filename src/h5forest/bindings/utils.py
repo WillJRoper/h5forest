@@ -1,11 +1,6 @@
 """A submodule containing utility functions for H5Forest bindings."""
 
-import threading
-
 from prompt_toolkit.document import Document
-
-from h5forest.errors import error_handler
-from h5forest.utils import WaitIndicator
 
 
 def translate_key_label(key: str) -> str:
@@ -102,114 +97,6 @@ def set_panel_text(app, plotter, content, text, cursor=None):
         )
     plotter.plot_text = text
     app.app.invalidate()
-
-
-def after_range(app, plotter, thread_attr, range_name, then):
-    """Call ``then()`` on the UI thread once a min/max calculation is done.
-
-    If the calculation is still running, wait for it in a worker thread (with
-    a spinner) rather than blocking the UI. If it failed, its error is
-    reported and ``then`` is not called. Either way the finished thread is
-    cleared, so selecting another dataset can retry.
-    """
-    thread = getattr(plotter, thread_attr)
-
-    def finished(ok):
-        # A newer selection may have replaced the thread meanwhile
-        """Clear the finished range thread and continue (UI thread)."""
-        if getattr(plotter, thread_attr) is thread:
-            setattr(plotter, thread_attr, None)
-        if ok:
-            then()
-
-    if thread is None:
-        then()
-        return
-
-    @error_handler
-    def wait():
-        """Wait for the range thread with a spinner, then resume on the UI."""
-        ok = False
-        try:
-            with WaitIndicator(app, f"Computing {range_name}..."):
-                thread.join()  # re-raises the worker's error
-            ok = True
-        finally:
-            app.call_in_ui(error_handler(finished), ok)
-
-    threading.Thread(target=wait, daemon=True).start()
-
-
-def toggle_scale(
-    app,
-    plotter,
-    content,
-    row,
-    label,
-    axis,
-    thread_attr,
-    range_name,
-    select_hint,
-    check_log=True,
-):
-    """Toggle a "<label>: linear/log" row of a plot config panel.
-
-    Args:
-        app (H5Forest): The application.
-        plotter (Plotter): The plotter owning the panel.
-        content (TextArea): The panel.
-        row (int): The row holding the scale.
-        label (str): The row's key, e.g. "x-scale".
-        axis (str): Which ``<axis>_min``/``<axis>_max`` range applies.
-        thread_attr (str): The plotter thread computing that range.
-        range_name (str): How to describe the range in messages.
-        select_hint (str): What to select if the range is missing.
-        check_log (bool): Refuse log scale for non-positive data.
-    """
-    after_range(
-        app,
-        plotter,
-        thread_attr,
-        range_name,
-        lambda: _toggle_scale_now(
-            app,
-            plotter,
-            content,
-            row,
-            label,
-            axis,
-            range_name,
-            select_hint,
-            check_log,
-        ),
-    )
-
-
-def _toggle_scale_now(
-    app, plotter, content, row, label, axis, range_name, select_hint, check_log
-):
-    """Toggle the scale row once the data range is known (UI thread)."""
-    vmin = getattr(plotter, f"{axis}_min")
-    if vmin is None or getattr(plotter, f"{axis}_max") is None:
-        app.print(
-            f"Cannot toggle {label}: {range_name} not yet computed. "
-            f"Please select {select_hint}"
-        )
-        return
-
-    split_text = content.text.split("\n")
-    current = split_text[row].split(": ")[1].strip()
-    new_scale = "log" if current == "linear" else "linear"
-
-    if check_log and new_scale == "log" and vmin <= 0:
-        app.print(
-            f"Cannot use log scale on {label[0]}-axis: data contains "
-            f"{'zero' if vmin == 0 else 'negative'} values (min = {vmin})"
-        )
-        return
-
-    split_text[row] = f"{label}:     {new_scale}"
-    set_panel_text(app, plotter, content, "\n".join(split_text))
 
 
 def edit_panel_entry(app, plotter, content):

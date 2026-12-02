@@ -229,25 +229,18 @@ def test_plot_hist_with_nothing_selected_asks_for_column(tmp_path):
 
 @pytest.mark.parametrize("chunks", [None, (4, 3)])
 @pytest.mark.parametrize("use_chunks", [False, True])
-def test_mean_and_std_use_only_the_column(
-    tmp_path, chunks, use_chunks, forest
-):
+def test_summary_uses_only_the_column(tmp_path, chunks, use_chunks, forest):
     node = _nodes(_file(tmp_path, chunks))["table"]
-    assert node.get_mean(use_chunks=use_chunks, select=1) == 9.5
-    assert np.isclose(
-        node.get_std(use_chunks=use_chunks, select=1), DATA[:, 1].std()
-    )
+    s = node.get_summary(use_chunks=use_chunks, select=1)
+    assert (s["count"], s["min"], s["max"], s["mean"]) == (20, 0, 19, 9.5)
+    assert np.isclose(s["std"], DATA[:, 1].std())
 
 
-def _statistic(path, name, keys, key="M"):
-    """Press a dataset-mode statistic key on ``name`` and type ``keys``."""
+def _statistic(path, name, keys):
+    """Press the dataset-mode summary key on ``name`` and type ``keys``."""
     from h5forest.bindings import dataset_funcs
 
-    handler = {
-        "m": dataset_funcs.minimum_maximum,
-        "M": dataset_funcs.mean,
-        "s": dataset_funcs.std,
-    }[key]
+    handler = dataset_funcs.summary
 
     def start(app):
         names = [n.name for n in app.tree.nodes_by_row]
@@ -262,22 +255,16 @@ def _statistic(path, name, keys, key="M"):
     return _run(path, start, keys)
 
 
-@pytest.mark.parametrize(
-    "key, expected",
-    [
-        ("m", "Minimum = 0.0,  Maximum = 19.0"),
-        ("M", "Mean = 9.5"),
-        ("s", f"Standard Deviation = {DATA[:, 1].std()}"),
-    ],
-)
-def test_statistic_of_a_column_via_prompt(tmp_path, key, expected):
-    app = _statistic(_file(tmp_path), "table", "1\r", key)
-    assert app.mini_buffer_content.text.endswith(f"/table[:, 1]: {expected}")
+def test_statistic_of_a_column_via_prompt(tmp_path):
+    app = _statistic(_file(tmp_path), "table", "1\r")
+    assert "/table[:, 1]: 20 values" in app.mini_buffer_content.text
+    assert "Mean = 9.5," in app.mini_buffer_content.text
 
 
 def test_statistic_of_1d_does_not_prompt(tmp_path):
     app = _statistic(_file(tmp_path), "line", "")
-    assert app.mini_buffer_content.text.endswith("/line: Mean = 19.0")
+    assert "/line: 20 values" in app.mini_buffer_content.text
+    assert "Mean = 19.0," in app.mini_buffer_content.text
 
 
 def test_statistic_bad_column_is_refused(tmp_path):

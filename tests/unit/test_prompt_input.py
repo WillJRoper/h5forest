@@ -376,47 +376,6 @@ def test_collapsing_mid_load_discards_late_batches(tmp_path):
     assert a.children == [] and not a.is_expanded
 
 
-def test_scale_toggle_waits_for_range_without_blocking_ui(temp_h5_file):
-    """Toggling a scale while the range is computed does not freeze the UI;
-    the toggle is applied once the range arrives."""
-    import threading
-
-    from h5forest.bindings.plot_funcs import plot_toggle_x_scale
-    from h5forest.plotting import PlotThread
-
-    release = threading.Event()
-    state = {}
-
-    def start(app):
-        plotter = app.scatter_plotter
-        app.plot_content.text = plotter.plot_text
-
-        def compute():
-            release.wait(5)
-            plotter.x_min, plotter.x_max = 1.0, 10.0
-
-        plotter.assignx_thread = PlotThread(target=compute)
-        plotter.assignx_thread.start()
-
-        plot_toggle_x_scale(None)
-        # The handler returned straight away: the UI loop is still free
-        state["returned"] = "linear" in app.plot_content.text.split("\n")[4]
-        release.set()
-
-        def wait():
-            if "log" in app.plot_content.text.split("\n")[4]:
-                app.app.exit()
-            else:
-                app.app.loop.call_later(0.01, wait)
-
-        wait()
-
-    app = _run(temp_h5_file, start, "")
-    assert state["returned"] is True
-    assert app.plot_content.text.split("\n")[4] == "x-scale:     log"
-    assert app.scatter_plotter.assignx_thread is None
-
-
 def _press(temp_h5_file, keys, setup=lambda app: None):
     """Run a fresh app, apply setup, press keys, then exit shortly after."""
     from h5forest.h5_forest import H5Forest
@@ -527,7 +486,7 @@ def _names(app):
 
 def test_goto_back_and_forward_keys(temp_h5_file):
     """g[ returns to where a goto jump came from and g] redoes it."""
-    app = _run(temp_h5_file, lambda app: None, "gbg[g]g[q")
+    app = _run(temp_h5_file, lambda app: None, "gGg[g]g[q")
 
     assert app.current_row == 0  # back at the top after the last g[
     assert app.jump_forward == [app.tree.nodes_by_row[-1]]
@@ -536,7 +495,7 @@ def test_goto_back_and_forward_keys(temp_h5_file):
 
 def test_new_jump_after_back_truncates_forward(temp_h5_file):
     """A fresh jump after going back clears the forward history."""
-    app = _run(temp_h5_file, lambda app: None, "gbg[gbq")
+    app = _run(temp_h5_file, lambda app: None, "gGg[gGq")
     assert app.jump_forward == []
     assert app.jump_back == [app.tree.nodes_by_row[0]]
 
@@ -574,7 +533,7 @@ def test_jump_history_is_capped(temp_h5_file):
     from h5forest.bindings import jump_funcs
 
     with patch.object(jump_funcs, "HISTORY_LIMIT", 2):
-        app = _run(temp_h5_file, lambda app: None, "gbggggbggq")
+        app = _run(temp_h5_file, lambda app: None, "gGgggGggq")
 
     assert len(app.jump_back) == 2
 

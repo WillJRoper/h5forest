@@ -81,7 +81,7 @@ class TestJumpBindings:
         bindings = [
             b
             for b in mock_app.kb.bindings
-            if b.keys == ("t",) and b.filter is not None
+            if b.keys == ("g",) and b.filter is not None
         ]
         handler = bindings[0].handler
         handler(mock_event)
@@ -112,7 +112,7 @@ class TestJumpBindings:
         bindings = [
             b
             for b in mock_app.kb.bindings
-            if b.keys == ("b",) and b.filter is not None
+            if b.keys == ("G",) and b.filter is not None
         ]
         handler = bindings[0].handler
         handler(mock_event)
@@ -337,6 +337,6 @@ class TestJumpBindings:
         """Test that all expected keys are bound."""
         mock_h5forest_class.return_value = mock_app
         _init_goto_bindings(mock_app)
-        for key in ["t", "g", "b", "G", "p", "n", "K"]:
+        for key in ["g", "G", "p", "n", "K"]:
             bindings = [b for b in mock_app.kb.bindings if key in str(b.keys)]
             assert len(bindings) > 0, f"Key '{key}' not bound"

@@ -133,8 +133,9 @@ def test_statistics_honour_load_all(tmp_path):
 
     with patch("h5forest.node.ProgressBar") as progress:
         assert node.get_min_max(use_chunks=False) == (0.0, 99.0)
-        assert node.get_mean(use_chunks=False) == 49.5
-        assert np.isclose(node.get_std(use_chunks=False), np.arange(100).std())
+        s = node.get_summary(use_chunks=False)
+        assert s["mean"] == 49.5
+        assert np.isclose(s["std"], np.arange(100).std())
         progress.assert_not_called()
-        node.get_mean(use_chunks=True)
+        node.get_summary(use_chunks=True)
         progress.assert_called_once()

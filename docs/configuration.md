@@ -167,9 +167,7 @@ keymaps:
   jump_mode:
     leader: g
     top: g # gg to go to top
-    top_alt: t # Alternative: just 't' in jump mode
     bottom: G
-    bottom_alt: b
     parent: p
     next_sibling: n
     jump_to_key: K
@@ -182,9 +180,6 @@ keymaps:
     view_values: v
     view_values_range: V
     close_values: c
-    min_max: m
-    mean: M
-    std_dev: s
     summary: S
     export: E
     copy_snippet: C
@@ -217,8 +212,6 @@ keymaps:
     edit_entry: enter
     select_x: x
     select_y: y
-    toggle_x_scale: X
-    toggle_y_scale: Y
     reset: r
     show_plot: p
     save_plot: P
@@ -231,9 +224,6 @@ keymaps:
     edit_entry: enter
     select_data: enter
     select_weights: w
-    edit_bins: b
-    toggle_x_scale: x
-    toggle_y_scale: y
     reset: r
     show_hist: h
     save_hist: H

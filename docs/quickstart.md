@@ -135,9 +135,7 @@ Compression:        gzip
 Press **`d`** to enter Dataset Mode. Now you have additional options:
 
 - **`v`** - View dataset values (truncated for large arrays)
-- **`m`** - Get minimum and maximum values
-- **`M`** - Calculate mean value
-- **`s`** - Calculate standard deviation
+- **`S`** - Summary statistics (counts, min/max, mean, std, percentiles)
 
 ### 5. View Values
 
@@ -154,7 +152,7 @@ Showing 1000/3000000 elements.
 
 ### 6. Generate Statistics
 
-Press **`m`** to get min/max values. For large datasets, you'll see a progress bar as h5forest efficiently processes the data in chunks.
+Press **`S`** for a summary of the dataset. For large datasets, you'll see a progress bar as h5forest efficiently processes the data in chunks.
 
 ## Understanding Modes
 
@@ -194,9 +192,7 @@ Press **`q`** or **`Esc`** to exit any mode and return to Normal Mode, and **`?`
 
 - **`v`** - View values
 - **`V`** - View values in range (prompts for indices)
-- **`m`** - Min/Max statistics
-- **`M`** - Mean calculation
-- **`s`** - Standard deviation
+- **`S`** - Summary statistics
 
 ## Tips for Success
 

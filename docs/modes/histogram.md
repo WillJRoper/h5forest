@@ -26,9 +26,6 @@ Histogram Mode is designed for:
 | Key     | Action              | Description                                        |
 | ------- | ------------------- | -------------------------------------------------- |
 | **`e`** | Edit Config         | Jump to configuration window for advanced editing  |
-| **`b`** | Edit Bins           | Edit the number of histogram bins                  |
-| **`x`** | Toggle X-Scale      | Toggle x-axis between linear and logarithmic scale |
-| **`y`** | Toggle Y-Scale      | Toggle y-axis between linear and logarithmic scale |
 | **`r`** | Reset Configuration | Reset histogram configuration to defaults          |
 
 ### Direct Configuration Editing (When in Config Window)
@@ -109,23 +106,11 @@ The initial bin count and persistent rendering style can be set in the
 rendering supports `bar`, `step`, and `stepfilled` types, with configurable
 colors, edges, line width, and transparency.
 
-### Direct Configuration Bindings
+### Editing the Configuration
 
-Histogram Mode provides direct key bindings for common configuration tasks, eliminating the need to enter a separate configuration mode for basic adjustments:
-
-**Edit Number of Bins** (**`b`**)
-
-- Directly edit the number of histogram bins in the prompt
-- Updates configuration immediately
-- No need to navigate to configuration window
-
-**Toggle X-Scale** (**`x`**) / **Toggle Y-Scale** (**`y`**)
-
-- Instantly toggle x/y-axis between linear and logarithmic scale
-- Validates data range is computed before toggling
-- Checks data compatibility when switching to log scale (must be strictly positive)
-- Shows clear error if log scale is incompatible with data (negative/zero values)
-- Updates configuration display immediately
+Bins and both axis scales are rows in the histogram pane. Press **`e`** to
+move into the pane and **`Enter`** on a row to edit it: scale rows switch
+between `linear` and `log` in place, other rows prompt for a new value.
 
 ### Advanced Configuration Window
 
@@ -164,14 +149,14 @@ Histogram Mode provides direct key bindings for common configuration tasks, elim
 
 **Data Range Validation**
 
-- **Data range not yet computed**: Operations like toggling scales or editing bins require the data range to be computed first. If you see "data range not yet computed", ensure you've selected a dataset with **`Enter`**. You may need to wait for the background computation to complete for large datasets.
+- **Data range not yet computed**: Drawing the histogram needs the data range. If you see "data range not yet computed", ensure you've selected a dataset with **`Enter`**. You may need to wait for the background computation to complete for large datasets.
 
 **Logarithmic Scale Errors**
 
 - **Negative values with log x-scale**: Error message indicates data contains negative values incompatible with logarithmic x-axis. Shows exact minimum value for diagnosis.
 - **Zero values with log x-scale**: Error message indicates data contains zero values incompatible with logarithmic x-axis. Shows exact minimum value for diagnosis.
 - **Zero histogram counts with log y-scale**: Error message indicates some bins have zero counts, incompatible with logarithmic y-axis. Shows exact minimum count for diagnosis.
-- **Immediate validation**: Scale compatibility is checked immediately when toggling to log scale, providing instant feedback.
+- **Checked when drawing**: Scale compatibility is checked when the histogram is shown or saved.
 
 ## Tips
 
@@ -180,10 +165,10 @@ To see how two datasets are distributed against each other, draw a 2D
 density map with **`D`** in [Plotting Mode](plotting.md#density-maps).
 
 !!! tip "Start Simple"
-Begin with default histogram settings, then refine configuration based on initial results. Use direct key bindings (**`b`**, **`x`**, **`y`**) for quick adjustments.
+Begin with default histogram settings, then refine the configuration in the histogram pane (**`e`**, then **`Enter`** on a row).
 
 !!! tip "Bin Count Guidelines"
-For most datasets, the default of 50 bins works well. Press **`b`** to adjust:
+For most datasets, the default of 50 bins works well. Edit the `bins` row to adjust:
 increase bins for more detail or decrease them for smoother curves. The
 persistent default can be changed with `plotting.histogram.bins`.
 

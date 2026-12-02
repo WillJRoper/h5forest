@@ -193,33 +193,6 @@ def _run_statistic(compute, describe):
     )
 
 
-@error_handler
-def minimum_maximum(event):
-    """Show the minimum and maximum values of a dataset."""
-    _run_statistic(
-        lambda node, use_chunks, select: node.get_min_max(use_chunks, select),
-        lambda r: f"Minimum = {r[0]},  Maximum = {r[1]}",
-    )
-
-
-@error_handler
-def mean(event):
-    """Show the mean of a dataset."""
-    _run_statistic(
-        lambda node, use_chunks, select: node.get_mean(use_chunks, select),
-        lambda r: f"Mean = {r}",
-    )
-
-
-@error_handler
-def std(event):
-    """Show the standard deviation of a dataset."""
-    _run_statistic(
-        lambda node, use_chunks, select: node.get_std(use_chunks, select),
-        lambda r: f"Standard Deviation = {r}",
-    )
-
-
 def _describe_summary(s):
     """Format the result of Node.get_summary as a compact message."""
     approx = "~" if s["approximate"] else ""

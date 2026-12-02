@@ -172,9 +172,8 @@ h5forest can compute statistics efficiently even for very large datasets:
 
 ### Available Statistics
 
-- **`m`**: Minimum and maximum values
-- **`M`**: Mean (average) value
-- **`s`**: Standard deviation
+- **`S`**: Summary: value, NaN, +/-inf and zero counts, min/max, mean,
+  standard deviation and the 5%, median and 95% percentiles
 
 ### Chunked Processing
 

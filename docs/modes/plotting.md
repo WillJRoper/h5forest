@@ -118,23 +118,18 @@ be set in the [`plotting` configuration section](../configuration.md#2-plotting)
 - **`P`** saves whichever you drew last: the density map after **`D`**, the
   scatter plot after **`p`** (and after a reset)
 
-## Scale Toggling
+## Axis Scales
 
-Plotting Mode provides direct key bindings for toggling axis scales:
-
-**Toggle X-Scale** (**`X`**) / **Toggle Y-Scale** (**`Y`**)
-
-- Toggle x/y-axis between linear and logarithmic scale
-- Validates x/y-axis data range is computed before toggling
-- Checks data compatibility when switching to log scale (must be strictly positive)
-- Shows clear error if log scale is incompatible with data (negative/zero values)
-- Provides immediate feedback with exact minimum value for diagnosis
+The x and y scales are rows in the plot pane: press **`e`** to move into the
+pane and **`Enter`** on a scale row to switch it between `linear` and `log`.
+Log scales need strictly positive data; this is checked when the plot is
+drawn, with an error giving the offending minimum value.
 
 ## Error Handling
 
 **Data Range Validation**
 
-- Operations like toggling scales require the data range to be computed first
+- Drawing the plot needs the data ranges to be computed first
 - If you see "data range not yet computed", ensure you've selected datasets with **`x`** and **`y`**
 - The system automatically waits for data range computation to finish, preventing race conditions
 
@@ -142,7 +137,7 @@ Plotting Mode provides direct key bindings for toggling axis scales:
 
 - **Negative values with log scale**: Error message indicates data contains negative values incompatible with logarithmic scale, showing exact minimum value
 - **Zero values with log scale**: Error message indicates data contains zero values incompatible with logarithmic scale, showing exact minimum value
-- **Immediate validation**: Scale compatibility is checked immediately when toggling to log scale
+- **Checked when drawing**: Scale compatibility is checked when the plot is shown or saved
 
 ## Tips
 
