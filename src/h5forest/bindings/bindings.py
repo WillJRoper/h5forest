@@ -497,7 +497,7 @@ class H5KeyBindings:
         )
         self.exit_label = Label(f"{translate_key_label(self.quit_key)} → Exit")
         self.exit_mode_label = Label(
-            f"{translate_key_label(self.quit_key)} → Exit Mode"
+            f"{translate_key_label(self.quit_key)}/ESC → Exit Mode"
         )
         self.expand_attrs_label = Label(
             f"{translate_key_label(self.toggle_attrs_key)} → Expand Attributes"
@@ -713,6 +713,11 @@ class H5KeyBindings:
         # Normal mode filters
         self.filter_normal_mode = lambda: app.flag_normal_mode
         self.filter_not_normal_mode = lambda: not app.flag_normal_mode
+        self.filter_leader_mode = lambda: (
+            not app.flag_normal_mode
+            and not app.flag_search_mode
+            and not app.app.layout.has_focus(app.mini_buffer_content)
+        )
         # An accepted search's filtered view is shown
         self.filter_search_results = lambda: (
             app.flag_normal_mode and app.tree.original_tree_text is not None
@@ -734,6 +739,9 @@ class H5KeyBindings:
             and not app.flag_plot_view_visible
         )
         self.filter_tree_focus = lambda: app.tree_has_focus
+        self.filter_cursor_on_dataset = lambda: (
+            app.tree.get_current_node(app.current_row).is_dataset
+        )
         self.filter_expanded_attrs = lambda: (
             app.flag_expanded_attrs and self.filter_tree_focus()
         )
@@ -757,6 +765,19 @@ class H5KeyBindings:
         self.filter_hist_mode = lambda: app.flag_hist_mode
         self.filter_hist_mode_tree_focused = lambda: (
             app.flag_hist_mode and self.filter_tree_focus()
+        )
+        # Enter (by default) both selects histogram data and expands groups:
+        # in histogram mode it selects datasets and still opens groups
+        self.filter_hist_select_data = lambda: (
+            self.filter_hist_mode_tree_focused()
+            and self.filter_cursor_on_dataset()
+        )
+        self.filter_expand_node = lambda: (
+            self.filter_tree_focus()
+            and not (
+                self.select_data_key == self.expand_collapse_key
+                and self.filter_hist_select_data()
+            )
         )
         self.filter_hist_mode_hist_focused = lambda: (
             app.flag_hist_mode and app.histogram_config_has_focus
@@ -880,18 +901,30 @@ class H5KeyBindings:
             self.filter_normal_mode,
         )
 
-        # Bind exiting a leader mode
+        # Bind exiting a leader mode (Esc too; search handles its own Esc)
         self.bind_function(
             self.quit_key,
             exit_leader_mode,
             self.filter_not_normal_mode,
         )
+        self.bind_function(
+            "escape",
+            exit_leader_mode,
+            self.filter_leader_mode,
+        )
 
-        # Bind dismissing the message box (active in any mode)
+        # Bind dismissing the message box (in a leader mode Esc leaves the
+        # mode first)
         self.bind_function(
             self.dismiss_message_key,
             dismiss_message,
-            self.filter_message_shown,
+            lambda: (
+                self.filter_message_shown()
+                and not (
+                    self.dismiss_message_key == "escape"
+                    and self.filter_leader_mode()
+                )
+            ),
         )
 
         # Bind opening the help page, and closing it again (these bypass
@@ -979,7 +1012,7 @@ class H5KeyBindings:
         self.bind_function(
             self.expand_collapse_key,
             expand_collapse_node,
-            self.filter_tree_focus,
+            self.filter_expand_node,
         )
 
         # Bind jump keys
@@ -1171,7 +1204,7 @@ class H5KeyBindings:
         self.bind_function(
             self.select_data_key,
             select_data,
-            self.filter_hist_mode_tree_focused,
+            self.filter_hist_select_data,
         )
         self.bind_function(
             self.select_weights_key,

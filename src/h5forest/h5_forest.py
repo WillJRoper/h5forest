@@ -319,6 +319,13 @@ class H5Forest:
             refresh_interval=None,
             style=make_style(self.config.cursor_style()),
         )
+        # prompt_toolkit waits 0.5s to tell a lone Esc from an Alt sequence,
+        # then 1s more because its default bindings use Esc as a prefix, so
+        # Esc felt dead and a following key was handled with it (Esc, q on
+        # the help page quit the app). h5forest has no multi-key bindings.
+        # ponytail: fixed 0.1s, may split escape sequences on very laggy SSH
+        self.app.ttimeoutlen = 0.1
+        self.app.timeoutlen = 0.1
 
         # Set up the app bindings (this must be done after the app is created
         # because we need to pass the app instance to the bindings)
