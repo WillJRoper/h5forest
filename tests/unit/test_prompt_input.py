@@ -376,47 +376,6 @@ def test_collapsing_mid_load_discards_late_batches(tmp_path):
     assert a.children == [] and not a.is_expanded
 
 
-def test_scale_toggle_waits_for_range_without_blocking_ui(temp_h5_file):
-    """Toggling a scale while the range is computed does not freeze the UI;
-    the toggle is applied once the range arrives."""
-    import threading
-
-    from h5forest.bindings.plot_funcs import plot_toggle_x_scale
-    from h5forest.plotting import PlotThread
-
-    release = threading.Event()
-    state = {}
-
-    def start(app):
-        plotter = app.scatter_plotter
-        app.plot_content.text = plotter.plot_text
-
-        def compute():
-            release.wait(5)
-            plotter.x_min, plotter.x_max = 1.0, 10.0
-
-        plotter.assignx_thread = PlotThread(target=compute)
-        plotter.assignx_thread.start()
-
-        plot_toggle_x_scale(None)
-        # The handler returned straight away: the UI loop is still free
-        state["returned"] = "linear" in app.plot_content.text.split("\n")[4]
-        release.set()
-
-        def wait():
-            if "log" in app.plot_content.text.split("\n")[4]:
-                app.app.exit()
-            else:
-                app.app.loop.call_later(0.01, wait)
-
-        wait()
-
-    app = _run(temp_h5_file, start, "")
-    assert state["returned"] is True
-    assert app.plot_content.text.split("\n")[4] == "x-scale:     log"
-    assert app.scatter_plotter.assignx_thread is None
-
-
 def _press(temp_h5_file, keys, setup=lambda app: None):
     """Run a fresh app, apply setup, press keys, then exit shortly after."""
     from h5forest.h5_forest import H5Forest
@@ -504,8 +463,9 @@ def test_digits_type_into_prompt(temp_h5_file):
     assert got == ["1 5"]
 
 
-def test_pane_titles_and_hotkey(temp_h5_file):
-    """Panes are numbered and normal mode advertises the pane keys."""
+def test_pane_titles(temp_h5_file):
+    """Panes are numbered in their titles (the keys are on the help page,
+    not in the hotkeys panel)."""
     app = _press(temp_h5_file, "")
     assert app.tree_frame.title == "[1] HDF5 File Tree"
     app.value_title.update_title("Values: /data")
@@ -515,9 +475,9 @@ def test_pane_titles_and_hotkey(temp_h5_file):
         if callable(getattr(getattr(c, "content", None), "text", None))
     ]
     assert " [3] Values: /data " in titles
-    labels = app.bindings.get_current_hotkeys().labels
-    assert app.bindings.panes_label in labels
-    assert "1-5/Tab → Panes" in app.bindings.panes_label.text
+    labels = [x.text for x in app.bindings.get_current_hotkeys().labels]
+    assert not any("Pane" in text for text in labels)
+    assert "1 → Tree" in app.bindings.get_help_text()
 
 
 def _names(app):
@@ -526,8 +486,9 @@ def _names(app):
 
 
 def test_goto_back_and_forward_keys(temp_h5_file):
-    """g[ returns to where a goto jump came from and g] redoes it."""
-    app = _run(temp_h5_file, lambda app: None, "gbg[g]g[q")
+    """[ returns to where a goto jump came from and ] redoes it, all in
+    one visit to goto mode (it stays open until q)."""
+    app = _run(temp_h5_file, lambda app: None, "gG[][q")
 
     assert app.current_row == 0  # back at the top after the last g[
     assert app.jump_forward == [app.tree.nodes_by_row[-1]]
@@ -536,9 +497,24 @@ def test_goto_back_and_forward_keys(temp_h5_file):
 
 def test_new_jump_after_back_truncates_forward(temp_h5_file):
     """A fresh jump after going back clears the forward history."""
-    app = _run(temp_h5_file, lambda app: None, "gbg[gbq")
+    app = _run(temp_h5_file, lambda app: None, "gG[Gq")
     assert app.jump_forward == []
     assert app.jump_back == [app.tree.nodes_by_row[0]]
+
+
+def test_goto_mode_stays_open_until_q(temp_h5_file):
+    """Several jumps can be made without pressing g again."""
+    seen = []
+
+    def check(app):
+        seen.append((app.flag_jump_mode, app.current_row))
+
+    _run(
+        temp_h5_file,
+        lambda app: _check_after(app, 0.5, check),
+        "gGg",
+    )
+    assert seen == [(True, 0)]
 
 
 def test_goto_back_with_no_history_reports(temp_h5_file):
@@ -574,7 +550,7 @@ def test_jump_history_is_capped(temp_h5_file):
     from h5forest.bindings import jump_funcs
 
     with patch.object(jump_funcs, "HISTORY_LIMIT", 2):
-        app = _run(temp_h5_file, lambda app: None, "gbggggbggq")
+        app = _run(temp_h5_file, lambda app: None, "gGgggGggq")
 
     assert len(app.jump_back) == 2
 
@@ -603,125 +579,6 @@ def _cursor_to(app, name):
 
 def _at_cursor(app):
     return app.tree.nodes_by_row[app.current_row].name
-
-
-def test_set_and_jump_to_mark(temp_h5_file):
-    """m<letter> marks the node under the cursor and '<letter> returns."""
-    app = _run(
-        temp_h5_file, lambda app: _cursor_to(app, "test_group"), "mags'aq"
-    )
-
-    assert app.marks == {"a": "//test_group"}
-    assert _at_cursor(app) == "test_group"
-    assert "Mark a set on //test_group" in app.mini_buffer_content.text
-
-
-def test_back_returns_after_mark_jump(temp_h5_file):
-    """A mark jump is recorded in the history, so g[ goes back."""
-
-    def start(app):
-        _cursor_to(app, "test_group")
-        app.marks["a"] = app.tree.root.path
-
-    app = _run(temp_h5_file, start, "'ag[q")
-    assert _at_cursor(app) == "test_group"
-
-
-def test_jump_to_unknown_mark_reports(temp_h5_file):
-    """Jumping to a mark that was never set says so and does not move."""
-    app = _run(temp_h5_file, lambda app: None, "'zq")
-    assert "No mark 'z'" in app.mini_buffer_content.text
-    assert app.current_row == 0
-    assert app.jump_back == []
-
-
-def test_mark_prompt_locks_other_keys(temp_h5_file):
-    """While waiting for the letter, bound keys and non-letters do nothing."""
-
-    def start(app):
-        app._bindings_before = len(app.kb.bindings)
-
-    # A would expand the attributes, 1 is not a mark letter
-    app = _run(temp_h5_file, start, "mA1aq")
-
-    assert not app.flag_expanded_attrs
-    assert app.marks == {"a": "/"}
-    assert len(app.kb.bindings) == app._bindings_before
-
-
-def test_escape_cancels_mark_prompt(temp_h5_file):
-    """Esc while waiting for the letter cancels and cleans up."""
-
-    def start(app):
-        app._bindings_before = len(app.kb.bindings)
-        # Exit once the prompt has finished (Esc is resolved after a delay)
-        done = app._run_queued_prompt
-        app._run_queued_prompt = lambda: (done(), app.app.exit())
-
-    app = _run(temp_h5_file, start, "m\x1b")
-
-    assert app.marks == {}
-    assert not app.flag_in_prompt
-    assert app.input_buffer_content.text == ""
-    assert len(app.kb.bindings) == app._bindings_before
-
-
-def test_mark_prompt_shows_its_hotkeys(temp_h5_file):
-    """The hotkey panel shows the letter prompt's keys while it waits."""
-    shown = []
-
-    def start(app):
-        app.prompt_letter("Set mark (a-z):", lambda letter: None)
-        shown.extend(app.bindings.get_current_hotkeys().labels)
-        app.app.exit()
-
-    app = _run(temp_h5_file, start, "")
-    assert shown == [app.bindings.letter_answer_label]
-
-
-def test_jump_to_mark_reveals_collapsed_node(temp_h5_file):
-    """Jumping to a mark inside a collapsed group expands it."""
-
-    def start(app):
-        row = _names(app).index("test_group")
-        app.tree.update_tree_text(app.tree.nodes_by_row[row], row)
-        _cursor_to(app, "nested_data")
-
-    # Mark nested_data, collapse its parent with gp + Enter, jump back
-    app = _run(temp_h5_file, start, "magp\r'aq")
-
-    assert _at_cursor(app) == "nested_data"
-    assert app.jump_back[-1].name == "test_group"
-
-
-def test_mark_hidden_by_search_filter_is_not_revealed(temp_h5_file):
-    """Under a search filter, a hidden mark is reported, not expanded."""
-
-    def start(app):
-        app.marks["a"] = "//test_group/nested_data"
-        app.tree._save_tree_state()  # as filter_tree does
-
-    app = _run(temp_h5_file, start, "'aq")
-
-    assert "Mark 'a' is not visible" in app.mini_buffer_content.text
-    assert "nested_data" not in _names(app)
-    assert app.jump_back == []
-
-
-def test_mark_on_missing_node_keeps_cursor(temp_h5_file):
-    """A mark whose node is gone is reported; the cursor stays put."""
-
-    def start(app):
-        app.marks["a"] = "//test_group/gone"
-        _cursor_to(app, "test_group")
-
-    app = _run(temp_h5_file, start, "'aq")
-
-    assert "Mark 'a' is not visible" in app.mini_buffer_content.text
-    assert _at_cursor(app) == "test_group"
-    assert "nested_data" in _names(app)  # opened on the way
-    assert app.tree_buffer.text == app.tree.tree_text  # and redrawn
-    assert app.jump_back == []
 
 
 def _match_file(tmp_path):
@@ -885,23 +742,29 @@ def test_help_page_shows_live_keys_and_blocks_mode_keys(temp_h5_file):
     assert "ESC/Ctrl+C → Cancel" in text
 
 
-# A lone Esc waits for prompt_toolkit's (shortened) escape timeout
-@pytest.mark.parametrize(
-    "close_key, delay", [("?", 0.5), ("q", 0.5), ("\x1b", 0.5)]
-)
-def test_help_page_closes_back_to_tree(temp_h5_file, close_key, delay):
+@pytest.mark.parametrize("close_key", ["?", "q", "\x1b"])
+def test_help_page_closes_back_to_tree(temp_h5_file, close_key):
     """?, q and Esc close help (q does not quit) and refocus the tree."""
     seen = []
 
-    def check(app):
-        seen.append((app.flag_help_visible, app.tree_has_focus))
+    def start(app):
+        send = app.app.input.send_text
+        # Each step waits for the last key to act (a lone Esc waits for
+        # prompt_toolkit's escape timeout, which slow CI runners stretch)
+        _steps(
+            app,
+            [
+                (lambda: True, lambda: send("?")),
+                (lambda: app.flag_help_visible, lambda: send(close_key)),
+                (
+                    lambda: not app.flag_help_visible,
+                    lambda: seen.append(app.tree_has_focus),
+                ),
+            ],
+        )
 
-    _run(
-        temp_h5_file,
-        lambda app: _check_after(app, delay, check),
-        "?" + close_key,
-    )
-    assert seen == [(False, True)]
+    _run(temp_h5_file, start, "")
+    assert seen == [True]
 
 
 def test_help_key_shown_in_normal_mode_hotkeys(temp_h5_file):
@@ -945,17 +808,12 @@ def test_help_opens_from_leader_modes(temp_h5_file, leader):
 
 
 def test_escape_acts_without_a_second_press(temp_h5_file):
-    """Esc closes the help page straight away, so a key typed next is not
-    swallowed with it (Esc then q used to quit from the help page)."""
-    seen = []
-    _run(
-        temp_h5_file,
-        lambda app: _check_after(
-            app, 0.4, lambda app: seen.append(app.flag_help_visible)
-        ),
-        "?\x1b",
-    )
-    assert seen == [False]
+    """A lone Esc is acted on after a short wait, not prompt_toolkit's
+    default 1.5s, so a key typed next is not swallowed with it (Esc then q
+    used to quit from the help page)."""
+    app = _run(temp_h5_file, lambda app: app.app.exit(), "")
+    assert app.app.ttimeoutlen <= 0.1
+    assert app.app.timeoutlen <= 0.1
 
 
 @pytest.mark.parametrize("leader", ["d", "w", "g", "p", "H"])
@@ -963,15 +821,22 @@ def test_escape_leaves_leader_modes(temp_h5_file, leader):
     """Esc leaves a leader mode like q does, refocusing the tree."""
     seen = []
 
-    def check(app):
-        seen.append((app.flag_normal_mode, app.tree_has_focus))
+    def start(app):
+        send = app.app.input.send_text
+        _steps(
+            app,
+            [
+                (lambda: True, lambda: send(leader)),
+                (lambda: not app.flag_normal_mode, lambda: send("\x1b")),
+                (
+                    lambda: app.flag_normal_mode,
+                    lambda: seen.append(app.tree_has_focus),
+                ),
+            ],
+        )
 
-    _run(
-        temp_h5_file,
-        lambda app: _check_after(app, 0.5, check),
-        leader + "\x1b",
-    )
-    assert seen == [(True, True)]
+    _run(temp_h5_file, start, "")
+    assert seen == [True]
 
 
 def test_escape_leaves_mode_before_dismissing_message(temp_h5_file):
@@ -1036,7 +901,7 @@ def test_hist_mode_enter_selects_datasets_and_opens_groups(tmp_path):
         )
 
     app = _run(str(path), start, "")
-    assert seen == ["//g"]
+    assert seen == ["/g"]
     assert app.flag_hist_mode
 
 
@@ -1088,6 +953,41 @@ def test_goto_mode_shows_next_sibling_key(temp_h5_file):
         "g",
     )
     assert "n → Go to Next Sibling" in seen
+
+
+def test_left_and_right_walk_the_hierarchy(temp_h5_file):
+    """Right opens a group then steps into it; left goes back to the
+    parent, closes an open group, then climbs to the root."""
+    right, left, down = "\x1b[C", "\x1b[D", "\x1b[B"
+    seen = []
+
+    def start(app):
+        def record():
+            node = app.tree.get_current_node(app.current_row)
+            seen.append((node.path, node.is_group and node.is_expanded))
+
+        def press(key, drawn):
+            drawn.append(app.app.render_counter)
+            app.app.input.send_text(key)
+
+        steps = []
+        for key in [down, down, right, right, left, left, left]:
+            drawn = []
+            steps.append((lambda: True, lambda k=key, d=drawn: press(k, d)))
+            # Each key redraws the tree once it has been handled
+            steps.append(
+                (lambda d=drawn: app.app.render_counter > d[0], record)
+            )
+        _steps(app, steps)
+
+    _run(temp_h5_file, start, "")
+    assert seen[2:] == [
+        ("/test_group", True),  # right: open the group
+        ("/test_group/nested_data", False),  # right: first child
+        ("/test_group", True),  # left: back to the parent
+        ("/test_group", False),  # left: close it
+        ("/", True),  # left: up to the root
+    ]
 
 
 def test_help_page_mentions_vim_motions(temp_h5_file):
@@ -1167,6 +1067,48 @@ def test_terminal_scatter_opens_and_closes_plot_view(tmp_path, close_key):
     ]
 
 
+def test_plot_view_panel_shows_only_close_key(tmp_path):
+    """The drawn hotkey panel switches to the plot view's close key and
+    title (it used to keep the plotting mode keys until a key press)."""
+    import h5py
+    import numpy as np
+
+    path = tmp_path / "scatter.h5"
+    with h5py.File(path, "w") as hdf:
+        hdf["x"] = np.arange(1.0, 11.0)
+        hdf["y"] = np.arange(1.0, 11.0)
+
+    seen = []
+
+    def start(app):
+        nodes = {n.name: n for n in app.tree.root.children}
+        app.scatter_plotter.set_x_key(nodes["x"])
+        app.plot_content.text = app.scatter_plotter.set_y_key(nodes["y"])
+
+        # Check the panel as drawn by the first render showing the view
+        def drawn(_):
+            if app.flag_plot_view_visible and not seen:
+                seen.append(
+                    (
+                        app.mode_title.title,
+                        [x.text for x in app.hotkeys_frame.body.labels],
+                    )
+                )
+                app.app.future.done() or app.app.exit()
+
+        app.app.after_render += drawn
+        # Drawing the plot can take a while on a loaded machine
+        app.app.loop.call_later(
+            4, lambda: app.app.future.done() or app.app.exit()
+        )
+
+    with patch.object(
+        ConfigManager, "get_plotting_backend", return_value="terminal"
+    ):
+        _run(str(path), start, "pp")
+    assert seen == [("Plot View", ["q/ESC → Close Plot"])]
+
+
 def test_select_data_then_weights_by_key(tmp_path):
     """In histogram mode w picks weights: data first, lengths must match,
     a 2D dataset asks for its column."""
@@ -1201,11 +1143,11 @@ def test_select_data_then_weights_by_key(tmp_path):
 
     assert printed[:2] == [
         "Please select a dataset first (Enter)",
-        "Cannot use //b as weights: it has 3 values but //a has 6",
+        "Cannot use /b as weights: it has 3 values but /a has 6",
     ]
     node, column = app.histogram_plotter.plot_params["weights"]
-    assert (node.path, column) == ("//t", 1)
-    assert app.hist_content.text.split("\n")[5] == "weights:     //t[:, 1]"
+    assert (node.path, column) == ("/t", 1)
+    assert app.hist_content.text.split("\n")[5] == "weights:     /t[:, 1]"
 
 
 def test_density_key_plots_binned_counts(tmp_path):
@@ -1251,7 +1193,6 @@ def test_help_page_lists_every_hotkey(temp_h5_file):
         "close_help_label",
         "close_plot_view_label",
         "prompt_answer_label",
-        "letter_answer_label",
         "text_input_label",
         "shrink_attrs_label",
         "exit_edit_label",

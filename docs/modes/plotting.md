@@ -73,6 +73,36 @@ close it and return to where you were. Set `plotting.backend: matplotlib` to
 open a `matplotlib` window instead. Saving (**`P`**) always draws the plot
 with `matplotlib`, straight to the file without opening a window.
 
+### Example
+
+The stellar mass against halo mass of galaxies from a [FLARES](https://flaresimulations.github.io) catalogue at redshift 5 (`00/010_z005p000/Galaxy`, masses in units of 10<sup>10</sup> M<sub>☉</sub>): `M200` selected
+with **`x`**, `Mstar` with **`y`**, then both scales set to `log` and the
+labels edited in the plot pane (**`e`**, then **`Enter`** on each row)
+before pressing **`p`**:
+
+```text
+        /00/010_z005p000/Galaxy/Mstar vs /00/010_z005p000/Galaxy/M200
+      ┌────────────────────────────────────────────────────────────────────┐
+19.204┤                                                               ⢀   ⠄│
+      │                                                                    │
+      │                                                   ⠠⢀⢀  ⢀ ⠄⠃   ⠨    │
+      │                                            ⠠⢀ ⢀  ⢠⢲⠔ ⠌⠂  ⠄⠂   ⢰    │
+ 1.631┤                                          ⡠ ⠊⡂⡠⣂⠂⢑⣑ ⠠⠂⡂    ⠄       ⡂│
+      │                                      ⢀⢀⢠⢀⢀⠦⢥⡕⡟⠦⢥⠄⠑⠂⠁ ⡕ ⢐  ⡇   ⠐   ⠃│
+      │                                      ⠐⢶⢉⣘⣧⡎⢐⡁⣈⢠ ⠁  ⢈      ⡀   ⠰   ⡀│
+ 0.139┤                                   ⡦⣰⣤⡘⣺⠗⣹⣏⡊⣰⠱⢡⠂⡕⣀ ⢈⠁ ⠂    ⡇   ⢰   ⠂│
+      │                               ⠠⣄⣤⣾⣞⣿⡿⣿⡿⢿⢢⡕⠃⠩⡃⠔⠕⠄⠠⣊⢨⠸⡀⠄⠅   ⠁   ⢀    │
+      │                           ⠄⣔⣾⣯⣿⣿⣿⣿⣿⣿⣽⣾⢋⢎⠹⣅⣆⢘⠧⠠⠐⠙⡶⠩⣥⢼⡢⡐⡀⠠  ⠂   ⢀   ⡆│
+ 0.012┤                     ⠠ ⣀⣤⣾⣶⣿⣿⣿⣿⣿⣿⣿⣻⣹⣿⣻⢶⡾⡼⣸⣯⣰⣱⣇⣽⣾⣶⠰⡴⡶⡪⡚⡓⠇⠰ ⡄⠇   ⢘   ⠁│
+      │                  ⣴⣤⣴⣶⣿⣿⣿⣿⣿⣿⣿⣿⡿⣿⢿⡿⣾⣫⣿⣽⣟⣾⣺⣩⢶⡷⢵⣧⠼⢖⡧⡒⣧⢿⣠⠨⣰⠄  ⠆⡇   ⢸   ⠂│
+      │       ⡀⢀ ⢄⣀⣢⣔⣵⣷⣾⣾⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣯⣿⣿⣿⣷⢿⣷⢼⣿⡟⣛⢧⢿⣾⣝⣆⢻⣯⣺⢷⣫⡆  ⠂⡇   ⢸   ⡁│
+      │    ⢀⢤⣴⣶⣶⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡿⣿⣿⣯⣽⣝⡛⣃⣧⣹⡟⣵⣢⠫⣤⢥⠕⡊⡁  ⠃⡇   ⠘   ⡁│
+ 0.001┤⠐ ⠒⠓⠚⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠚⠛⠓⠉⠊⠚⠒ ⠑⠋⠘⠙  ⠁  ⠂⠂       ⠁│
+      └┬──────────┬──────────┬───────────┬──────────┬──────────┬──────────┬┘
+       0.11      0.49       2.14        9.37      41.06      179.99  788.90
+Mstar / 1e10 Msun              M200 / 1e10 Msun
+```
+
 ## Configuration
 
 **Plot Configuration:**
@@ -118,23 +148,44 @@ be set in the [`plotting` configuration section](../configuration.md#2-plotting)
 - **`P`** saves whichever you drew last: the density map after **`D`**, the
   scatter plot after **`p`** (and after a reset)
 
-## Scale Toggling
+The same data as a density map (**`D`**), where the dense band of low-mass
+galaxies stands out:
 
-Plotting Mode provides direct key bindings for toggling axis scales:
+```text
+   /00/010_z005p000/Galaxy/Mstar vs /00/010_z005p000/Galaxy/M200 (density)
+      ┌────────────────────────────────────────────────────────────────────┐
+19.204┤                                                                    │
+      │                                                                    │
+      │                                                   .      .         │
+      │                                                                    │
+ 1.631┤                                              ..                    │
+      │                                             ..                     │
+      │                                       . :                          │
+ 0.139┤                                   .. . ..  .         .        .    │
+      │                                  ...-= ..    .   ..                │
+      │                              :=+=+.-::           .:.               │
+ 0.012┤                        . -=-==++:. =-::::  . .::...   .  .         │
+      │                  .: :=*++***+==:-. -::==.. . : .  ..     .    :    │
+      │             . ==++**#*****+++=:==-: ::::-:  :=.  . :..   :    .    │
+      │       --:+++##%#%%##*+++=:. -+:...- -.- .. . : -   ..    .    :    │
+ 0.001┤.  =:+=*#%%@@@@%%#*++==-==-:::-==..::-:...:.  ..  ...     .         │
+      └┬──────────┬──────────┬───────────┬──────────┬──────────┬──────────┬┘
+       0.11      0.49       2.14        9.37      41.06      179.99  788.90
+Mstar / 1e10 Msun              M200 / 1e10 Msun
+```
 
-**Toggle X-Scale** (**`X`**) / **Toggle Y-Scale** (**`Y`**)
+## Axis Scales
 
-- Toggle x/y-axis between linear and logarithmic scale
-- Validates x/y-axis data range is computed before toggling
-- Checks data compatibility when switching to log scale (must be strictly positive)
-- Shows clear error if log scale is incompatible with data (negative/zero values)
-- Provides immediate feedback with exact minimum value for diagnosis
+The x and y scales are rows in the plot pane: press **`e`** to move into the
+pane and **`Enter`** on a scale row to switch it between `linear` and `log`.
+Log scales need strictly positive data; this is checked when the plot is
+drawn, with an error giving the offending minimum value.
 
 ## Error Handling
 
 **Data Range Validation**
 
-- Operations like toggling scales require the data range to be computed first
+- Drawing the plot needs the data ranges to be computed first
 - If you see "data range not yet computed", ensure you've selected datasets with **`x`** and **`y`**
 - The system automatically waits for data range computation to finish, preventing race conditions
 
@@ -142,7 +193,7 @@ Plotting Mode provides direct key bindings for toggling axis scales:
 
 - **Negative values with log scale**: Error message indicates data contains negative values incompatible with logarithmic scale, showing exact minimum value
 - **Zero values with log scale**: Error message indicates data contains zero values incompatible with logarithmic scale, showing exact minimum value
-- **Immediate validation**: Scale compatibility is checked immediately when toggling to log scale
+- **Checked when drawing**: Scale compatibility is checked when the plot is shown or saved
 
 ## Tips
 

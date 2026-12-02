@@ -21,9 +21,6 @@ def _init_hist_bindings(app):
         "exit_edit": bindings.exit_edit_label,
         "edit_entry": bindings.edit_entry_label,
         "select_data": bindings.select_data_label,
-        "edit_bins": bindings.edit_bins_label,
-        "toggle_x_scale": bindings.toggle_x_scale_label,
-        "toggle_y_scale": bindings.toggle_y_scale_label,
         "reset_hist": bindings.reset_hist_label,
         "show_hist": bindings.show_hist_label,
         "save_hist": bindings.save_hist_label,
@@ -104,7 +101,7 @@ class TestHistBindings:
 
         hot_keys = _init_hist_bindings(mock_app)
         assert isinstance(hot_keys, dict)
-        assert len(hot_keys) == 12
+        assert len(hot_keys) == 9
         for key, value in hot_keys.items():
             assert isinstance(key, str)
             assert isinstance(value, Label)
@@ -232,10 +229,8 @@ class TestHistBindings:
 
     @patch("h5forest.h5_forest.H5Forest")
     @patch("h5forest.bindings.hist_funcs.prompt_for_chunking_preference")
-    @patch("h5forest.bindings.utils.WaitIndicator")
     def test_plot_hist_with_existing_params(
         self,
-        mock_wait_indicator,
         mock_prompt,
         mock_h5forest_class,
         mock_app,
@@ -243,9 +238,6 @@ class TestHistBindings:
     ):
         """Test plotting histogram with existing params."""
         mock_h5forest_class.return_value = mock_app
-        # Mock WaitIndicator context manager
-        mock_wait_indicator.return_value.__enter__ = MagicMock()
-        mock_wait_indicator.return_value.__exit__ = MagicMock()
 
         # Make the prompt call the callback immediately
         mock_prompt.side_effect = lambda app, nodes, callback: callback(
@@ -320,10 +312,8 @@ class TestHistBindings:
 
     @patch("h5forest.h5_forest.H5Forest")
     @patch("h5forest.bindings.hist_funcs.prompt_for_chunking_preference")
-    @patch("h5forest.bindings.utils.WaitIndicator")
     def test_save_hist(
         self,
-        mock_wait_indicator,
         mock_prompt,
         mock_h5forest_class,
         mock_app,
@@ -331,9 +321,6 @@ class TestHistBindings:
     ):
         """Test saving histogram."""
         mock_h5forest_class.return_value = mock_app
-        # Mock WaitIndicator context manager
-        mock_wait_indicator.return_value.__enter__ = MagicMock()
-        mock_wait_indicator.return_value.__exit__ = MagicMock()
 
         # Make the prompt call the callback immediately
         mock_prompt.side_effect = lambda app, nodes, callback: callback(
@@ -550,327 +537,6 @@ class TestHistBindings:
         mock_app.print.assert_called_once_with("/group is not a Dataset")
 
     @patch("h5forest.h5_forest.H5Forest")
-    def test_edit_bins(self, mock_h5forest_class, mock_app, mock_event):
-        """Test editing bins."""
-        mock_h5forest_class.return_value = mock_app
-        _init_hist_bindings(mock_app)
-        bindings = [
-            b
-            for b in mock_app.kb.bindings
-            if b.keys == ("b",) and b.filter is not None
-        ]
-        handler = bindings[0].handler
-        handler(mock_event)
-        mock_app.input.assert_called_once()
-
-    @patch("h5forest.h5_forest.H5Forest")
-    def test_edit_bins_callback(
-        self, mock_h5forest_class, mock_app, mock_event
-    ):
-        """Test editing bins callback updates the value."""
-        mock_h5forest_class.return_value = mock_app
-        _init_hist_bindings(mock_app)
-        bindings = [
-            b
-            for b in mock_app.kb.bindings
-            if b.keys == ("b",) and b.filter is not None
-        ]
-        handler = bindings[0].handler
-        handler(mock_event)
-
-        # Get the callback that was passed to input
-        callback = mock_app.input.call_args[0][1]
-        mock_app.user_input = "100"
-
-        # Call the callback
-        callback()
-
-        # Verify the bins value was updated
-        assert "nbins:       100" in mock_app.hist_content.text
-        mock_app.shift_focus.assert_called_with(mock_app.tree_content)
-
-    @patch("h5forest.h5_forest.H5Forest")
-    def test_toggle_x_scale_linear_to_log(
-        self, mock_h5forest_class, mock_app, mock_event
-    ):
-        """Test toggling x scale from linear to log."""
-        mock_h5forest_class.return_value = mock_app
-        _init_hist_bindings(mock_app)
-        bindings = [
-            b
-            for b in mock_app.kb.bindings
-            if b.keys == ("x",) and b.filter is not None
-        ]
-        handler = bindings[0].handler
-        handler(mock_event)
-        assert "x-scale:     log" in mock_app.hist_content.text
-        mock_app.app.invalidate.assert_called()
-
-    @patch("h5forest.h5_forest.H5Forest")
-    def test_toggle_x_scale_log_to_linear(
-        self, mock_h5forest_class, mock_app, mock_event
-    ):
-        """Test toggling x scale from log to linear."""
-        mock_h5forest_class.return_value = mock_app
-        _init_hist_bindings(mock_app)
-
-        # Set initial state to log
-        mock_app.hist_content.text = (
-            "data:        <key>\n"
-            "nbins:       50\n"
-            "x-label:     <label>\n"
-            "x-scale:     log\n"
-            "y-scale:     linear\n"
-        )
-
-        bindings = [
-            b
-            for b in mock_app.kb.bindings
-            if b.keys == ("x",) and b.filter is not None
-        ]
-        handler = bindings[0].handler
-        handler(mock_event)
-        assert "x-scale:     linear" in mock_app.hist_content.text
-        mock_app.app.invalidate.assert_called()
-
-    @patch("h5forest.h5_forest.H5Forest")
-    def test_toggle_y_scale_linear_to_log(
-        self, mock_h5forest_class, mock_app, mock_event
-    ):
-        """Test toggling y scale from linear to log."""
-        mock_h5forest_class.return_value = mock_app
-        _init_hist_bindings(mock_app)
-        bindings = [
-            b
-            for b in mock_app.kb.bindings
-            if b.keys == ("y",) and b.filter is not None
-        ]
-        handler = bindings[0].handler
-        handler(mock_event)
-        assert "y-scale:     log" in mock_app.hist_content.text
-        mock_app.app.invalidate.assert_called()
-
-    @patch("h5forest.h5_forest.H5Forest")
-    def test_toggle_y_scale_log_to_linear(
-        self, mock_h5forest_class, mock_app, mock_event
-    ):
-        """Test toggling y scale from log to linear."""
-        mock_h5forest_class.return_value = mock_app
-        _init_hist_bindings(mock_app)
-
-        # Set initial state to log
-        mock_app.hist_content.text = (
-            "data:        <key>\n"
-            "nbins:       50\n"
-            "x-label:     <label>\n"
-            "x-scale:     linear\n"
-            "y-scale:     log\n"
-        )
-
-        bindings = [
-            b
-            for b in mock_app.kb.bindings
-            if b.keys == ("y",) and b.filter is not None
-        ]
-        handler = bindings[0].handler
-        handler(mock_event)
-        assert "y-scale:     linear" in mock_app.hist_content.text
-        mock_app.app.invalidate.assert_called()
-
-    @patch("h5forest.h5_forest.H5Forest")
-    def test_toggle_x_scale_with_none_x_min(
-        self, mock_h5forest_class, mock_app, mock_event
-    ):
-        """Test toggling x scale when x_min is None."""
-        mock_h5forest_class.return_value = mock_app
-        mock_app.histogram_plotter.x_min = None
-        mock_app.histogram_plotter.x_max = None
-        _init_hist_bindings(mock_app)
-        bindings = [
-            b
-            for b in mock_app.kb.bindings
-            if b.keys == ("x",) and b.filter is not None
-        ]
-        handler = bindings[0].handler
-        handler(mock_event)
-        # Verify error message was printed
-        mock_app.print.assert_called_once()
-        error_msg = mock_app.print.call_args[0][0]
-        assert "data range not yet computed" in error_msg
-        # Verify scale was NOT changed
-        assert "x-scale:     linear" in mock_app.hist_content.text
-
-    @patch("h5forest.h5_forest.H5Forest")
-    def test_toggle_x_scale_to_log_with_zero_values(
-        self, mock_h5forest_class, mock_app, mock_event
-    ):
-        """Test toggling x scale to log when x_min is 0."""
-        mock_h5forest_class.return_value = mock_app
-        mock_app.histogram_plotter.x_min = 0
-        _init_hist_bindings(mock_app)
-        bindings = [
-            b
-            for b in mock_app.kb.bindings
-            if b.keys == ("x",) and b.filter is not None
-        ]
-        handler = bindings[0].handler
-        handler(mock_event)
-        # Verify error message was printed
-        mock_app.print.assert_called_once()
-        error_msg = mock_app.print.call_args[0][0]
-        assert "Cannot use log scale" in error_msg
-        assert "zero" in error_msg
-        # Verify scale was NOT changed
-        assert "x-scale:     linear" in mock_app.hist_content.text
-
-    @patch("h5forest.h5_forest.H5Forest")
-    def test_toggle_x_scale_to_log_with_negative_values(
-        self, mock_h5forest_class, mock_app, mock_event
-    ):
-        """Test toggling x scale to log when x_min is negative."""
-        mock_h5forest_class.return_value = mock_app
-        mock_app.histogram_plotter.x_min = -5.0
-        _init_hist_bindings(mock_app)
-        bindings = [
-            b
-            for b in mock_app.kb.bindings
-            if b.keys == ("x",) and b.filter is not None
-        ]
-        handler = bindings[0].handler
-        handler(mock_event)
-        # Verify error message was printed
-        mock_app.print.assert_called_once()
-        error_msg = mock_app.print.call_args[0][0]
-        assert "Cannot use log scale" in error_msg
-        assert "negative" in error_msg
-        # Verify scale was NOT changed
-        assert "x-scale:     linear" in mock_app.hist_content.text
-
-    @patch("h5forest.h5_forest.H5Forest")
-    def test_toggle_y_scale_with_none_x_min(
-        self, mock_h5forest_class, mock_app, mock_event
-    ):
-        """Test toggling y scale when x_min is None."""
-        mock_h5forest_class.return_value = mock_app
-        mock_app.histogram_plotter.x_min = None
-        mock_app.histogram_plotter.x_max = None
-        _init_hist_bindings(mock_app)
-        bindings = [
-            b
-            for b in mock_app.kb.bindings
-            if b.keys == ("y",) and b.filter is not None
-        ]
-        handler = bindings[0].handler
-        handler(mock_event)
-        # Verify error message was printed
-        mock_app.print.assert_called_once()
-        error_msg = mock_app.print.call_args[0][0]
-        assert "data range not yet computed" in error_msg
-        # Verify scale was NOT changed
-        assert "y-scale:     linear" in mock_app.hist_content.text
-
-    @patch("h5forest.h5_forest.H5Forest")
-    def test_edit_bins_with_none_x_min(
-        self, mock_h5forest_class, mock_app, mock_event
-    ):
-        """Test editing bins when x_min is None."""
-        mock_h5forest_class.return_value = mock_app
-        mock_app.histogram_plotter.x_min = None
-        mock_app.histogram_plotter.x_max = None
-        _init_hist_bindings(mock_app)
-        bindings = [
-            b
-            for b in mock_app.kb.bindings
-            if b.keys == ("b",) and b.filter is not None
-        ]
-        handler = bindings[0].handler
-        handler(mock_event)
-        # Verify error message was printed
-        mock_app.print.assert_called_once()
-        error_msg = mock_app.print.call_args[0][0]
-        assert "data range not yet computed" in error_msg
-        # Verify input was NOT called
-        mock_app.input.assert_not_called()
-
-    @patch("h5forest.h5_forest.H5Forest")
-    def test_toggle_x_scale_with_running_thread(
-        self, mock_h5forest_class, mock_app, mock_event
-    ):
-        """Test toggling x scale with a running assign_data_thread."""
-        mock_h5forest_class.return_value = mock_app
-
-        # Create a mock thread
-        mock_thread = MagicMock()
-        mock_app.histogram_plotter.assign_data_thread = mock_thread
-        _init_hist_bindings(mock_app)
-        bindings = [
-            b
-            for b in mock_app.kb.bindings
-            if b.keys == ("x",) and b.filter is not None
-        ]
-        handler = bindings[0].handler
-        from tests.conftest import inline_range_wait
-
-        with inline_range_wait(mock_app):
-            handler(mock_event)
-        # Verify thread was joined
-        mock_thread.join.assert_called_once()
-        # Verify scale was toggled
-        assert "x-scale:     log" in mock_app.hist_content.text
-
-    @patch("h5forest.h5_forest.H5Forest")
-    def test_edit_bins_with_running_thread(
-        self, mock_h5forest_class, mock_app, mock_event
-    ):
-        """Test editing bins with a running assign_data_thread."""
-        mock_h5forest_class.return_value = mock_app
-
-        # Create a mock thread
-        mock_thread = MagicMock()
-        mock_app.histogram_plotter.assign_data_thread = mock_thread
-        _init_hist_bindings(mock_app)
-        bindings = [
-            b
-            for b in mock_app.kb.bindings
-            if b.keys == ("b",) and b.filter is not None
-        ]
-        handler = bindings[0].handler
-        from tests.conftest import inline_range_wait
-
-        with inline_range_wait(mock_app):
-            handler(mock_event)
-        # Verify thread was joined
-        mock_thread.join.assert_called_once()
-        # Verify input was called (since x_min/x_max are valid)
-        mock_app.input.assert_called_once()
-
-    @patch("h5forest.h5_forest.H5Forest")
-    def test_toggle_y_scale_with_running_thread(
-        self, mock_h5forest_class, mock_app, mock_event
-    ):
-        """Test toggling y scale with a running assign_data_thread."""
-        mock_h5forest_class.return_value = mock_app
-
-        # Create a mock thread
-        mock_thread = MagicMock()
-        mock_app.histogram_plotter.assign_data_thread = mock_thread
-        _init_hist_bindings(mock_app)
-        bindings = [
-            b
-            for b in mock_app.kb.bindings
-            if b.keys == ("y",) and b.filter is not None
-        ]
-        handler = bindings[0].handler
-        from tests.conftest import inline_range_wait
-
-        with inline_range_wait(mock_app):
-            handler(mock_event)
-        # Verify thread was joined
-        mock_thread.join.assert_called_once()
-        # Verify scale was toggled
-        assert "y-scale:     log" in mock_app.hist_content.text
-
-    @patch("h5forest.h5_forest.H5Forest")
     def test_exit_hist_mode(self, mock_h5forest_class, mock_app, mock_event):
         """Test exiting histogram mode."""
         mock_h5forest_class.return_value = mock_app
@@ -899,7 +565,7 @@ class TestHistBindings:
         """Test that all expected keys are bound."""
         mock_h5forest_class.return_value = mock_app
         _init_hist_bindings(mock_app)
-        for key in ["c-m", "b", "x", "y", "h", "H", "r", "e", "q"]:
+        for key in ["c-m", "h", "H", "r", "e", "q"]:
             bindings = [b for b in mock_app.kb.bindings if key in str(b.keys)]
             assert len(bindings) > 0, f"Key '{key}' not bound"
 

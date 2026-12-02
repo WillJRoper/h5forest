@@ -85,7 +85,7 @@ def _press_copy(path, copied=True):
 
 
 def test_copy_key_strips_leading_slashes():
-    app, copy = _press_copy("//Group/Data")
+    app, copy = _press_copy("/Group/Data")
     assert copy.call_args[0][0] == "Group/Data"
     app.print.assert_called_once_with("Copied Group/Data into the clipboard")
 

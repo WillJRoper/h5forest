@@ -13,7 +13,7 @@
 - **Modal System**: Vim-like modal interface for different interaction modes
 - **Lazy Loading**: Efficient handling of large datasets with chunked data support
 - **Dataset Inspection**: Peek inside datasets with automatic truncation for large arrays
-- **Statistical Analysis**: Compute statistics (min/max, mean, standard deviation) on the fly
+- **Statistical Analysis**: Summarise a dataset (counts, min/max, mean, standard deviation, percentiles) on the fly
 - **Data Visualization**: Draw scatter plots, density maps and histograms in the terminal, or with `matplotlib`
 - **Asynchronous Operations**: Responsive interface that doesn't block during heavy computations
 - **Fuzzy Search**: Quickly find datasets and groups with real-time filtering

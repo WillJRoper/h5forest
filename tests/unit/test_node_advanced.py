@@ -59,43 +59,6 @@ class TestNodeValueOperations:
                 # For groups, returns (None, None)
                 assert result == (None, None)
 
-    @patch("h5forest.node.ProgressBar")
-    def test_get_mean(self, mock_progress_bar, temp_h5_file):
-        """Test getting mean value from numeric dataset."""
-        with h5py.File(temp_h5_file, "r") as f:
-            root = Node("test_file", f, temp_h5_file)
-            dataset = f["test_data"]
-
-            node = Node("test_data", dataset, temp_h5_file, parent=root)
-
-            result = node.get_mean()
-
-            # For datasets, should return mean value
-            if node.is_dataset:
-                assert isinstance(result, (int, float, np.number))
-            else:
-                # For groups, returns (None, None)
-                assert result == (None, None)
-
-    @patch("h5forest.node.ProgressBar")
-    def test_get_std(self, mock_progress_bar, temp_h5_file):
-        """Test getting standard deviation from numeric dataset."""
-        with h5py.File(temp_h5_file, "r") as f:
-            root = Node("test_file", f, temp_h5_file)
-            dataset = f["test_data"]
-
-            node = Node("test_data", dataset, temp_h5_file, parent=root)
-
-            result = node.get_std()
-
-            # For datasets, should return std value
-            if node.is_dataset:
-                assert isinstance(result, (int, float, np.number))
-                assert result >= 0  # Standard deviation is always non-negative
-            else:
-                # For groups, returns (None, None)
-                assert result == (None, None)
-
 
 class TestNodeTextOperations:
     """Test Node text generation operations."""
@@ -357,28 +320,6 @@ class TestNodeGroupOperations:
             result = node.get_min_max()
             assert result == (None, None)
 
-    def test_get_mean_on_group(self, temp_h5_file):
-        """Test that get_mean returns (None, None) for groups."""
-        with h5py.File(temp_h5_file, "r") as f:
-            root = Node("test_file", f, temp_h5_file)
-            group = f["test_group"]
-
-            node = Node("test_group", group, temp_h5_file, parent=root)
-
-            result = node.get_mean()
-            assert result == (None, None)
-
-    def test_get_std_on_group(self, temp_h5_file):
-        """Test that get_std returns (None, None) for groups."""
-        with h5py.File(temp_h5_file, "r") as f:
-            root = Node("test_file", f, temp_h5_file)
-            group = f["test_group"]
-
-            node = Node("test_group", group, temp_h5_file, parent=root)
-
-            result = node.get_std()
-            assert result == (None, None)
-
 
 class TestNodeNonChunkedStatistics:
     """Test statistics on non-chunked datasets."""
@@ -400,43 +341,6 @@ class TestNodeNonChunkedStatistics:
             vmin, vmax = node.get_min_max()
             assert vmin == 1
             assert vmax == 9
-
-    @patch("h5forest.node.ProgressBar")
-    def test_mean_non_chunked(self, mock_progress_bar, tmp_path):
-        """Test get_mean on non-chunked dataset."""
-        filepath = tmp_path / "test_nonchunked.h5"
-        with h5py.File(filepath, "w") as f:
-            # Create non-chunked dataset (chunks == shape)
-            data = np.array([2.0, 4.0, 6.0, 8.0])
-            f.create_dataset("nonchunked", data=data, chunks=(4,))
-
-        with h5py.File(filepath, "r") as f:
-            root = Node("test", f, str(filepath))
-            dataset = f["nonchunked"]
-            node = Node("nonchunked", dataset, str(filepath), parent=root)
-
-            mean = node.get_mean()
-            assert mean == 5.0
-
-    @patch("h5forest.node.ProgressBar")
-    def test_std_non_chunked(self, mock_progress_bar, tmp_path):
-        """Test get_std on non-chunked dataset."""
-        filepath = tmp_path / "test_nonchunked.h5"
-        with h5py.File(filepath, "w") as f:
-            # Create non-chunked dataset (chunks == shape)
-            data = np.array([1.0, 2.0, 3.0, 4.0, 5.0])
-            f.create_dataset("nonchunked", data=data, chunks=(5,))
-
-        with h5py.File(filepath, "r") as f:
-            root = Node("test", f, str(filepath))
-            dataset = f["nonchunked"]
-            node = Node("nonchunked", dataset, str(filepath), parent=root)
-
-            std = node.get_std()
-            assert std > 0  # Should have some standard deviation
-            # Verify it's close to numpy's std
-            expected_std = np.array([1.0, 2.0, 3.0, 4.0, 5.0]).std()
-            assert abs(std - expected_std) < 0.01
 
 
 class TestNodeLargeDatasetTruncation:
@@ -518,8 +422,8 @@ class TestChunkedReads:
                 # Repeated calls must not exhaust any chunk iterator
                 assert node.get_min_max() == (0, 999)
                 assert node.get_min_max() == (0, 999)
-                assert np.isclose(node.get_mean(), data.mean())
-                assert np.isclose(node.get_std(), data.std())
+                assert np.isclose(node.get_summary()["mean"], data.mean())
+                assert np.isclose(node.get_summary()["std"], data.std())
 
 
 class TestUnusualChildren:
@@ -647,8 +551,8 @@ class TestStatisticEdgeCases:
         node = self._node(tmp_path, 4.0)
         with patch("h5forest.node.ProgressBar"):
             assert node.get_min_max() == (4.0, 4.0)
-            assert node.get_mean() == 4.0
-            assert node.get_std() == 0.0
+            assert node.get_summary()["mean"] == 4.0
+            assert node.get_summary()["std"] == 0.0
 
     @pytest.mark.parametrize("chunks", [None, (10,)])
     def test_empty_dataset(self, tmp_path, chunks):
@@ -665,13 +569,13 @@ class TestStatisticEdgeCases:
             node = Node("d", hdf["d"], str(path), parent=root)
         with patch("h5forest.node.ProgressBar"):
             assert np.isnan(node.get_min_max(use_chunks=bool(chunks))).all()
-            assert np.isnan(node.get_mean(use_chunks=bool(chunks)))
-            assert np.isnan(node.get_std(use_chunks=bool(chunks)))
+            assert np.isnan(node.get_summary(use_chunks=bool(chunks))["mean"])
+            assert np.isnan(node.get_summary(use_chunks=bool(chunks))["std"])
 
     def test_chunked_float16_mean_does_not_overflow(self, tmp_path):
         node = self._node(tmp_path, np.ones(200_000, np.float16), (1000,))
         with patch("h5forest.node.ProgressBar"):
-            assert node.get_mean() == 1.0
+            assert node.get_summary()["mean"] == 1.0
 
     def test_chunked_int64_min_max_exact(self, tmp_path):
         big = 2**62 + 1

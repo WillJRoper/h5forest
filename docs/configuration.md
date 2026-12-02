@@ -36,9 +36,14 @@ configuration:
   # When enabled, vim navigation keys are reserved and cannot be remapped
   vim_mode: false
 
-  # Should we always chunk large datasets when possible? Default is false which
-  # prompts the user each time a large dataset is accessed to ask for
-  # confirmation of loading/processing chunk by chunk.
+  # Datasets at least this big (in GB, uncompressed) are "large": h5forest
+  # asks whether to process a large chunked dataset chunk by chunk, and asks
+  # before loading a large unchunked one into memory. Smaller datasets are
+  # simply loaded in one go.
+  large_dataset_gb: 1.0
+
+  # Always process chunked datasets chunk by chunk, without asking? Default is
+  # false, which asks for large chunked datasets (see large_dataset_gb).
   always_chunk: false
 
   # How the row under the cursor is highlighted. Any prompt_toolkit style
@@ -88,6 +93,7 @@ plotting:
   histogram:
     bins: 50
     type: bar             # bar, step, or stepfilled
+    terminal_outline: true  # in-terminal: outline bars (true) or solid (false)
     color: null
     edge_color: null
     line_width: null
@@ -148,8 +154,6 @@ keymaps:
     next_match: n # only while search results are shown
     prev_match: N
     dismiss_message: escape
-    set_mark: m # then a letter a-z to mark the item under the cursor
-    jump_mark: "'" # then a letter a-z to jump back to that mark
 
     help: "?"
 
@@ -160,8 +164,6 @@ keymaps:
     move_down: down
     move_left: left
     move_right: right
-    jump_up_10: "{"
-    jump_down_10: "}"
     expand: enter
     expand/collapse: enter # alias maintained for backwards compatibility
 
@@ -169,9 +171,7 @@ keymaps:
   jump_mode:
     leader: g
     top: g # gg to go to top
-    top_alt: t # Alternative: just 't' in jump mode
     bottom: G
-    bottom_alt: b
     parent: p
     next_sibling: n
     jump_to_key: K
@@ -184,9 +184,6 @@ keymaps:
     view_values: v
     view_values_range: V
     close_values: c
-    min_max: m
-    mean: M
-    std_dev: s
     summary: S
     export: E
     copy_snippet: C
@@ -219,8 +216,6 @@ keymaps:
     edit_entry: enter
     select_x: x
     select_y: y
-    toggle_x_scale: X
-    toggle_y_scale: Y
     reset: r
     show_plot: p
     save_plot: P
@@ -233,9 +228,6 @@ keymaps:
     edit_entry: enter
     select_data: enter
     select_weights: w
-    edit_bins: b
-    toggle_x_scale: x
-    toggle_y_scale: y
     reset: r
     show_hist: h
     save_hist: H

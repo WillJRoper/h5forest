@@ -66,10 +66,10 @@ def test_statistics_use_only_the_field(tmp_path, chunks, use_chunks, forest):
     node = _nodes(_file(tmp_path, chunks))["table"]
     kw = dict(use_chunks=use_chunks, select="mass")
     assert node.get_min_max(**kw) == (0.0, 19.0)
-    assert node.get_mean(**kw) == 9.5
-    assert np.isclose(node.get_std(**kw), MASS.std())
     s = node.get_summary(**kw)
     assert (s["count"], s["min"], s["max"], s["zero"]) == (20, 0, 19, 1)
+    assert s["mean"] == 9.5
+    assert np.isclose(s["std"], MASS.std())
 
 
 @pytest.mark.parametrize("chunks", [None, (4,)])
@@ -147,22 +147,12 @@ def _message(app):
 def _statistic_handlers():
     from h5forest.bindings import dataset_funcs
 
-    return {
-        "m": dataset_funcs.minimum_maximum,
-        "M": dataset_funcs.mean,
-        "s": dataset_funcs.std,
-        "S": dataset_funcs.summary,
-    }
+    return {"S": dataset_funcs.summary}
 
 
 @pytest.mark.parametrize(
     "key, expected",
-    [
-        ("m", "Minimum = 0.0,  Maximum = 19.0"),
-        ("M", "Mean = 9.5"),
-        ("s", f"Standard Deviation = {MASS.std()}"),
-        ("S", "20 values"),
-    ],
+    [("S", "20 values")],
 )
 def test_statistic_of_a_field_via_prompt(tmp_path, key, expected):
     app = _press(
@@ -183,7 +173,7 @@ def test_statistic_of_a_field_via_prompt(tmp_path, key, expected):
     ],
     ids=["unknown", "non-numeric"],
 )
-@pytest.mark.parametrize("key", ["m", "M", "s", "S", "x", "hist"])
+@pytest.mark.parametrize("key", ["S", "x", "hist"])
 def test_bad_field_is_refused(tmp_path, key, typed, message):
     from h5forest.bindings import hist_funcs, plot_funcs
 
@@ -199,7 +189,7 @@ def test_bad_field_is_refused(tmp_path, key, typed, message):
 
 
 @pytest.mark.parametrize("name", ["fixed", "vstr"])
-@pytest.mark.parametrize("key", ["m", "S", "x", "hist"])
+@pytest.mark.parametrize("key", ["S", "x", "hist"])
 def test_strings_are_refused(tmp_path, key, name):
     from h5forest.bindings import hist_funcs, plot_funcs
 

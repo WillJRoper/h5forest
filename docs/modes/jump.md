@@ -15,8 +15,8 @@ Goto Mode is designed for:
 
 | Key               | Action               | Description                                  |
 | ----------------- | -------------------- | -------------------------------------------- |
-| **`t`** / **`g`** | Jump to Top          | Move cursor to the root of the tree          |
-| **`b`** / **`G`** | Jump to Bottom       | Move cursor to the last item in the tree     |
+| **`g`**           | Jump to Top          | Move cursor to the root of the tree          |
+| **`G`**           | Jump to Bottom       | Move cursor to the last item in the tree     |
 | **`p`**           | Jump to Parent       | Move cursor to parent of current item        |
 | **`n`**           | Jump to Next Sibling | Move to next item at same hierarchical level |
 | **`K`**           | Jump to Key          | Jump to next item containing specified text  |
@@ -27,6 +27,8 @@ Goto Mode is designed for:
 ## Entering Goto Mode
 
 From Normal Mode, press **`g`** to enter Goto Mode. The hotkey display will update to show Goto Mode commands.
+
+Goto Mode stays open after each jump, so you can make several in a row (for example **`g`**, then **`G`**, **`p`**, **`n`**). Press **`q`** or **`Esc`** to return to Normal Mode.
 
 ## Navigation Commands
 
@@ -105,12 +107,11 @@ Search only covers currently loaded tree items. If groups are collapsed, their c
 **Back** (**`[`**) / **Forward** (**`]`**)
 
 Every goto jump that moves the cursor (top, bottom, parent, next sibling,
-jump to key), and every jump to a mark (see [Normal Mode](normal.md)),
-remembers the item you jumped from, like Vim's jumplist.
+jump to key) remembers the item you jumped from, like Vim's jumplist.
 Ordinary cursor movement (arrow keys etc.) is not recorded.
 
-- **`g[`** returns to where the last jump came from; repeat to go further back
-- **`g]`** redoes a jump you went back from
+- **`[`** returns to where the last jump came from; repeat to go further back
+- **`]`** redoes a jump you went back from
 - Making a new jump after going back discards the forward history
 - Up to 100 locations are kept
 

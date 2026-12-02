@@ -8,7 +8,6 @@ configuration, showing and saving plots, and resetting the plot configuration.
 from h5forest.bindings.utils import (
     edit_panel_entry,
     select_dataset,
-    toggle_scale,
 )
 from h5forest.dataset_prompts import prompt_for_chunking_preference
 from h5forest.errors import error_handler
@@ -33,34 +32,6 @@ def select_y(event):
     """Select the y-axis."""
     app = _app()
     select_dataset(app, app.scatter_plotter.set_y_key, app.plot_content)
-
-
-def _toggle(axis, row):
-    """Toggle the scatter plot's ``axis`` scale once its range is known."""
-    app = _app()
-    toggle_scale(
-        app,
-        app.scatter_plotter,
-        app.plot_content,
-        row=row,
-        label=f"{axis}-scale",
-        axis=axis,
-        thread_attr=f"assign{axis}_thread",
-        range_name=f"{axis}-axis data range",
-        select_hint=f"{axis}-axis dataset first ({axis})",
-    )
-
-
-@error_handler
-def plot_toggle_x_scale(event):
-    """Toggle the x-axis scale between linear and log."""
-    _toggle("x", 4)
-
-
-@error_handler
-def plot_toggle_y_scale(event):
-    """Toggle the y-axis scale between linear and log."""
-    _toggle("y", 5)
 
 
 @error_handler

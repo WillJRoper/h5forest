@@ -22,8 +22,6 @@ def _init_plot_bindings(app):
         "edit_plot_entry": bindings.edit_plot_entry_label,
         "select_x_data": bindings.select_x_data_label,
         "select_y_data": bindings.select_y_data_label,
-        "toggle_x_log_scale": bindings.toggle_x_log_scale_label,
-        "toggle_y_log_scale": bindings.toggle_y_log_scale_label,
         "reset_plot": bindings.reset_plot_label,
         "show_plot": bindings.show_plot_label,
         "save_plot": bindings.save_plot_label,
@@ -121,7 +119,7 @@ class TestPlotBindings:
 
         hot_keys = _init_plot_bindings(mock_app)
         assert isinstance(hot_keys, dict)
-        assert len(hot_keys) == 12
+        assert len(hot_keys) == 10
         for key, value in hot_keys.items():
             assert isinstance(key, str)
             assert isinstance(value, Label)
@@ -559,21 +557,16 @@ class TestPlotBindings:
         mock_app.scatter_plotter.plot_and_save.assert_not_called()
 
     @patch("h5forest.h5_forest.H5Forest")
-    @patch("h5forest.bindings.utils.WaitIndicator")
     @patch("h5forest.bindings.plot_funcs.prompt_for_chunking_preference")
     def test_plot_scatter_calls_default_focus(
         self,
         mock_prompt,
-        mock_wait_indicator,
         mock_h5forest_class,
         mock_app,
         mock_event,
     ):
         """Test that plot_scatter calls default_focus after plotting."""
         mock_h5forest_class.return_value = mock_app
-        # Mock WaitIndicator context manager
-        mock_wait_indicator.return_value.__enter__ = MagicMock()
-        mock_wait_indicator.return_value.__exit__ = MagicMock()
 
         # Make the prompt call the callback immediately
         mock_prompt.side_effect = lambda app, nodes, callback: callback(
@@ -662,302 +655,6 @@ class TestPlotBindings:
         mock_app.shift_focus.assert_called_with(mock_app.tree_content)
 
     @patch("h5forest.h5_forest.H5Forest")
-    def test_toggle_x_scale_linear_to_log(
-        self, mock_h5forest_class, mock_app, mock_event
-    ):
-        """Test toggling x scale from linear to log."""
-        mock_h5forest_class.return_value = mock_app
-        _init_plot_bindings(mock_app)
-
-        # Find the X binding (capital X for toggle)
-        bindings = [
-            b
-            for b in mock_app.kb.bindings
-            if b.keys == ("X",) and b.filter is not None
-        ]
-        assert len(bindings) > 0
-
-        handler = bindings[0].handler
-        handler(mock_event)
-
-        # Verify x-scale was toggled to log
-        assert "log" in mock_app.plot_content.text
-        mock_app.app.invalidate.assert_called()
-
-    @patch("h5forest.h5_forest.H5Forest")
-    def test_toggle_x_scale_log_to_linear(
-        self, mock_h5forest_class, mock_app, mock_event
-    ):
-        """Test toggling x scale from log to linear."""
-        mock_h5forest_class.return_value = mock_app
-        _init_plot_bindings(mock_app)
-
-        # Set initial state to log
-        mock_app.plot_content.text = (
-            "x-axis:      <key>\n"
-            "y-axis:      <key>\n"
-            "x-label:     <label>\n"
-            "y-label:     <label>\n"
-            "x-scale:     log\n"
-            "y-scale:     linear\n"
-            "marker:      .\n"
-        )
-
-        bindings = [
-            b
-            for b in mock_app.kb.bindings
-            if b.keys == ("X",) and b.filter is not None
-        ]
-        handler = bindings[0].handler
-        handler(mock_event)
-
-        # Verify x-scale was toggled back to linear
-        assert "x-scale:     linear" in mock_app.plot_content.text
-
-    @patch("h5forest.h5_forest.H5Forest")
-    def test_toggle_y_scale_linear_to_log(
-        self, mock_h5forest_class, mock_app, mock_event
-    ):
-        """Test toggling y scale from linear to log."""
-        mock_h5forest_class.return_value = mock_app
-        _init_plot_bindings(mock_app)
-
-        # Find the Y binding (capital Y for toggle)
-        bindings = [
-            b
-            for b in mock_app.kb.bindings
-            if b.keys == ("Y",) and b.filter is not None
-        ]
-        assert len(bindings) > 0
-
-        handler = bindings[0].handler
-        handler(mock_event)
-
-        # Verify y-scale was toggled to log
-        assert "y-scale:     log" in mock_app.plot_content.text
-        mock_app.app.invalidate.assert_called()
-
-    @patch("h5forest.h5_forest.H5Forest")
-    def test_toggle_y_scale_log_to_linear(
-        self, mock_h5forest_class, mock_app, mock_event
-    ):
-        """Test toggling y scale from log to linear."""
-        mock_h5forest_class.return_value = mock_app
-        _init_plot_bindings(mock_app)
-
-        # Set initial state to log
-        mock_app.plot_content.text = (
-            "x-axis:      <key>\n"
-            "y-axis:      <key>\n"
-            "x-label:     <label>\n"
-            "y-label:     <label>\n"
-            "x-scale:     linear\n"
-            "y-scale:     log\n"
-            "marker:      .\n"
-        )
-
-        bindings = [
-            b
-            for b in mock_app.kb.bindings
-            if b.keys == ("Y",) and b.filter is not None
-        ]
-        handler = bindings[0].handler
-        handler(mock_event)
-
-        # Verify y-scale was toggled back to linear
-        assert "y-scale:     linear" in mock_app.plot_content.text
-
-    @patch("h5forest.h5_forest.H5Forest")
-    def test_toggle_x_scale_with_none_x_min(
-        self, mock_h5forest_class, mock_app, mock_event
-    ):
-        """Test toggling x scale when x_min is None."""
-        mock_h5forest_class.return_value = mock_app
-        mock_app.scatter_plotter.x_min = None
-        mock_app.scatter_plotter.x_max = None
-        _init_plot_bindings(mock_app)
-        bindings = [
-            b
-            for b in mock_app.kb.bindings
-            if b.keys == ("X",) and b.filter is not None
-        ]
-        handler = bindings[0].handler
-        handler(mock_event)
-        # Verify error message was printed
-        mock_app.print.assert_called_once()
-        error_msg = mock_app.print.call_args[0][0]
-        assert "x-axis data range not yet computed" in error_msg
-        # Verify scale was NOT changed
-        assert "x-scale:     linear" in mock_app.plot_content.text
-
-    @patch("h5forest.h5_forest.H5Forest")
-    def test_toggle_x_scale_to_log_with_zero_values(
-        self, mock_h5forest_class, mock_app, mock_event
-    ):
-        """Test toggling x scale to log when x_min is 0."""
-        mock_h5forest_class.return_value = mock_app
-        mock_app.scatter_plotter.x_min = 0
-        _init_plot_bindings(mock_app)
-        bindings = [
-            b
-            for b in mock_app.kb.bindings
-            if b.keys == ("X",) and b.filter is not None
-        ]
-        handler = bindings[0].handler
-        handler(mock_event)
-        # Verify error message was printed
-        mock_app.print.assert_called_once()
-        error_msg = mock_app.print.call_args[0][0]
-        assert "Cannot use log scale" in error_msg
-        assert "zero" in error_msg
-        # Verify scale was NOT changed
-        assert "x-scale:     linear" in mock_app.plot_content.text
-
-    @patch("h5forest.h5_forest.H5Forest")
-    def test_toggle_x_scale_to_log_with_negative_values(
-        self, mock_h5forest_class, mock_app, mock_event
-    ):
-        """Test toggling x scale to log when x_min is negative."""
-        mock_h5forest_class.return_value = mock_app
-        mock_app.scatter_plotter.x_min = -5.0
-        _init_plot_bindings(mock_app)
-        bindings = [
-            b
-            for b in mock_app.kb.bindings
-            if b.keys == ("X",) and b.filter is not None
-        ]
-        handler = bindings[0].handler
-        handler(mock_event)
-        # Verify error message was printed
-        mock_app.print.assert_called_once()
-        error_msg = mock_app.print.call_args[0][0]
-        assert "Cannot use log scale" in error_msg
-        assert "negative" in error_msg
-        # Verify scale was NOT changed
-        assert "x-scale:     linear" in mock_app.plot_content.text
-
-    @patch("h5forest.h5_forest.H5Forest")
-    def test_toggle_y_scale_with_none_y_min(
-        self, mock_h5forest_class, mock_app, mock_event
-    ):
-        """Test toggling y scale when y_min is None."""
-        mock_h5forest_class.return_value = mock_app
-        mock_app.scatter_plotter.y_min = None
-        mock_app.scatter_plotter.y_max = None
-        _init_plot_bindings(mock_app)
-        bindings = [
-            b
-            for b in mock_app.kb.bindings
-            if b.keys == ("Y",) and b.filter is not None
-        ]
-        handler = bindings[0].handler
-        handler(mock_event)
-        # Verify error message was printed
-        mock_app.print.assert_called_once()
-        error_msg = mock_app.print.call_args[0][0]
-        assert "y-axis data range not yet computed" in error_msg
-        # Verify scale was NOT changed
-        assert "y-scale:     linear" in mock_app.plot_content.text
-
-    @patch("h5forest.h5_forest.H5Forest")
-    def test_toggle_y_scale_to_log_with_zero_values(
-        self, mock_h5forest_class, mock_app, mock_event
-    ):
-        """Test toggling y scale to log when y_min is 0."""
-        mock_h5forest_class.return_value = mock_app
-        mock_app.scatter_plotter.y_min = 0
-        _init_plot_bindings(mock_app)
-        bindings = [
-            b
-            for b in mock_app.kb.bindings
-            if b.keys == ("Y",) and b.filter is not None
-        ]
-        handler = bindings[0].handler
-        handler(mock_event)
-        # Verify error message was printed
-        mock_app.print.assert_called_once()
-        error_msg = mock_app.print.call_args[0][0]
-        assert "Cannot use log scale" in error_msg
-        assert "zero" in error_msg
-        # Verify scale was NOT changed
-        assert "y-scale:     linear" in mock_app.plot_content.text
-
-    @patch("h5forest.h5_forest.H5Forest")
-    def test_toggle_y_scale_to_log_with_negative_values(
-        self, mock_h5forest_class, mock_app, mock_event
-    ):
-        """Test toggling y scale to log when y_min is negative."""
-        mock_h5forest_class.return_value = mock_app
-        mock_app.scatter_plotter.y_min = -5.0
-        _init_plot_bindings(mock_app)
-        bindings = [
-            b
-            for b in mock_app.kb.bindings
-            if b.keys == ("Y",) and b.filter is not None
-        ]
-        handler = bindings[0].handler
-        handler(mock_event)
-        # Verify error message was printed
-        mock_app.print.assert_called_once()
-        error_msg = mock_app.print.call_args[0][0]
-        assert "Cannot use log scale" in error_msg
-        assert "negative" in error_msg
-        # Verify scale was NOT changed
-        assert "y-scale:     linear" in mock_app.plot_content.text
-
-    @patch("h5forest.h5_forest.H5Forest")
-    def test_toggle_x_scale_with_running_thread(
-        self, mock_h5forest_class, mock_app, mock_event
-    ):
-        """Test toggling x scale with a running assignx_thread."""
-        mock_h5forest_class.return_value = mock_app
-
-        # Create a mock thread
-        mock_thread = MagicMock()
-        mock_app.scatter_plotter.assignx_thread = mock_thread
-        _init_plot_bindings(mock_app)
-        bindings = [
-            b
-            for b in mock_app.kb.bindings
-            if b.keys == ("X",) and b.filter is not None
-        ]
-        handler = bindings[0].handler
-        from tests.conftest import inline_range_wait
-
-        with inline_range_wait(mock_app):
-            handler(mock_event)
-        # Verify thread was joined
-        mock_thread.join.assert_called_once()
-        # Verify scale was toggled
-        assert "x-scale:     log" in mock_app.plot_content.text
-
-    @patch("h5forest.h5_forest.H5Forest")
-    def test_toggle_y_scale_with_running_thread(
-        self, mock_h5forest_class, mock_app, mock_event
-    ):
-        """Test toggling y scale with a running assigny_thread."""
-        mock_h5forest_class.return_value = mock_app
-
-        # Create a mock thread
-        mock_thread = MagicMock()
-        mock_app.scatter_plotter.assigny_thread = mock_thread
-        _init_plot_bindings(mock_app)
-        bindings = [
-            b
-            for b in mock_app.kb.bindings
-            if b.keys == ("Y",) and b.filter is not None
-        ]
-        handler = bindings[0].handler
-        from tests.conftest import inline_range_wait
-
-        with inline_range_wait(mock_app):
-            handler(mock_event)
-        # Verify thread was joined
-        mock_thread.join.assert_called_once()
-        # Verify scale was toggled
-        assert "y-scale:     log" in mock_app.plot_content.text
-
-    @patch("h5forest.h5_forest.H5Forest")
     def test_reset_closes_figure(
         self, mock_h5forest_class, mock_app, mock_event
     ):
@@ -986,8 +683,6 @@ class TestPlotBindings:
         expected_keys = [
             "x",
             "y",
-            "X",
-            "Y",
             "c-m",
             "p",
             "P",
@@ -1020,7 +715,7 @@ class TestPlotBindings:
 
         # Should be a dict with Label values
 
-        assert len(hot_keys) == 12
+        assert len(hot_keys) == 10
 
         # All values should be Labels
         for key, value in hot_keys.items():

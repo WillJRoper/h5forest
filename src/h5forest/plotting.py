@@ -1018,6 +1018,7 @@ class HistogramPlotter(Plotter):
         self.histogram_config = {
             "bins": histogram_config.get("bins", 50),
             "type": histogram_config.get("type", "bar"),
+            "terminal_outline": histogram_config.get("terminal_outline", True),
             "color": histogram_config.get("color"),
             "edge_color": histogram_config.get("edge_color"),
             "line_width": histogram_config.get("line_width"),
@@ -1461,7 +1462,14 @@ class HistogramPlotter(Plotter):
             hist = np.nan_to_num(logged - base)
             ticks["y"] = _log_ticks(base, np.nanmax(logged), base)
 
-        fig.draw(fig.bar((edges[1:] + edges[:-1]) / 2, hist, width=1))
+        fig.draw(
+            fig.bar(
+                (edges[1:] + edges[:-1]) / 2,
+                hist,
+                width=1,
+                fill=not self.histogram_config["terminal_outline"],
+            )
+        )
         for axis, (positions, labels) in ticks.items():
             fig.ruler(axis).ticks(positions, labels)
         self._rendered = ((width, height), str(fig.build()))

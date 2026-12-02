@@ -226,22 +226,16 @@ def add_config_mock(mock_app):
         ("normal_mode", "next_match"): "n",
         ("normal_mode", "prev_match"): "N",
         ("normal_mode", "dismiss_message"): "escape",
-        ("normal_mode", "set_mark"): "m",
-        ("normal_mode", "jump_mark"): "'",
         ("normal_mode", "help"): "?",
         ("tree_navigation", "move_up"): "up",
         ("tree_navigation", "move_down"): "down",
         ("tree_navigation", "move_left"): "left",
         ("tree_navigation", "move_right"): "right",
-        ("tree_navigation", "jump_up_10"): "{",
-        ("tree_navigation", "jump_down_10"): "}",
         ("tree_navigation", "expand"): "enter",
         ("tree_navigation", "expand/collapse"): "enter",
         ("jump_mode", "leader"): "g",
         ("jump_mode", "top"): "g",
-        ("jump_mode", "top_alt"): "t",
         ("jump_mode", "bottom"): "G",
-        ("jump_mode", "bottom_alt"): "b",
         ("jump_mode", "parent"): "p",
         ("jump_mode", "next_sibling"): "n",
         ("jump_mode", "jump_to_key"): "K",
@@ -251,9 +245,6 @@ def add_config_mock(mock_app):
         ("dataset_mode", "view_values"): "v",
         ("dataset_mode", "view_values_range"): "V",
         ("dataset_mode", "close_values"): "c",
-        ("dataset_mode", "min_max"): "m",
-        ("dataset_mode", "mean"): "M",
-        ("dataset_mode", "std_dev"): "s",
         ("dataset_mode", "summary"): "S",
         ("dataset_mode", "export"): "E",
         ("dataset_mode", "copy_snippet"): "C",
@@ -276,8 +267,6 @@ def add_config_mock(mock_app):
         ("plot_mode", "edit_entry"): "enter",
         ("plot_mode", "select_x"): "x",
         ("plot_mode", "select_y"): "y",
-        ("plot_mode", "toggle_x_scale"): "X",
-        ("plot_mode", "toggle_y_scale"): "Y",
         ("plot_mode", "reset"): "r",
         ("plot_mode", "show_plot"): "p",
         ("plot_mode", "save_plot"): "P",
@@ -287,9 +276,6 @@ def add_config_mock(mock_app):
         ("hist_mode", "edit_entry"): "enter",
         ("hist_mode", "select_data"): "enter",
         ("hist_mode", "select_weights"): "w",
-        ("hist_mode", "edit_bins"): "b",
-        ("hist_mode", "toggle_x_scale"): "x",
-        ("hist_mode", "toggle_y_scale"): "y",
         ("hist_mode", "reset"): "r",
         ("hist_mode", "show_hist"): "h",
         ("hist_mode", "save_hist"): "H",
@@ -315,6 +301,7 @@ def add_config_mock(mock_app):
     )
     mock_app.config.is_vim_mode_enabled = MagicMock(return_value=False)
     mock_app.config.always_chunk_datasets = MagicMock(return_value=False)
+    mock_app.config.large_dataset_gb = MagicMock(return_value=1.0)
 
     # State a MagicMock would otherwise report as truthy
     mock_app.flag_in_prompt = False

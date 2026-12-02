@@ -7,7 +7,7 @@ Dataset Mode provides tools for examining and analyzing HDF5 dataset contents. U
 Dataset Mode is designed for:
 
 - Viewing actual dataset values and content
-- Computing simple statistics (min/max, mean, standard deviation)
+- Summarising the values (counts, min/max, mean, standard deviation, percentiles)
 - Understanding data distributions and ranges
 
 ## Entering Dataset Mode
@@ -48,9 +48,6 @@ String datasets (fixed or variable length) are shown as decoded text.
 
 | Key     | Action             | Description                          |
 | ------- | ------------------ | ------------------------------------ |
-| **`m`** | Min/Max            | Calculate minimum and maximum values |
-| **`M`** | Mean               | Calculate mean (average) value       |
-| **`s`** | Standard Deviation | Calculate standard deviation         |
 | **`S`** | Summary            | Counts, range, moments, percentiles  |
 
 The summary reads the data once and reports the element count, NaN,

@@ -6,11 +6,8 @@ histogram, and resetting the histogram configuration.
 """
 
 from h5forest.bindings.utils import (
-    after_range,
     edit_panel_entry,
     select_dataset,
-    set_panel_text,
-    toggle_scale,
 )
 from h5forest.dataset_prompts import prompt_for_chunking_preference
 from h5forest.errors import error_handler
@@ -48,70 +45,6 @@ def select_weights(event):
         return plotter.set_weights_key(node, *column)
 
     select_dataset(app, assign, app.hist_content)
-
-
-@error_handler
-def edit_bins(event):
-    """Edit the number of bins."""
-    app = _app()
-    plotter = app.histogram_plotter
-
-    def ask_for_bins():
-        """Prompt for the bin count once the data range is known."""
-        if plotter.x_min is None or plotter.x_max is None:
-            app.print(
-                "Cannot edit bins: data range not yet computed. "
-                "Please select a dataset first (Enter)"
-            )
-            return
-
-        split_text = app.hist_content.text.split("\n")
-        current_bins = split_text[1].split(": ")[1].strip()
-
-        def edit_bins_callback():
-            """Update the bins value and return to the tree."""
-            split_text[1] = f"nbins:       {app.user_input.strip()}"
-            set_panel_text(
-                app, plotter, app.hist_content, "\n".join(split_text)
-            )
-            app.shift_focus(app.tree_content)
-
-        app.input(
-            "Number of bins", edit_bins_callback, mini_buffer_text=current_bins
-        )
-
-    after_range(app, plotter, "assign_data_thread", "data range", ask_for_bins)
-
-
-def _toggle(label, row, check_log):
-    """Toggle a histogram axis scale once the data range is known."""
-    app = _app()
-    toggle_scale(
-        app,
-        app.histogram_plotter,
-        app.hist_content,
-        row=row,
-        label=label,
-        axis="x",
-        thread_attr="assign_data_thread",
-        range_name="data range",
-        select_hint="a dataset first (Enter)",
-        check_log=check_log,
-    )
-
-
-@error_handler
-def toggle_x_scale(event):
-    """Toggle the x-axis scale between linear and log."""
-    _toggle("x-scale", 3, check_log=True)
-
-
-@error_handler
-def toggle_y_scale(event):
-    """Toggle the y-axis scale between linear and log."""
-    # The y-axis is the counts, which only exist once the histogram is
-    # computed, so log validation happens at plot time instead
-    _toggle("y-scale", 4, check_log=False)
 
 
 @error_handler

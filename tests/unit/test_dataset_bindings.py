@@ -20,9 +20,6 @@ def _init_dataset_bindings(app):
         bindings.view_values_label,
         bindings.view_range_label,
         bindings.close_values_label,
-        bindings.min_max_label,
-        bindings.mean_label,
-        bindings.std_label,
         bindings.exit_mode_label,
     ]
 
@@ -71,7 +68,7 @@ class TestDatasetBindings:
 
         hot_keys = _init_dataset_bindings(mock_app)
         assert isinstance(hot_keys, list)
-        assert len(hot_keys) == 7
+        assert len(hot_keys) == 4
         for item in hot_keys:
             assert isinstance(item, Label)
 
@@ -114,6 +111,25 @@ class TestDatasetBindings:
         ]
         handler = bindings[0].handler
         handler(mock_event)
+        mock_app.print.assert_called_once_with("/group is not a Dataset")
+
+    @patch("h5forest.h5_forest.H5Forest")
+    def test_summary_with_group(
+        self, mock_h5forest_class, mock_app, mock_event
+    ):
+        """The summary of a group is refused."""
+        mock_h5forest_class.return_value = mock_app
+        _init_dataset_bindings(mock_app)
+        node = MagicMock()
+        node.is_group = True
+        node.path = "/group"
+        mock_app.tree.get_current_node = MagicMock(return_value=node)
+        (binding,) = [
+            b
+            for b in mock_app.kb.bindings
+            if b.keys == ("S",) and b.filter is not None
+        ]
+        binding.handler(mock_event)
         mock_app.print.assert_called_once_with("/group is not a Dataset")
 
     @patch("h5forest.h5_forest.H5Forest")
@@ -283,194 +299,11 @@ class TestDatasetBindings:
         mock_app.return_to_normal_mode.assert_called_once()
 
     @patch("h5forest.h5_forest.H5Forest")
-    @patch("h5forest.bindings.dataset_funcs.prompt_for_dataset_operation")
-    @patch("threading.Thread")
-    def test_minimum_maximum(
-        self,
-        mock_thread,
-        mock_prompt,
-        mock_h5forest_class,
-        mock_app,
-        mock_event,
-    ):
-        """Test getting minimum and maximum values."""
-        mock_h5forest_class.return_value = mock_app
-        # Make the prompt call the callback immediately
-        mock_prompt.side_effect = lambda app, node, callback: callback(
-            use_chunks=False
-        )
-
-        _init_dataset_bindings(mock_app)
-        node = MagicMock()
-        node.is_group = False
-        node.dtype.names = None  # not compound
-        node.dtype.kind = "f"
-        node.path = "/dataset"
-        node.get_min_max = MagicMock(return_value=(0, 100))
-        mock_app.tree.get_current_node = MagicMock(return_value=node)
-        bindings = [
-            b
-            for b in mock_app.kb.bindings
-            if b.keys == ("m",) and b.filter is not None
-        ]
-        handler = bindings[0].handler
-        handler(mock_event)
-        mock_thread.assert_called_once()
-        assert mock_thread.call_args[1]["daemon"] is True
-        # Call the thread function to test it
-        thread_func = mock_thread.call_args[1]["target"]
-        thread_func()
-        mock_app.call_in_ui.assert_called_once_with(
-            _leave_dataset_mode, mock_app
-        )
-        mock_app.print.assert_called_once()
-
-    @patch("h5forest.h5_forest.H5Forest")
-    def test_minimum_maximum_with_group(
-        self, mock_h5forest_class, mock_app, mock_event
-    ):
-        """Test min/max with group node (should fail)."""
-        mock_h5forest_class.return_value = mock_app
-        _init_dataset_bindings(mock_app)
-        node = MagicMock()
-        node.is_group = True
-        node.path = "/group"
-        mock_app.tree.get_current_node = MagicMock(return_value=node)
-        bindings = [
-            b
-            for b in mock_app.kb.bindings
-            if b.keys == ("m",) and b.filter is not None
-        ]
-        handler = bindings[0].handler
-        handler(mock_event)
-        mock_app.print.assert_called_once_with("/group is not a Dataset")
-
-    @patch("h5forest.h5_forest.H5Forest")
-    @patch("h5forest.bindings.dataset_funcs.prompt_for_dataset_operation")
-    @patch("threading.Thread")
-    def test_mean(
-        self,
-        mock_thread,
-        mock_prompt,
-        mock_h5forest_class,
-        mock_app,
-        mock_event,
-    ):
-        """Test getting mean value."""
-        mock_h5forest_class.return_value = mock_app
-        # Make the prompt call the callback immediately
-        mock_prompt.side_effect = lambda app, node, callback: callback(
-            use_chunks=False
-        )
-
-        _init_dataset_bindings(mock_app)
-        node = MagicMock()
-        node.is_group = False
-        node.dtype.names = None  # not compound
-        node.dtype.kind = "f"
-        node.path = "/dataset"
-        node.get_mean = MagicMock(return_value=50.0)
-        mock_app.tree.get_current_node = MagicMock(return_value=node)
-        bindings = [
-            b
-            for b in mock_app.kb.bindings
-            if b.keys == ("M",) and b.filter is not None
-        ]
-        handler = bindings[0].handler
-        handler(mock_event)
-        mock_thread.assert_called_once()
-        # Call the thread function
-        thread_func = mock_thread.call_args[1]["target"]
-        thread_func()
-        mock_app.call_in_ui.assert_called_once_with(
-            _leave_dataset_mode, mock_app
-        )
-        mock_app.print.assert_called_once()
-
-    @patch("h5forest.h5_forest.H5Forest")
-    def test_mean_with_group(self, mock_h5forest_class, mock_app, mock_event):
-        """Test mean with group node (should fail)."""
-        mock_h5forest_class.return_value = mock_app
-        _init_dataset_bindings(mock_app)
-        node = MagicMock()
-        node.is_group = True
-        node.path = "/group"
-        mock_app.tree.get_current_node = MagicMock(return_value=node)
-        bindings = [
-            b
-            for b in mock_app.kb.bindings
-            if b.keys == ("M",) and b.filter is not None
-        ]
-        handler = bindings[0].handler
-        handler(mock_event)
-        mock_app.print.assert_called_once_with("/group is not a Dataset")
-
-    @patch("h5forest.h5_forest.H5Forest")
-    @patch("h5forest.bindings.dataset_funcs.prompt_for_dataset_operation")
-    @patch("threading.Thread")
-    def test_std(
-        self,
-        mock_thread,
-        mock_prompt,
-        mock_h5forest_class,
-        mock_app,
-        mock_event,
-    ):
-        """Test getting standard deviation."""
-        mock_h5forest_class.return_value = mock_app
-        # Make the prompt call the callback immediately
-        mock_prompt.side_effect = lambda app, node, callback: callback(
-            use_chunks=False
-        )
-
-        _init_dataset_bindings(mock_app)
-        node = MagicMock()
-        node.is_group = False
-        node.dtype.names = None  # not compound
-        node.dtype.kind = "f"
-        node.path = "/dataset"
-        node.get_std = MagicMock(return_value=15.0)
-        mock_app.tree.get_current_node = MagicMock(return_value=node)
-        bindings = [
-            b
-            for b in mock_app.kb.bindings
-            if b.keys == ("s",) and b.filter is not None
-        ]
-        handler = bindings[0].handler
-        handler(mock_event)
-        mock_thread.assert_called_once()
-        # Call the thread function
-        thread_func = mock_thread.call_args[1]["target"]
-        thread_func()
-        mock_app.call_in_ui.assert_called_once_with(
-            _leave_dataset_mode, mock_app
-        )
-        mock_app.print.assert_called_once()
-
-    @patch("h5forest.h5_forest.H5Forest")
-    def test_std_with_group(self, mock_h5forest_class, mock_app, mock_event):
-        """Test std with group node (should fail)."""
-        mock_h5forest_class.return_value = mock_app
-        _init_dataset_bindings(mock_app)
-        node = MagicMock()
-        node.is_group = True
-        node.path = "/group"
-        mock_app.tree.get_current_node = MagicMock(return_value=node)
-        bindings = [
-            b
-            for b in mock_app.kb.bindings
-            if b.keys == ("s",) and b.filter is not None
-        ]
-        handler = bindings[0].handler
-        handler(mock_event)
-        mock_app.print.assert_called_once_with("/group is not a Dataset")
-
-    @patch("h5forest.h5_forest.H5Forest")
     def test_all_keys_bound(self, mock_h5forest_class, mock_app):
         """Test that all expected keys are bound."""
         mock_h5forest_class.return_value = mock_app
         _init_dataset_bindings(mock_app)
-        for key in ["v", "V", "c", "m", "M", "s", "S"]:
+        for key in ["v", "V", "c", "S"]:
             bindings = [b for b in mock_app.kb.bindings if key in str(b.keys)]
             assert len(bindings) > 0, f"Key '{key}' not bound"
 

@@ -13,15 +13,11 @@ from h5forest.bindings.dataset_funcs import (
     close_values,
     copy_snippet,
     export_values,
-    mean,
-    minimum_maximum,
     show_values,
     show_values_in_range,
-    std,
     summary,
 )
 from h5forest.bindings.hist_funcs import (
-    edit_bins,
     edit_hist,
     edit_hist_entry,
     exit_edit_hist,
@@ -30,8 +26,6 @@ from h5forest.bindings.hist_funcs import (
     save_hist,
     select_data,
     select_weights,
-    toggle_x_scale,
-    toggle_y_scale,
 )
 from h5forest.bindings.jump_funcs import (
     goto_back,
@@ -41,8 +35,6 @@ from h5forest.bindings.jump_funcs import (
     goto_parent,
     goto_top,
     jump_to_key,
-    jump_to_mark,
-    set_mark,
 )
 from h5forest.bindings.normal_funcs import (
     close_help,
@@ -65,8 +57,6 @@ from h5forest.bindings.plot_funcs import (
     exit_edit_plot,
     plot_density,
     plot_scatter,
-    plot_toggle_x_scale,
-    plot_toggle_y_scale,
     reset_plot,
     save_scatter,
     select_x,
@@ -84,11 +74,11 @@ from h5forest.bindings.tree_funcs import (
     expand_attributes,
     expand_collapse_node,
     move_down,
-    move_down_ten,
     move_left,
     move_right,
     move_up,
-    move_up_ten,
+    tree_left,
+    tree_right,
 )
 from h5forest.bindings.utils import translate_key_label
 from h5forest.bindings.window_funcs import (
@@ -179,14 +169,6 @@ class H5KeyBindings:
             "normal_mode",
             "dismiss_message",
         )
-        self.set_mark_key = self.config.get_keymap(
-            "normal_mode",
-            "set_mark",
-        )
-        self.jump_mark_key = self.config.get_keymap(
-            "normal_mode",
-            "jump_mark",
-        )
         self.help_key = self.config.get_keymap(
             "normal_mode",
             "help",
@@ -209,16 +191,8 @@ class H5KeyBindings:
             "tree_navigation", "expand/collapse"
         ):
             self.expand_collapse_key = legacy_expand_key
-        self.jump_up_key = self.config.get_keymap(
-            "tree_navigation",
-            "jump_up_10",
-        )
 
         # Motion keys
-        self.jump_down_key = self.config.get_keymap(
-            "tree_navigation",
-            "jump_down_10",
-        )
         self.move_up_key = self.config.get_keymap(
             "tree_navigation",
             "move_up",
@@ -252,18 +226,6 @@ class H5KeyBindings:
         self.close_values_key = self.config.get_keymap(
             "dataset_mode",
             "close_values",
-        )
-        self.min_max_key = self.config.get_keymap(
-            "dataset_mode",
-            "min_max",
-        )
-        self.mean_key = self.config.get_keymap(
-            "dataset_mode",
-            "mean",
-        )
-        self.std_key = self.config.get_keymap(
-            "dataset_mode",
-            "std_dev",
         )
         self.summary_key = self.config.get_keymap(
             "dataset_mode",
@@ -343,17 +305,9 @@ class H5KeyBindings:
             "jump_mode",
             "top",
         )
-        self.top_alt_key = self.config.get_keymap(
-            "jump_mode",
-            "top_alt",
-        )
         self.bottom_key = self.config.get_keymap(
             "jump_mode",
             "bottom",
-        )
-        self.bottom_alt_key = self.config.get_keymap(
-            "jump_mode",
-            "bottom_alt",
         )
         self.parent_key = self.config.get_keymap(
             "jump_mode",
@@ -393,18 +347,6 @@ class H5KeyBindings:
             "hist_mode",
             "select_weights",
         )
-        self.edit_bins_key = self.config.get_keymap(
-            "hist_mode",
-            "edit_bins",
-        )
-        self.toggle_x_scale_key = self.config.get_keymap(
-            "hist_mode",
-            "toggle_x_scale",
-        )
-        self.toggle_y_scale_key = self.config.get_keymap(
-            "hist_mode",
-            "toggle_y_scale",
-        )
         self.reset_hist_key = self.config.get_keymap(
             "hist_mode",
             "reset",
@@ -434,14 +376,6 @@ class H5KeyBindings:
         self.select_y_data_key = self.config.get_keymap(
             "plot_mode",
             "select_y",
-        )
-        self.toggle_x_log_scale_key = self.config.get_keymap(
-            "plot_mode",
-            "toggle_x_scale",
-        )
-        self.toggle_y_log_scale_key = self.config.get_keymap(
-            "plot_mode",
-            "toggle_y_scale",
         )
         self.reset_plot_key = self.config.get_keymap(
             "plot_mode",
@@ -491,10 +425,6 @@ class H5KeyBindings:
         self.copy_key_label = Label(
             f"{translate_key_label(self.copy_key_binding)} → Copy Key"
         )
-        self.mark_label = Label(
-            f"{translate_key_label(self.set_mark_key)}/"
-            f"{translate_key_label(self.jump_mark_key)} → Set/Jump Mark"
-        )
         self.exit_label = Label(f"{translate_key_label(self.quit_key)} → Exit")
         self.exit_mode_label = Label(
             f"{translate_key_label(self.quit_key)}/ESC → Exit Mode"
@@ -521,17 +451,12 @@ class H5KeyBindings:
 
         # Shown while a y/n question is open
         self.prompt_answer_label = Label("y/n → Answer   ESC → Cancel")
-        self.letter_answer_label = Label("a-z → Mark   ESC → Cancel")
         self.text_input_label = Label("Enter → Confirm   ESC → Cancel")
 
         # Tree labels
         self.expand_collapse_label = Label(
             f"{translate_key_label(self.expand_collapse_key)} → "
             "Open/Close Group"
-        )
-        self.move_ten_label = Label(
-            f"{translate_key_label(self.jump_up_key)}/"
-            f"{translate_key_label(self.jump_down_key)} → Up/Down 10"
         )
 
         # Dataset mode labels
@@ -544,15 +469,6 @@ class H5KeyBindings:
         )
         self.close_values_label = Label(
             f"{translate_key_label(self.close_values_key)} → Close Value View"
-        )
-        self.min_max_label = Label(
-            f"{translate_key_label(self.min_max_key)} → Get Minima and Maxima"
-        )
-        self.mean_label = Label(
-            f"{translate_key_label(self.mean_key)} → Get Mean"
-        )
-        self.std_label = Label(
-            f"{translate_key_label(self.std_key)} → Get Standard Deviation"
         )
         self.summary_label = Label(
             f"{translate_key_label(self.summary_key)} → Get Summary"
@@ -610,20 +526,11 @@ class H5KeyBindings:
             f"{translate_key_label(self.toggle_info_key)} → Hide/Show Info"
         )
 
-        # Pane navigation label
-        self.panes_label = Label(
-            f"{translate_key_label(self.pane_keys[0])}-"
-            f"{translate_key_label(self.pane_keys[-1])}/"
-            f"{translate_key_label(self.next_pane_key)} → Panes"
-        )
-
         # Go to mode labels
         self.goto_top_label = Label(
-            f"{translate_key_label(self.top_alt_key)}/"
             f"{translate_key_label(self.top_key)} → Go to Top"
         )
         self.goto_bottom_label = Label(
-            f"{translate_key_label(self.bottom_alt_key)}/"
             f"{translate_key_label(self.bottom_key)} → Go to Bottom"
         )
         self.goto_parent_label = Label(
@@ -657,15 +564,6 @@ class H5KeyBindings:
         self.select_weights_label = Label(
             f"{translate_key_label(self.select_weights_key)} → Select Weights"
         )
-        self.edit_bins_label = Label(
-            f"{translate_key_label(self.edit_bins_key)} → Edit Bins"
-        )
-        self.toggle_x_scale_label = Label(
-            f"{translate_key_label(self.toggle_x_scale_key)} → Toggle x Scale"
-        )
-        self.toggle_y_scale_label = Label(
-            f"{translate_key_label(self.toggle_y_scale_key)} → Toggle y Scale"
-        )
         self.reset_hist_label = Label(
             f"{translate_key_label(self.reset_hist_key)} → Reset"
         )
@@ -691,14 +589,6 @@ class H5KeyBindings:
         )
         self.select_y_data_label = Label(
             f"{translate_key_label(self.select_y_data_key)} → Select y-axis"
-        )
-        self.toggle_x_log_scale_label = Label(
-            f"{translate_key_label(self.toggle_x_log_scale_key)} → "
-            "Toggle x Scale"
-        )
-        self.toggle_y_log_scale_label = Label(
-            f"{translate_key_label(self.toggle_y_log_scale_key)} → "
-            "Toggle y Scale"
         )
         self.reset_plot_label = Label(
             f"{translate_key_label(self.reset_plot_key)} → Reset"
@@ -886,18 +776,6 @@ class H5KeyBindings:
             self.filter_normal_mode,
         )
 
-        # Bind setting and jumping to marks
-        self.bind_function(
-            self.set_mark_key,
-            set_mark,
-            self.filter_normal_mode,
-        )
-        self.bind_function(
-            self.jump_mark_key,
-            jump_to_mark,
-            self.filter_normal_mode,
-        )
-
         # Binding the quitting machinery
         self.bind_function(
             self.quit_key,
@@ -1013,6 +891,11 @@ class H5KeyBindings:
 
     def _init_tree_bindings(self):
         """Initialise tree navigation keybindings."""
+        # Left/right walk the hierarchy (vim h/l and remapped keys feed
+        # these arrow keys, so they get the same behaviour)
+        self.bind_function("left", tree_left, self.filter_tree_focus)
+        self.bind_function("right", tree_right, self.filter_tree_focus)
+
         # Bind expand/collapse attributes key
         self.bind_function(
             self.expand_collapse_key,
@@ -1021,16 +904,6 @@ class H5KeyBindings:
         )
 
         # Bind jump keys
-        self.bind_function(
-            self.jump_up_key,
-            move_up_ten,
-            self.filter_tree_focus,
-        )
-        self.bind_function(
-            self.jump_down_key,
-            move_down_ten,
-            self.filter_tree_focus,
-        )
 
         # Binding the expand/collapse attributes keys
         self.bind_function(
@@ -1061,21 +934,6 @@ class H5KeyBindings:
             self.close_values_key,
             close_values,
             self.filter_dataset_values_shown,
-        )
-        self.bind_function(
-            self.min_max_key,
-            minimum_maximum,
-            self.filter_dataset_mode,
-        )
-        self.bind_function(
-            self.mean_key,
-            mean,
-            self.filter_dataset_mode,
-        )
-        self.bind_function(
-            self.std_key,
-            std,
-            self.filter_dataset_mode,
         )
         self.bind_function(
             self.summary_key,
@@ -1153,17 +1011,7 @@ class H5KeyBindings:
             self.filter_jump_mode,
         )
         self.bind_function(
-            self.top_alt_key,
-            goto_top,
-            self.filter_jump_mode,
-        )
-        self.bind_function(
             self.bottom_key,
-            goto_bottom,
-            self.filter_jump_mode,
-        )
-        self.bind_function(
-            self.bottom_alt_key,
             goto_bottom,
             self.filter_jump_mode,
         )
@@ -1217,21 +1065,6 @@ class H5KeyBindings:
             self.filter_hist_mode_tree_focused,
         )
         self.bind_function(
-            self.edit_bins_key,
-            edit_bins,
-            self.filter_hist_mode,
-        )
-        self.bind_function(
-            self.toggle_x_scale_key,
-            toggle_x_scale,
-            self.filter_hist_mode,
-        )
-        self.bind_function(
-            self.toggle_y_scale_key,
-            toggle_y_scale,
-            self.filter_hist_mode,
-        )
-        self.bind_function(
             self.reset_hist_key,
             reset_hist,
             self.filter_hist_mode,
@@ -1276,16 +1109,6 @@ class H5KeyBindings:
             self.filter_plot_mode_tree_focused,
         )
         self.bind_function(
-            self.toggle_x_log_scale_key,
-            plot_toggle_x_scale,
-            self.filter_plot_mode,
-        )
-        self.bind_function(
-            self.toggle_y_log_scale_key,
-            plot_toggle_y_scale,
-            self.filter_plot_mode,
-        )
-        self.bind_function(
             self.reset_plot_key,
             reset_plot,
             self.filter_plot_mode,
@@ -1328,8 +1151,6 @@ class H5KeyBindings:
         """Get the current hotkeys based on application state."""
         # While a y/n question is open only its answers apply
         if self.app.flag_in_prompt:
-            if self.app._flag_letter_prompt:
-                return DynamicLabelLayout([self.letter_answer_label])
             return DynamicLabelLayout([self.prompt_answer_label])
 
         # While the help page is open only its close keys apply
@@ -1358,11 +1179,6 @@ class H5KeyBindings:
             hotkeys.append(self.window_mode_label)
             hotkeys.append(self.hist_mode_label)
             hotkeys.append(self.plotting_mode_label)
-            hotkeys.append(self.panes_label)
-
-        # If tree has focus, show jump 10 keys
-        if self.filter_tree_focus():
-            hotkeys.append(self.move_ten_label)
 
         # Show the search key if in normal mode
         if self.filter_normal_mode():
@@ -1379,7 +1195,6 @@ class H5KeyBindings:
         # Show the copy key if in normal mode
         if self.filter_normal_mode():
             hotkeys.append(self.copy_key_label)
-            hotkeys.append(self.mark_label)
 
         # Show the expand/shrink attributes key if in normal mode and tree
         # has focus
@@ -1394,9 +1209,6 @@ class H5KeyBindings:
             hotkeys.append(self.view_range_label)
             if self.filter_dataset_values_shown():
                 hotkeys.append(self.close_values_label)
-            hotkeys.append(self.min_max_label)
-            hotkeys.append(self.mean_label)
-            hotkeys.append(self.std_label)
             hotkeys.append(self.summary_label)
             hotkeys.append(self.export_label)
             hotkeys.append(self.copy_snippet_label)
@@ -1430,9 +1242,6 @@ class H5KeyBindings:
             if self.filter_hist_mode_hist_focused():
                 hotkeys.append(self.edit_entry_label)
                 hotkeys.append(self.exit_edit_label)
-            hotkeys.append(self.edit_bins_label)
-            hotkeys.append(self.toggle_x_scale_label)
-            hotkeys.append(self.toggle_y_scale_label)
             hotkeys.append(self.reset_hist_label)
             if self.filter_have_hist_data():
                 hotkeys.append(self.show_hist_label)
@@ -1447,8 +1256,6 @@ class H5KeyBindings:
             if self.filter_plot_mode_plot_focused():
                 hotkeys.append(self.edit_plot_entry_label)
                 hotkeys.append(self.exit_plot_edit_label)
-            hotkeys.append(self.toggle_x_log_scale_label)
-            hotkeys.append(self.toggle_y_log_scale_label)
             hotkeys.append(self.reset_plot_label)
             if self.filter_have_plot_data():
                 hotkeys.append(self.show_plot_label)
@@ -1496,8 +1303,6 @@ class H5KeyBindings:
                 self.restore_tree_label,
                 self.match_step_label,
                 self.copy_key_label,
-                self.mark_label,
-                self.panes_label,
                 self.expand_attrs_label,
                 self.dismiss_message_label,
                 self.help_label,
@@ -1506,7 +1311,6 @@ class H5KeyBindings:
             "Tree navigation": [
                 move,
                 self.expand_collapse_label,
-                self.move_ten_label,
             ],
             "Goto": [
                 self.goto_top_label,
@@ -1520,9 +1324,6 @@ class H5KeyBindings:
                 self.view_values_label,
                 self.view_range_label,
                 self.close_values_label,
-                self.min_max_label,
-                self.mean_label,
-                self.std_label,
                 self.summary_label,
                 self.export_label,
                 self.copy_snippet_label,
@@ -1546,8 +1347,6 @@ class H5KeyBindings:
                 self.edit_plot_entry_label,
                 self.select_x_data_label,
                 self.select_y_data_label,
-                self.toggle_x_log_scale_label,
-                self.toggle_y_log_scale_label,
                 self.reset_plot_label,
                 self.show_plot_label,
                 self.save_plot_label,
@@ -1558,9 +1357,6 @@ class H5KeyBindings:
                 self.edit_entry_label,
                 self.select_data_label,
                 self.select_weights_label,
-                self.edit_bins_label,
-                self.toggle_x_scale_label,
-                self.toggle_y_scale_label,
                 self.reset_hist_label,
                 self.show_hist_label,
                 self.save_hist_label,
@@ -1582,8 +1378,13 @@ class H5KeyBindings:
         # Get the application instance for clarity
         app = self.app
 
-        # Determine the current mode and return the appropriate title
-        if app.flag_normal_mode:
+        # Determine the current mode and return the appropriate title (the
+        # help page and plot view take over the screen, whatever the mode)
+        if app.flag_plot_view_visible:
+            return "Plot View"
+        elif app.flag_help_visible:
+            return "Help"
+        elif app.flag_normal_mode:
             return "Normal Mode"
         elif app.flag_jump_mode:
             return "Goto Mode"

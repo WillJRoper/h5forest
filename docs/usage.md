@@ -65,15 +65,15 @@ HDF5 files are organized hierarchically:
 ```
 ↑/k    Move up one line
 ↓/j    Move down one line
-←/h    Move left
-→/l    Move right
+←/h    Close an open group, otherwise go to the parent
+→/l    Open a closed group, or step into an open one
 ```
 
 **Fast Movement**:
 
 ```
-{      Jump up 10 lines
-}      Jump down 10 lines
+PgUp   Page up
+PgDn   Page down
 ```
 
 **Expansion**:
@@ -172,9 +172,8 @@ h5forest can compute statistics efficiently even for very large datasets:
 
 ### Available Statistics
 
-- **`m`**: Minimum and maximum values
-- **`M`**: Mean (average) value
-- **`s`**: Standard deviation
+- **`S`**: Summary: value, NaN, +/-inf and zero counts, min/max, mean,
+  standard deviation and the 5%, median and 95% percentiles
 
 ### Chunked Processing
 
@@ -184,7 +183,7 @@ For large datasets, statistics can be computed in chunks with a progress bar:
 Min/Max ████████████████████████████████ 100%
 ```
 
-`h5forest` will prompt you and ask whether chunking should be used. If you want to avoid this prompt you can set `configuration:always_chunk: true` in your config file.
+For a chunked dataset of at least `configuration.large_dataset_gb` (1 GB by default), `h5forest` asks whether to process it chunk by chunk or load it all at once. Smaller datasets fit comfortably in memory, so they are loaded in one go without asking. Set `large_dataset_gb` to change the threshold, or `configuration.always_chunk: true` to always process chunk by chunk without asking.
 
 This approach:
 

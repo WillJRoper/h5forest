@@ -34,8 +34,8 @@ class TestNodeInitialization:
             assert child_node.name == "test_data"
             assert child_node.parent == root
             assert (
-                child_node.path == "//test_data"
-            )  # Root path is "/" so child path is "//child"
+                child_node.path == "/test_data"
+            )  # Root path is "/" so child path is "/child"
             assert child_node.depth == 1
             assert child_node.is_dataset is True
             assert child_node.is_group is False

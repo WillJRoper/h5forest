@@ -173,7 +173,8 @@ class Node:
 
         # Store the full path of the node
         if parent is not None:
-            self.path = f"{parent.path}/{self.name}"
+            # The root is "/", so its children must not get a double slash
+            self.path = f"{parent.path.rstrip('/')}/{self.name}"
 
         else:
             self.path = "/"
@@ -668,138 +669,6 @@ class Node:
                 return min_val, max_val
 
     @handle_plugins
-    def get_mean(self, use_chunks=True, select=None):
-        """
-        Return the mean of the dataset values.
-
-        This will calculate the global mean of the dataset, ignoring any axes.
-
-        If the dataset is chunked we will use them to limit the memory load
-        and read in the data in manageable chunks and compute the mean value
-        on the fly.
-
-        Args:
-            use_chunks (bool):
-                Read chunk by chunk when the dataset is chunked. If False the
-                whole dataset is read at once.
-            select (int or str):
-                Only use this column of a 2D dataset (int) or this field
-                of a compound dataset (str).
-
-        Returns:
-            float:
-                The mean of the dataset values.
-        """
-        if self.is_group:
-            return None, None
-        elif self.size == 0:
-            return np.nan
-        else:
-            with h5py.File(self.filepath, "r") as hdf:
-                dataset = hdf[self.path]
-
-                # Not chunking: read everything (``[()]`` also works for
-                # scalar datasets, unlike ``[:]``)
-                if not (use_chunks and self.is_chunked):
-                    arr = dataset[() if select is None else (..., select)]
-                    return arr.mean()
-
-                # OK, we have chunks, lets use them to make sure we don't load
-                # too much into memory. Now we need to have slightly
-                # different behaviours based on dimensions
-
-                # Define initial sum
-                val_sum = 0
-
-                # Loop over all possible chunks
-                total = self.selected_size(select)
-                with ProgressBar(total=total, description="Mean") as pb:
-                    for slices in chunk_slices(
-                        self.shape, self.chunks, select
-                    ):
-                        # Read the chunk data
-                        chunk_data = dataset[slices]
-
-                        # Sum in float64 so small dtypes cannot overflow
-                        val_sum += np.sum(chunk_data, dtype=np.float64)
-
-                        pb.advance(step=chunk_data.size)
-
-                # Return the mean
-                return val_sum / total
-
-    @handle_plugins
-    def get_std(self, use_chunks=True, select=None):
-        """
-        Return the standard deviation of the dataset values.
-
-        This will calculate the global standard deviation of the dataset,
-        ignoring any axes.
-
-        If the dataset is chunked we will use them to limit the memory load
-        and read in the data in manageable chunks and compute the standard
-        deviation on the fly.
-
-        Args:
-            use_chunks (bool):
-                Read chunk by chunk when the dataset is chunked. If False the
-                whole dataset is read at once.
-            select (int or str):
-                Only use this column of a 2D dataset (int) or this field
-                of a compound dataset (str).
-
-        Returns:
-            float:
-                The standard deviation of the dataset values.
-        """
-        if self.is_group:
-            return None, None
-        elif self.size == 0:
-            return np.nan
-        else:
-            with h5py.File(self.filepath, "r") as hdf:
-                dataset = hdf[self.path]
-
-                # Not chunking: read everything (``[()]`` also works for
-                # scalar datasets, unlike ``[:]``)
-                if not (use_chunks and self.is_chunked):
-                    arr = dataset[() if select is None else (..., select)]
-                    return arr.std()
-
-                # OK, we have chunks, lets use them to make sure we don't load
-                # too much into memory.
-
-                # Combine per-chunk mean and variance (Chan et al.) in
-                # float64 so integer data cannot overflow and large offsets
-                # do not cancel catastrophically
-                count = 0
-                mean = 0.0
-                m2 = 0.0
-
-                # Loop over all possible chunks
-                n_values = self.selected_size(select)
-                with ProgressBar(total=n_values, description="StDev") as pb:
-                    for slices in chunk_slices(
-                        self.shape, self.chunks, select
-                    ):
-                        # Chunks are never empty: empty datasets returned
-                        # above
-                        chunk_data = dataset[slices].astype(np.float64)
-                        n = chunk_data.size
-                        chunk_mean = chunk_data.mean()
-                        delta = chunk_mean - mean
-                        total = count + n
-                        mean += delta * n / total
-                        m2 += ((chunk_data - chunk_mean) ** 2).sum()
-                        m2 += delta**2 * count * n / total
-                        count = total
-
-                        pb.advance(step=n)
-
-                # Return the standard deviation
-                return np.sqrt(m2 / count)
-
-    @handle_plugins
     def get_summary(self, use_chunks=True, select=None):
         """
         Return summary statistics of the dataset from a single read pass.
@@ -856,7 +725,7 @@ class Node:
             else:
                 s["min"], s["max"] = min(s["min"], cmin), max(s["max"], cmax)
 
-            # Chan et al. merge in float64, as in get_std
+            # Chan et al. parallel merge of mean and variance, in float64
             values = finite.astype(np.float64)
             n = values.size
             chunk_mean = values.mean()

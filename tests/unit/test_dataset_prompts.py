@@ -13,9 +13,10 @@ from h5forest.dataset_prompts import (
 class FakeApp:
     """Minimal app that queues y/n prompts so tests can answer them."""
 
-    def __init__(self, always_chunk=False):
+    def __init__(self, always_chunk=False, large_gb=1.0):
         self.config = MagicMock()
         self.config.always_chunk_datasets.return_value = always_chunk
+        self.config.large_dataset_gb.return_value = large_gb
         self.prompts = []
         self.messages = []
         self.return_to_normal_mode = MagicMock()
@@ -33,7 +34,7 @@ class FakeApp:
         {"y": on_yes, "n": on_no, "escape": on_cancel}[key]()
 
 
-def make_node(chunked=True, nbytes=10**6, shape=(1000,), chunks=(100,)):
+def make_node(chunked=True, nbytes=2 * 10**9, shape=(1000,), chunks=(100,)):
     node = MagicMock()
     node.is_chunked = chunked
     node.nbytes = nbytes
@@ -59,17 +60,27 @@ def test_always_chunk_skips_prompts(workflow):
     assert app.prompts == []
 
 
-def test_unchunked_small_dataset_runs_directly(workflow):
+@pytest.mark.parametrize("chunked", [False, True])
+def test_small_dataset_runs_directly(workflow, chunked):
+    """Below large_dataset_gb nothing is asked: it is loaded in one go."""
     app, cb = FakeApp(), MagicMock()
-    workflow(app, make_node(chunked=False), cb)
+    workflow(app, make_node(chunked=chunked, nbytes=10**6), cb)
     cb.assert_called_once_with(use_chunks=False)
     assert app.prompts == []
+
+
+def test_threshold_comes_from_config(workflow):
+    """A lower large_dataset_gb makes the same dataset ask."""
+    app, cb = FakeApp(large_gb=0.0005), MagicMock()
+    workflow(app, make_node(nbytes=10**6), cb)
+    cb.assert_not_called()
+    assert "chunk by chunk" in app.prompts[0][0]
 
 
 def test_chunk_by_chunk(workflow):
     app, cb = FakeApp(), MagicMock()
     workflow(app, make_node(), cb)
-    assert "0.00 GB, 10 chunks" in app.prompts[0][0]
+    assert "2.00 GB, 10 chunks" in app.prompts[0][0]
     app.answer("y")
     cb.assert_called_once_with(use_chunks=True)
 
@@ -104,16 +115,23 @@ def test_large_unchunked_dataset_asks_before_loading():
     cb.assert_called_once_with(use_chunks=False)
 
 
-def test_large_chunked_dataset_load_all_asks_again():
+def test_large_unchunked_dataset_can_be_declined():
     app, cb = FakeApp(), MagicMock()
-    prompt_for_dataset_operation(app, make_node(nbytes=2 * 10**9), cb)
-    app.answer("n")  # not chunk by chunk
-    app.answer("y")  # load all
-    cb.assert_not_called()
-    app.answer("n")  # but not this big
+    prompt_for_dataset_operation(app, make_node(chunked=False), cb)
+    app.answer("n")
     cb.assert_not_called()
     assert app.messages == ["Operation aborted."]
     app.return_to_normal_mode.assert_called_once()
+
+
+def test_large_chunked_dataset_load_all_asks_once():
+    """Choosing to load it all is not confirmed a second time."""
+    app, cb = FakeApp(), MagicMock()
+    prompt_for_dataset_operation(app, make_node(), cb)
+    app.answer("n")  # not chunk by chunk
+    app.answer("y")  # load all
+    cb.assert_called_once_with(use_chunks=False)
+    assert app.prompts == []
 
 
 def test_statistics_honour_load_all(tmp_path):
@@ -133,8 +151,9 @@ def test_statistics_honour_load_all(tmp_path):
 
     with patch("h5forest.node.ProgressBar") as progress:
         assert node.get_min_max(use_chunks=False) == (0.0, 99.0)
-        assert node.get_mean(use_chunks=False) == 49.5
-        assert np.isclose(node.get_std(use_chunks=False), np.arange(100).std())
+        s = node.get_summary(use_chunks=False)
+        assert s["mean"] == 49.5
+        assert np.isclose(s["std"], np.arange(100).std())
         progress.assert_not_called()
-        node.get_mean(use_chunks=True)
+        node.get_summary(use_chunks=True)
         progress.assert_called_once()
