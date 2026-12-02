@@ -538,13 +538,6 @@ class H5KeyBindings:
             f"{translate_key_label(self.toggle_info_key)} → Hide/Show Info"
         )
 
-        # Pane navigation label
-        self.panes_label = Label(
-            f"{translate_key_label(self.pane_keys[0])}-"
-            f"{translate_key_label(self.pane_keys[-1])}/"
-            f"{translate_key_label(self.next_pane_key)} → Panes"
-        )
-
         # Go to mode labels
         self.goto_top_label = Label(
             f"{translate_key_label(self.top_key)} → Go to Top"
@@ -1203,7 +1196,6 @@ class H5KeyBindings:
             hotkeys.append(self.window_mode_label)
             hotkeys.append(self.hist_mode_label)
             hotkeys.append(self.plotting_mode_label)
-            hotkeys.append(self.panes_label)
 
         # If tree has focus, show jump 10 keys
         if self.filter_tree_focus():
@@ -1332,7 +1324,6 @@ class H5KeyBindings:
                 self.restore_tree_label,
                 self.match_step_label,
                 self.copy_key_label,
-                self.panes_label,
                 self.expand_attrs_label,
                 self.dismiss_message_label,
                 self.help_label,

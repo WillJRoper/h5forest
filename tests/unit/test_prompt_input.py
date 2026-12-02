@@ -463,8 +463,9 @@ def test_digits_type_into_prompt(temp_h5_file):
     assert got == ["1 5"]
 
 
-def test_pane_titles_and_hotkey(temp_h5_file):
-    """Panes are numbered and normal mode advertises the pane keys."""
+def test_pane_titles(temp_h5_file):
+    """Panes are numbered in their titles (the keys are on the help page,
+    not in the hotkeys panel)."""
     app = _press(temp_h5_file, "")
     assert app.tree_frame.title == "[1] HDF5 File Tree"
     app.value_title.update_title("Values: /data")
@@ -474,9 +475,9 @@ def test_pane_titles_and_hotkey(temp_h5_file):
         if callable(getattr(getattr(c, "content", None), "text", None))
     ]
     assert " [3] Values: /data " in titles
-    labels = app.bindings.get_current_hotkeys().labels
-    assert app.bindings.panes_label in labels
-    assert "1-5/Tab → Panes" in app.bindings.panes_label.text
+    labels = [x.text for x in app.bindings.get_current_hotkeys().labels]
+    assert not any("Pane" in text for text in labels)
+    assert "1 → Tree" in app.bindings.get_help_text()
 
 
 def _names(app):
