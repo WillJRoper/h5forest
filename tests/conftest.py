@@ -231,8 +231,6 @@ def add_config_mock(mock_app):
         ("tree_navigation", "move_down"): "down",
         ("tree_navigation", "move_left"): "left",
         ("tree_navigation", "move_right"): "right",
-        ("tree_navigation", "jump_up_10"): "{",
-        ("tree_navigation", "jump_down_10"): "}",
         ("tree_navigation", "expand"): "enter",
         ("tree_navigation", "expand/collapse"): "enter",
         ("jump_mode", "leader"): "g",

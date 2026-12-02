@@ -108,8 +108,6 @@ keymaps:
     move_down: down
     move_left: left
     move_right: right
-    jump_up_10: "{"
-    jump_down_10: "}"
     expand: enter
     expand/collapse: enter # alias maintained for backwards compatibility
 

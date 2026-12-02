@@ -65,15 +65,15 @@ HDF5 files are organized hierarchically:
 ```
 ↑/k    Move up one line
 ↓/j    Move down one line
-←/h    Move left
-→/l    Move right
+←/h    Close an open group, otherwise go to the parent
+→/l    Open a closed group, or step into an open one
 ```
 
 **Fast Movement**:
 
 ```
-{      Jump up 10 lines
-}      Jump down 10 lines
+PgUp   Page up
+PgDn   Page down
 ```
 
 **Expansion**:

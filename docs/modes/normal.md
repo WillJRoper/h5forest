@@ -19,8 +19,9 @@ Normal Mode is designed for:
 | ----------------- | --------------- | ---------------------------------- |
 | **`↑`** / **`k`** | Move up         | Move cursor up one line            |
 | **`↓`** / **`j`** | Move down       | Move cursor down one line          |
-| **`{`**           | Jump up         | Move cursor up 10 lines            |
-| **`}`**           | Jump down       | Move cursor down 10 lines          |
+| **`←`** / **`h`** | Close / parent  | Close an open group, otherwise go to the parent |
+| **`→`** / **`l`** | Open / child    | Open a closed group, or step into an open one   |
+| **`PgUp`/`PgDn`** | Page up/down    | Move the cursor a screen at a time |
 | **`Enter`**       | Expand/Collapse | Toggle expansion of selected group |
 
 ### Pane Navigation
@@ -63,7 +64,7 @@ These work in any mode while you are not typing (see
 ## Basic Usage
 
 - **Movement**: Use arrow keys or `j`/`k` to navigate
-- **Fast movement**: Use `{`/`}` to jump 10 lines
+- **Fast movement**: Use `PgUp`/`PgDn` to move a screen at a time, or Goto Mode (`g`) for top, bottom, parent and next sibling
 - **Expand/collapse**: Press `Enter` on groups
 - **View attributes**: Press `A` to toggle expanded attributes panel
 

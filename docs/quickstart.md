@@ -82,8 +82,8 @@ See the config file comments for a complete list of customizable key bindings. F
 
 ### Moving Around
 
-- Use **arrow keys** to navigate the tree (or **hjkl** if you've enabled [Vim mode](#enabling-vim-motions))
-- **`{`** and **`}`** to jump up/down 10 lines at a time
+- Use **arrow keys** to navigate the tree (or **hjkl** if you've enabled [Vim mode](#enabling-vim-motions)): **←**/**→** close/open groups and move between parent and child
+- **`PgUp`** and **`PgDn`** to move a screen at a time
 - **Enter** to expand or collapse groups
 
 ### Viewing Data

@@ -931,6 +931,41 @@ def test_goto_mode_shows_next_sibling_key(temp_h5_file):
     assert "n → Go to Next Sibling" in seen
 
 
+def test_left_and_right_walk_the_hierarchy(temp_h5_file):
+    """Right opens a group then steps into it; left goes back to the
+    parent, closes an open group, then climbs to the root."""
+    right, left, down = "\x1b[C", "\x1b[D", "\x1b[B"
+    seen = []
+
+    def start(app):
+        def record():
+            node = app.tree.get_current_node(app.current_row)
+            seen.append((node.path, node.is_group and node.is_expanded))
+
+        def press(key, drawn):
+            drawn.append(app.app.render_counter)
+            app.app.input.send_text(key)
+
+        steps = []
+        for key in [down, down, right, right, left, left, left]:
+            drawn = []
+            steps.append((lambda: True, lambda k=key, d=drawn: press(k, d)))
+            # Each key redraws the tree once it has been handled
+            steps.append(
+                (lambda d=drawn: app.app.render_counter > d[0], record)
+            )
+        _steps(app, steps)
+
+    _run(temp_h5_file, start, "")
+    assert seen[2:] == [
+        ("//test_group", True),  # right: open the group
+        ("//test_group/nested_data", False),  # right: first child
+        ("//test_group", True),  # left: back to the parent
+        ("//test_group", False),  # left: close it
+        ("/", True),  # left: up to the root
+    ]
+
+
 def test_help_page_mentions_vim_motions(temp_h5_file):
     """With vim mode on, the help page lists the h/j/k/l motions too."""
     app = _run(temp_h5_file, lambda app: app.app.exit(), "", vim_mode=True)
@@ -1035,7 +1070,7 @@ def test_plot_view_panel_shows_only_close_key(tmp_path):
                         [x.text for x in app.hotkeys_frame.body.labels],
                     )
                 )
-                app.app.exit()
+                app.app.future.done() or app.app.exit()
 
         app.app.after_render += drawn
         # Drawing the plot can take a while on a loaded machine

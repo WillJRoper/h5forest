@@ -74,11 +74,11 @@ from h5forest.bindings.tree_funcs import (
     expand_attributes,
     expand_collapse_node,
     move_down,
-    move_down_ten,
     move_left,
     move_right,
     move_up,
-    move_up_ten,
+    tree_left,
+    tree_right,
 )
 from h5forest.bindings.utils import translate_key_label
 from h5forest.bindings.window_funcs import (
@@ -191,16 +191,8 @@ class H5KeyBindings:
             "tree_navigation", "expand/collapse"
         ):
             self.expand_collapse_key = legacy_expand_key
-        self.jump_up_key = self.config.get_keymap(
-            "tree_navigation",
-            "jump_up_10",
-        )
 
         # Motion keys
-        self.jump_down_key = self.config.get_keymap(
-            "tree_navigation",
-            "jump_down_10",
-        )
         self.move_up_key = self.config.get_keymap(
             "tree_navigation",
             "move_up",
@@ -465,10 +457,6 @@ class H5KeyBindings:
         self.expand_collapse_label = Label(
             f"{translate_key_label(self.expand_collapse_key)} → "
             "Open/Close Group"
-        )
-        self.move_ten_label = Label(
-            f"{translate_key_label(self.jump_up_key)}/"
-            f"{translate_key_label(self.jump_down_key)} → Up/Down 10"
         )
 
         # Dataset mode labels
@@ -903,6 +891,11 @@ class H5KeyBindings:
 
     def _init_tree_bindings(self):
         """Initialise tree navigation keybindings."""
+        # Left/right walk the hierarchy (vim h/l and remapped keys feed
+        # these arrow keys, so they get the same behaviour)
+        self.bind_function("left", tree_left, self.filter_tree_focus)
+        self.bind_function("right", tree_right, self.filter_tree_focus)
+
         # Bind expand/collapse attributes key
         self.bind_function(
             self.expand_collapse_key,
@@ -911,16 +904,6 @@ class H5KeyBindings:
         )
 
         # Bind jump keys
-        self.bind_function(
-            self.jump_up_key,
-            move_up_ten,
-            self.filter_tree_focus,
-        )
-        self.bind_function(
-            self.jump_down_key,
-            move_down_ten,
-            self.filter_tree_focus,
-        )
 
         # Binding the expand/collapse attributes keys
         self.bind_function(
@@ -1197,10 +1180,6 @@ class H5KeyBindings:
             hotkeys.append(self.hist_mode_label)
             hotkeys.append(self.plotting_mode_label)
 
-        # If tree has focus, show jump 10 keys
-        if self.filter_tree_focus():
-            hotkeys.append(self.move_ten_label)
-
         # Show the search key if in normal mode
         if self.filter_normal_mode():
             hotkeys.append(self.search_label)
@@ -1332,7 +1311,6 @@ class H5KeyBindings:
             "Tree navigation": [
                 move,
                 self.expand_collapse_label,
-                self.move_ten_label,
             ],
             "Goto": [
                 self.goto_top_label,

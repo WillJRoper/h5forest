@@ -13,32 +13,6 @@ from h5forest.errors import error_handler
 
 
 @error_handler
-def move_up_ten(event):
-    """Move up ten lines."""
-    # Avoid circular imports
-    from h5forest.h5_forest import H5Forest
-
-    # Access the application instance
-    app = H5Forest()
-
-    # Move up ten lines
-    app.tree_buffer.cursor_up(10)
-
-
-@error_handler
-def move_down_ten(event):
-    """Move down ten lines."""
-    # Avoid circular imports
-    from h5forest.h5_forest import H5Forest
-
-    # Access the application instance
-    app = H5Forest()
-
-    # Move down ten lines
-    app.tree_buffer.cursor_down(10)
-
-
-@error_handler
 def move_left(event):
     """Move cursor left (vim h) - works app-wide."""
     event.app.key_processor.feed(KeyPress(Keys.Left))
@@ -112,6 +86,37 @@ def expand_collapse_node(event):
         )
         # Huge groups only show their first children now, fetch the rest
         app.load_children_in_background(node)
+
+
+@error_handler
+def tree_left(event):
+    """Close the open group under the cursor, otherwise go to its parent."""
+    # Avoid circular imports
+    from h5forest.bindings.jump_funcs import _move_to
+    from h5forest.h5_forest import H5Forest
+
+    app = H5Forest()
+    node = app.tree.get_current_node(app.current_row)
+    if node.is_group and node.is_expanded:
+        expand_collapse_node(event)
+    elif node.parent in app.tree.nodes_by_row:
+        _move_to(app, node.parent)
+
+
+@error_handler
+def tree_right(event):
+    """Open the closed group under the cursor, or step to its first child."""
+    # Avoid circular imports
+    from h5forest.h5_forest import H5Forest
+
+    app = H5Forest()
+    node = app.tree.get_current_node(app.current_row)
+    if not node.is_group or not node.has_children:
+        return
+    if not node.is_expanded:
+        expand_collapse_node(event)
+    else:
+        app.tree_buffer.cursor_down()
 
 
 def expand_attributes(event):

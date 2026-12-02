@@ -20,7 +20,6 @@ def _init_tree_bindings(app):
     # Return dict of hotkeys matching old interface
     return {
         "open_group": bindings.expand_collapse_label,
-        "move_ten": bindings.move_ten_label,
     }
 
 
@@ -84,44 +83,8 @@ class TestTreeBindings:
         mock_h5forest_class.return_value = mock_app
         hot_keys = _init_tree_bindings(mock_app)
         assert isinstance(hot_keys, dict)
-        # 2 keys: open_group, move_ten
-        assert len(hot_keys) == 2
-
-    @patch("h5forest.h5_forest.H5Forest")
-    def test_move_up_ten_handler(
-        self, mock_h5forest_class, mock_app, mock_event
-    ):
-        """Test the move_up_ten handler."""
-        mock_h5forest_class.return_value = mock_app
-        _init_tree_bindings(mock_app)
-
-        # Find the move_up_ten handler (bound to '{')
-        bindings = [b for b in mock_app.kb.bindings if "{" in str(b.keys)]
-        assert len(bindings) > 0
-
-        handler = bindings[0].handler
-        handler(mock_event)
-
-        # Verify cursor moved up 10 lines
-        mock_app.tree_buffer.cursor_up.assert_called_once_with(10)
-
-    @patch("h5forest.h5_forest.H5Forest")
-    def test_move_down_ten_handler(
-        self, mock_h5forest_class, mock_app, mock_event
-    ):
-        """Test the move_down_ten handler."""
-        mock_h5forest_class.return_value = mock_app
-        _init_tree_bindings(mock_app)
-
-        # Find the move_down_ten handler (bound to '}')
-        bindings = [b for b in mock_app.kb.bindings if "}" in str(b.keys)]
-        assert len(bindings) > 0
-
-        handler = bindings[0].handler
-        handler(mock_event)
-
-        # Verify cursor moved down 10 lines
-        mock_app.tree_buffer.cursor_down.assert_called_once_with(10)
+        # 1 key: open_group
+        assert len(hot_keys) == 1
 
     @patch("h5forest.h5_forest.H5Forest")
     def test_move_left_handler(
@@ -132,7 +95,7 @@ class TestTreeBindings:
         _init_tree_bindings(mock_app)
 
         # Find the move_left handler (bound to 'h')
-        bindings = [b for b in mock_app.kb.bindings if "h" in str(b.keys)]
+        bindings = [b for b in mock_app.kb.bindings if b.keys == ("h",)]
         assert len(bindings) > 0
 
         handler = bindings[0].handler
@@ -339,8 +302,6 @@ class TestTreeBindings:
 
         # Expected keys
         expected_keys = [
-            "{",  # move up 10
-            "}",  # move down 10
             "c-m",  # enter - expand/collapse
             "h",  # vim left
             "j",  # vim down
@@ -351,19 +312,6 @@ class TestTreeBindings:
         for key in expected_keys:
             bindings = [b for b in mock_app.kb.bindings if key in str(b.keys)]
             assert len(bindings) > 0, f"Key '{key}' not bound"
-
-    @patch("h5forest.h5_forest.H5Forest")
-    def test_brace_keys_have_tree_focus_filter(
-        self, mock_h5forest_class, mock_app
-    ):
-        """Test that { and } keys require tree focus."""
-        mock_h5forest_class.return_value = mock_app
-        _init_tree_bindings(mock_app)
-
-        for key in ["{", "}"]:
-            bindings = [b for b in mock_app.kb.bindings if key in str(b.keys)]
-            assert len(bindings) > 0
-            assert bindings[0].filter is not None
 
     @patch("h5forest.h5_forest.H5Forest")
     def test_enter_key_has_tree_focus_filter(
@@ -409,8 +357,8 @@ class TestTreeBindings:
         hot_keys = _init_tree_bindings(mock_app)
 
         # Should be a dict with Label values
-        # 2 keys: open_group, move_ten
-        assert len(hot_keys) == 2
+        # 1 key: open_group
+        assert len(hot_keys) == 1
         for key, value in hot_keys.items():
             assert isinstance(key, str)
             assert isinstance(value, Label)
@@ -446,8 +394,6 @@ class TestTreeBindings:
                 ("tree_navigation", "move_down"): "s",  # Not 'j' or 'down'
                 ("tree_navigation", "move_left"): "a",  # Not 'h' or 'left'
                 ("tree_navigation", "move_right"): "d",  # Not 'l' or 'right'
-                ("tree_navigation", "jump_up_10"): "{",
-                ("tree_navigation", "jump_down_10"): "}",
                 ("tree_navigation", "expand"): "enter",
                 ("tree_navigation", "expand/collapse"): "enter",  # Alias
             }
@@ -518,3 +464,24 @@ def test_expand_key_resolution(expand, legacy, bound):
         b.keys[0] for b in app.kb.bindings if b.handler is expand_collapse_node
     ]
     assert keys == [bound]
+
+
+@pytest.mark.parametrize(
+    "is_group, has_children", [(False, False), (True, False)]
+)
+def test_right_does_nothing_on_datasets_and_empty_groups(
+    is_group, has_children
+):
+    """Right only acts on groups that have children."""
+    from h5forest.bindings import tree_funcs
+
+    app = MagicMock()
+    node = app.tree.get_current_node.return_value
+    node.is_group, node.has_children = is_group, has_children
+    with (
+        patch("h5forest.h5_forest.H5Forest", return_value=app),
+        patch.object(tree_funcs, "expand_collapse_node") as expand,
+    ):
+        tree_funcs.tree_right(MagicMock())
+    expand.assert_not_called()
+    app.tree_buffer.cursor_down.assert_not_called()
