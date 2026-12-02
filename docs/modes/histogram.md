@@ -16,7 +16,7 @@ Histogram Mode is designed for:
 
 | Key         | Action         | Description                                                       |
 | ----------- | -------------- | ----------------------------------------------------------------- |
-| **`Enter`** | Select Dataset | Select the dataset under cursor for histogram (when in tree view) |
+| **`Enter`** | Select Dataset | Select the dataset under cursor for histogram (on a group it opens/closes the group) |
 | **`w`**     | Select Weights | Weight each value by the dataset under cursor (when in tree view) |
 | **`h`**     | Show Histogram | Compute and display histogram of selected dataset                 |
 | **`H`**     | Save Histogram | Compute histogram and save to file                                |
@@ -42,7 +42,7 @@ Histogram Mode is designed for:
 
 | Key     | Action              | Description                               |
 | ------- | ------------------- | ----------------------------------------- |
-| **`q`** | Exit Histogram Mode | Return to Normal Mode (when in tree view) |
+| **`q`**/**`Esc`** | Exit Histogram Mode | Return to Normal Mode (when in tree view) |
 
 ## Entering Histogram Mode
 

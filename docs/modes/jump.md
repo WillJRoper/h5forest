@@ -22,7 +22,7 @@ Goto Mode is designed for:
 | **`K`**           | Jump to Key          | Jump to next item containing specified text  |
 | **`[`**           | Back                 | Return to where the last jump came from      |
 | **`]`**           | Forward              | Redo a jump undone with Back                 |
-| **`q`**           | Exit Goto Mode       | Return to Normal Mode                        |
+| **`q`**/**`Esc`**           | Exit Goto Mode       | Return to Normal Mode                        |
 
 ## Entering Goto Mode
 
