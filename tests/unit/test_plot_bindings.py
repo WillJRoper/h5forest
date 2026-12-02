@@ -397,6 +397,32 @@ class TestPlotBindings:
             mock_app.plot_content.text, use_chunks=False
         )
 
+    @pytest.mark.parametrize("density", [False, True])
+    @patch("h5forest.h5_forest.H5Forest")
+    @patch("h5forest.bindings.plot_funcs.prompt_for_chunking_preference")
+    def test_save_saves_the_kind_last_drawn(
+        self, mock_prompt, mock_h5forest_class, mock_app, mock_event, density
+    ):
+        """P saves a density map after D, a scatter plot after p."""
+        mock_h5forest_class.return_value = mock_app
+        mock_prompt.side_effect = lambda app, nodes, callback: callback(
+            use_chunks=False
+        )
+        mock_app.scatter_plotter.density = density
+        _init_plot_bindings(mock_app)
+
+        (handler,) = [
+            b.handler
+            for b in mock_app.kb.bindings
+            if b.keys == ("P",) and b.filter is not None
+        ]
+        handler(mock_event)
+
+        assert mock_app.scatter_plotter.density is density
+        mock_app.scatter_plotter.plot_and_save.assert_called_once_with(
+            mock_app.plot_content.text, use_chunks=False
+        )
+
     @patch("h5forest.h5_forest.H5Forest")
     def test_plot_scatter_missing_x_axis(
         self, mock_h5forest_class, mock_app, mock_event

@@ -2352,6 +2352,13 @@ class TestPlottingRegressions:
         plotter.reset()
         assert plt.get_fignums() == []
 
+    def test_reset_returns_to_scatter(self):
+        """After a reset P saves a scatter plot again, not a density map."""
+        plotter = ScatterPlotter()
+        plotter.density = True
+        plotter.reset()
+        assert plotter.density is False
+
     def test_saved_figures_bypass_pyplot(self, tmp_path):
         """A figure only being saved never registers with pyplot (so no
         GUI window can appear) and still saves; showing in a Matplotlib

@@ -38,11 +38,11 @@ name (labelled `/path["mass"]`). Non-numeric data is refused.
 
 ### Plot Generation
 
-| Key     | Action        | Description                                    |
-| ------- | ------------- | ---------------------------------------------- |
-| **`p`** | Plot          | Generate and display the scatter plot          |
-| **`P`** | Plot and Save | Generate the scatter plot and save to file     |
-| **`D`** | Show Density  | Generate and display a 2D density map of x, y  |
+| Key     | Action        | Description                                                  |
+| ------- | ------------- | ------------------------------------------------------------ |
+| **`p`** | Plot          | Generate and display the scatter plot                        |
+| **`P`** | Plot and Save | Save the scatter plot (or density map after **`D`**) to file |
+| **`D`** | Show Density  | Generate and display a 2D density map of x, y                |
 
 ### Mode Control
 
@@ -115,8 +115,8 @@ be set in the [`plotting` configuration section](../configuration.md#2-plotting)
   so memory use stays bounded
 - Data with no finite range (e.g. empty datasets) cannot be binned and is
   refused with a message
-- **`P`** still saves the scatter plot; save a density map from the
-  Matplotlib window (`plotting.backend: matplotlib`)
+- **`P`** saves whichever you drew last: the density map after **`D`**, the
+  scatter plot after **`p`** (and after a reset)
 
 ## Scale Toggling
 

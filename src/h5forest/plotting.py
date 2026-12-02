@@ -771,6 +771,7 @@ class ScatterPlotter(Plotter):
         self.generation += 1
         self.plot_text = self.default_plot_text
         self.x_min = self.x_max = self.y_min = self.y_max = None
+        self.density = False
         self.close()
         self.plot_params = {}
         return self.plot_text

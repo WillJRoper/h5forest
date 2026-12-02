@@ -119,8 +119,8 @@ def plot_density(event):
 
 @error_handler
 def save_scatter(event):
-    """Save the scatter plot."""
-    _plot_scatter(save=True)
+    """Save the plot last drawn: the scatter plot or the density map."""
+    _plot_scatter(save=True, density=_app().scatter_plotter.density)
 
 
 @error_handler
