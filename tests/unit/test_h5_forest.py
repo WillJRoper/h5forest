@@ -152,6 +152,26 @@ class TestH5ForestInitialization:
         assert app.plot_frame is not None
         assert app.hist_frame is not None
 
+    @pytest.mark.parametrize(
+        "rows, expected", [(12, 4), (24, 6), (40, 10), (100, 10)]
+    )
+    def test_info_panels_scale_with_terminal_height(
+        self, temp_h5_file, rows, expected
+    ):
+        """Metadata and attributes take a quarter of the terminal height,
+        clamped to 4-10 rows."""
+        from prompt_toolkit.layout.containers import to_container
+
+        from h5forest.h5_forest import H5Forest
+
+        app = H5Forest(temp_h5_file)
+        with patch(
+            "h5forest.h5_forest.get_window_size", return_value=(rows, 80)
+        ):
+            for frame in (app.metadata_frame, app.attrs_frame):
+                height = to_container(frame).preferred_height(40, 100)
+                assert height.preferred == expected
+
     def test_init_creates_application(self, temp_h5_file):
         """Test that initialization creates Application object."""
         from h5forest.h5_forest import H5Forest
@@ -1565,10 +1585,11 @@ def test_resize_right_panel_width(window_app):
 def test_resize_bottom_row_height(window_app):
     """'+'/'-' grow/shrink the metadata/attributes row, clamped."""
     app = window_app
-    assert _bottom_height(app) == {10}
+    # Default for the module's 24 line terminal is a quarter of it
+    assert _bottom_height(app) == {6}
 
     _press(app, "+")
-    assert _bottom_height(app) == {12}
+    assert _bottom_height(app) == {8}
     assert app.flag_window_mode
 
     # At most half the (40 line) terminal
@@ -1588,7 +1609,9 @@ def test_reset_panel_sizes(window_app):
     _press(app, "-")
     _press(app, "=")
     assert _tree_width(app) == 50
-    assert _bottom_height(app) == {10}
+    assert _bottom_height(app) == {6}
+    # Back to following the terminal height
+    assert app.bottom_panel_height is None
     assert app.flag_window_mode
 
 

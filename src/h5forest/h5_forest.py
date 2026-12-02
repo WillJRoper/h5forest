@@ -50,7 +50,15 @@ CHILD_LOAD_BATCH = 1000
 # right-hand panel's share of the terminal width (percent) and the height of
 # the metadata/attributes row (lines, including the frame border)
 DEFAULT_RIGHT_PANEL_PERCENT = 50
-DEFAULT_BOTTOM_PANEL_HEIGHT = 10
+
+
+def default_bottom_panel_height():
+    """Return the default metadata/attributes row height.
+
+    A quarter of the terminal, between 4 and 10 lines (frame border
+    included), so small terminals keep room for the tree.
+    """
+    return max(4, min(10, get_window_size()[0] // 4))
 
 
 class PlotControl(UIControl):
@@ -200,7 +208,8 @@ class H5Forest:
 
         # Pane sizes, adjusted from window mode
         self.right_panel_percent = DEFAULT_RIGHT_PANEL_PERCENT
-        self.bottom_panel_height = DEFAULT_BOTTOM_PANEL_HEIGHT
+        # None follows the terminal height until window mode resizes it
+        self.bottom_panel_height = None
 
         # Define the leader key mode flags
         # NOTE: These must be unset when the leader mode is exited, and in
@@ -766,7 +775,7 @@ class H5Forest:
 
         def bottom_height():
             """Return the height of the metadata/attributes row."""
-            return self.bottom_panel_height
+            return self.bottom_panel_height or default_bottom_panel_height()
 
         def tree_width():
             """Return the width of the tree."""
