@@ -26,7 +26,7 @@ export PATH=$PATH:~/.local/bin
 
 ```bash
 # Check for missing dependencies
-python -c "import h5py, numpy, prompt_toolkit, matplotlib"
+python -c "import h5py, numpy, prompt_toolkit, matplotlib, plotext"
 
 # If any fail, reinstall h5forest
 pip install --upgrade h5forest
@@ -151,6 +151,16 @@ h5dump -H /path/to/your/file.h5
    Use min/max statistics to verify reasonable ranges
    Check for NaN or infinite values
    ```
+
+### Q: Plots appear in the terminal, how do I get a `matplotlib` window?
+
+**A:** Plots and histograms are drawn inside h5forest by default, in your
+terminal's own colours. Set `backend: matplotlib` under `plotting` in
+`~/.h5forest/config.yaml` to open `matplotlib` windows instead. Saving
+(**`P`**/**`H`**) always writes a `matplotlib` figure to the file, whichever
+backend you use. Terminal plots look best with a font that has braille
+characters (most modern terminal fonts do). For millions of points a density
+map (**`D`** in Plotting Mode) is usually clearer than a scatter plot.
 
 ### Q: Can't save plots or histograms
 

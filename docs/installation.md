@@ -17,7 +17,8 @@ This will install `h5forest` and all required dependencies:
 - `h5py` - HDF5 file reading
 - `numpy` - Numerical operations
 - `prompt_toolkit` - Terminal user interface framework
-- `matplotlib` - Plotting functionality
+- `plotext` - Plots drawn in the terminal
+- `matplotlib` - Plots in windows and saved to file
 - `rapidfuzz` - Fuzzy searching
 
 ## Install from Source

@@ -14,7 +14,7 @@
 - **Lazy Loading**: Efficient handling of large datasets with chunked data support
 - **Dataset Inspection**: Peek inside datasets with automatic truncation for large arrays
 - **Statistical Analysis**: Compute statistics (min/max, mean, standard deviation) on the fly
-- **Data Visualization**: Generate quick scatter plots and histograms
+- **Data Visualization**: Draw scatter plots, density maps and histograms in the terminal, or with `matplotlib`
 - **Asynchronous Operations**: Responsive interface that doesn't block during heavy computations
 - **Fuzzy Search**: Quickly find datasets and groups with real-time filtering
 - **Fully customisable**: Tailor the interface and functionality using a simple configuration file
@@ -42,7 +42,7 @@ h5forest uses a modal interface with different modes for different tasks:
 - **Jump Mode**: Quick navigation commands
 - **Dataset Mode**: Data analysis and statistics
 - **Window Mode**: Panel and focus management
-- **Plotting Mode**: Create scatter plots from data
+- **Plotting Mode**: Create scatter plots and density maps from data
 - **Histogram Mode**: Generate histograms and distributions
 
 Use keyboard shortcuts to switch between modes and perform actions. Press `q` to exit any mode or the application.

@@ -143,7 +143,7 @@ Histogram Mode provides direct key bindings for common configuration tasks, elim
 
 - Restores all parameters to defaults
 - Clears dataset selection
-- Closes any open histogram windows
+- Closes any open histogram (in the terminal or a `matplotlib` window)
 - Returns to clean state for new analysis
 
 ## Error Handling

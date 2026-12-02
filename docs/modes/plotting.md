@@ -1,6 +1,6 @@
 # Plotting Mode
 
-Plotting Mode enables creation of scatter plots to visualize relationships between datasets. This mode provides tools for selecting data sources, configuring plot parameters, and drawing plots in the terminal or with `matplotlib`.
+Plotting Mode enables creation of scatter plots and density maps to visualize relationships between datasets. This mode provides tools for selecting data sources, configuring plot parameters, and drawing plots in the terminal or with `matplotlib`.
 
 ## Purpose
 
@@ -80,7 +80,7 @@ with `matplotlib`, straight to the file without opening a window.
 - `e` - Edit plot configuration (when both axes selected)
 - `r` - Reset configuration to defaults
 - `Enter` - Edit selected parameter (when in config mode)
-- `P` - Generate plot and save to file
+- `P` - Generate the plot (or density map after `D`) and save to file
 
 **Available Parameters:**
 
