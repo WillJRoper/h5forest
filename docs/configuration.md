@@ -94,8 +94,9 @@ plotting:
 `backend` chooses where scatter plots and density maps (`p` and `D` in
 Plotting Mode) and histograms (`h` in Histogram Mode) are shown: `terminal`
 (the default) draws them inside h5forest in your terminal's own colours,
-while `matplotlib` opens a `matplotlib` window. Saved plots always use
-`matplotlib`. The `figure`, `scatter` and `histogram` appearance options and
+while `matplotlib` opens a `matplotlib` window. Saved plots are always
+drawn with `matplotlib`, straight to the file without opening a window. The
+`figure`, `scatter` and `histogram` appearance options and
 `density.colormap` apply to `matplotlib` plots only (the terminal backend
 uses the bin counts and `density.log_color`).
 

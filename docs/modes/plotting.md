@@ -70,7 +70,8 @@ redrawn to fit whenever the terminal is resized.
 
 While the plot is open other keys are ignored; press **`q`** or **`Esc`** to
 close it and return to where you were. Set `plotting.backend: matplotlib` to
-open a `matplotlib` window instead. Saving (**`P`**) always uses `matplotlib`.
+open a `matplotlib` window instead. Saving (**`P`**) always draws the plot
+with `matplotlib`, straight to the file without opening a window.
 
 ## Configuration
 

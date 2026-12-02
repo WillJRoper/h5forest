@@ -14,6 +14,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import plotext
 from matplotlib.colors import LogNorm
+from matplotlib.figure import Figure
 
 from h5forest.errors import error_handler
 from h5forest.node import chunk_slices, selection_label
@@ -187,6 +188,10 @@ class Plotter:
         # Show plots in the terminal or in a Matplotlib window
         self.backend = plotting_config.get("backend", "terminal")
 
+        # Whether the next figure is for a Matplotlib window (only then is
+        # it built through pyplot, see _create_figure)
+        self.for_window = False
+
         # The data shown in the terminal plot view while it is open
         self.terminal_plot = None
 
@@ -243,7 +248,10 @@ class Plotter:
         figure_kwargs = self._without_none(
             {"facecolor": self.figure_config["face_color"]}
         )
-        self.fig = plt.figure(
+        # Figures only being saved bypass pyplot: they never touch a GUI
+        # backend, so no window, dock icon or event loop appears
+        new_figure = plt.figure if self.for_window else Figure
+        self.fig = new_figure(
             figsize=(
                 self.figure_config["width"],
                 self.figure_config["height"],
@@ -426,6 +434,7 @@ class Plotter:
         from h5forest.h5_forest import H5Forest
 
         if self.backend == "matplotlib":
+            self.for_window = True
             self._plot_in_background(text, use_chunks, self.show)
             return
         self._plot_in_background(
@@ -445,6 +454,7 @@ class Plotter:
             use_chunks (bool):
                 Whether to use chunked processing.
         """
+        self.for_window = False
         self._plot_in_background(text, use_chunks, self.save)
 
 

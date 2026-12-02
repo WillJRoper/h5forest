@@ -126,7 +126,7 @@ class TestPlotter:
 
         assert plotter.worker is None
 
-    @patch("h5forest.plotting.plt.figure")
+    @patch("h5forest.plotting.Figure")
     def test_configured_figure(self, mock_figure):
         """Test shared figure appearance settings."""
         mock_ax = Mock()
@@ -551,7 +551,7 @@ class TestScatterPlotter:
         assert plotter.y_min is None and plotter.y_max is None
         assert plotter.plot_params == {}
 
-    @patch("h5forest.plotting.plt.figure")
+    @patch("h5forest.plotting.Figure")
     @patch("h5forest.plotting.h5py.File")
     def test_plot_non_chunked_data(self, mock_h5py_file, mock_figure):
         """Test _plot with non-chunked data."""
@@ -644,7 +644,7 @@ class TestScatterPlotter:
         mock_ax.set_xscale.assert_called_once_with("linear")
         mock_ax.set_yscale.assert_called_once_with("linear")
 
-    @patch("h5forest.plotting.plt.figure")
+    @patch("h5forest.plotting.Figure")
     @patch("h5forest.plotting.h5py.File")
     @patch("h5forest.plotting.ProgressBar")
     def test_plot_chunked_data(
@@ -745,7 +745,7 @@ class TestScatterPlotter:
         # Shape (10,) with chunks (5,) is two chunks, one scatter call each
         assert mock_ax.scatter.call_count == 2
 
-    @patch("h5forest.plotting.plt.figure")
+    @patch("h5forest.plotting.Figure")
     @patch("h5forest.plotting.h5py.File")
     def test_plot_with_log_scale(self, mock_h5py_file, mock_figure):
         """Test _plot with logarithmic scale."""
@@ -807,7 +807,7 @@ class TestScatterPlotter:
         mock_ax.set_xscale.assert_called_once_with("log")
         mock_ax.set_yscale.assert_called_once_with("log")
 
-    @patch("h5forest.plotting.plt.figure")
+    @patch("h5forest.plotting.Figure")
     @patch("h5forest.plotting.h5py.File")
     def test_plot_with_different_markers(self, mock_h5py_file, mock_figure):
         """Test _plot with different marker styles."""
@@ -874,7 +874,7 @@ class TestScatterPlotterErrorHandling:
     """Test error handling in ScatterPlotter."""
 
     @patch("h5forest.h5_forest.H5Forest")
-    @patch("h5forest.plotting.plt.figure")
+    @patch("h5forest.plotting.Figure")
     def test_plot_with_negative_x_values_log_scale(
         self, mock_figure, mock_forest_class
     ):
@@ -927,7 +927,7 @@ class TestScatterPlotterErrorHandling:
         mock_ax.set_xscale.assert_not_called()
 
     @patch("h5forest.h5_forest.H5Forest")
-    @patch("h5forest.plotting.plt.figure")
+    @patch("h5forest.plotting.Figure")
     def test_plot_with_zero_x_values_log_scale(
         self, mock_figure, mock_forest_class
     ):
@@ -977,7 +977,7 @@ class TestScatterPlotterErrorHandling:
         assert "zero" in error_msg
 
     @patch("h5forest.h5_forest.H5Forest")
-    @patch("h5forest.plotting.plt.figure")
+    @patch("h5forest.plotting.Figure")
     def test_plot_with_negative_y_values_log_scale(
         self, mock_figure, mock_forest_class
     ):
@@ -1030,7 +1030,7 @@ class TestScatterPlotterErrorHandling:
         mock_ax.set_yscale.assert_not_called()
 
     @patch("h5forest.h5_forest.H5Forest")
-    @patch("h5forest.plotting.plt.figure")
+    @patch("h5forest.plotting.Figure")
     def test_plot_with_none_x_values(self, mock_figure, mock_forest_class):
         """Test that None x_min/x_max shows appropriate error."""
         mock_forest = Mock()
@@ -1078,7 +1078,7 @@ class TestScatterPlotterErrorHandling:
         assert "See error above for details" in error_msg
 
     @patch("h5forest.h5_forest.H5Forest")
-    @patch("h5forest.plotting.plt.figure")
+    @patch("h5forest.plotting.Figure")
     def test_plot_with_none_y_values(self, mock_figure, mock_forest_class):
         """Test that None y_min/y_max shows appropriate error."""
         mock_forest = Mock()
@@ -1127,7 +1127,7 @@ class TestScatterPlotterErrorHandling:
 
     @patch("h5forest.plotting.h5py.File")
     @patch("h5forest.h5_forest.H5Forest")
-    @patch("h5forest.plotting.plt.figure")
+    @patch("h5forest.plotting.Figure")
     def test_set_xscale_exception_handling(
         self, mock_figure, mock_forest_class, mock_h5py_file
     ):
@@ -1175,7 +1175,7 @@ class TestScatterPlotterErrorHandling:
 
     @patch("h5forest.plotting.h5py.File")
     @patch("h5forest.h5_forest.H5Forest")
-    @patch("h5forest.plotting.plt.figure")
+    @patch("h5forest.plotting.Figure")
     def test_set_yscale_exception_handling(
         self, mock_figure, mock_forest_class, mock_h5py_file
     ):
@@ -1290,7 +1290,7 @@ class TestHistogramPlotterErrorHandling:
         assert plotter.compute_hist_thread is None
 
     @patch("h5forest.h5_forest.H5Forest")
-    @patch("h5forest.plotting.plt.figure")
+    @patch("h5forest.plotting.Figure")
     def test_plot_hist_with_zero_counts_log_yscale(
         self, mock_figure, mock_forest_class
     ):
@@ -1330,7 +1330,7 @@ class TestHistogramPlotterErrorHandling:
         mock_ax.set_yscale.assert_called_once_with("log")
 
     @patch("h5forest.h5_forest.H5Forest")
-    @patch("h5forest.plotting.plt.figure")
+    @patch("h5forest.plotting.Figure")
     def test_plot_empty_hist_with_log_yscale(
         self, mock_figure, mock_forest_class
     ):
@@ -1394,7 +1394,7 @@ class TestHistogramPlotterErrorHandling:
         assert plotter.compute_hist_thread is None
 
     @patch("h5forest.h5_forest.H5Forest")
-    @patch("h5forest.plotting.plt.figure")
+    @patch("h5forest.plotting.Figure")
     def test_set_xscale_exception_handling(
         self, mock_figure, mock_forest_class
     ):
@@ -1437,7 +1437,7 @@ class TestHistogramPlotterErrorHandling:
         assert "Invalid scale" in error_msg
 
     @patch("h5forest.h5_forest.H5Forest")
-    @patch("h5forest.plotting.plt.figure")
+    @patch("h5forest.plotting.Figure")
     def test_set_yscale_exception_handling(
         self, mock_figure, mock_forest_class
     ):
@@ -1480,7 +1480,7 @@ class TestHistogramPlotterErrorHandling:
         assert "Invalid scale" in error_msg
 
     @patch("h5forest.h5_forest.H5Forest")
-    @patch("h5forest.plotting.plt.figure")
+    @patch("h5forest.plotting.Figure")
     def test_plot_with_failed_histogram_computation(
         self, mock_figure, mock_forest_class
     ):
@@ -1774,7 +1774,7 @@ class TestHistogramPlotter:
         assert plotter.hist is not None
         assert len(plotter.hist) == 5
 
-    @patch("h5forest.plotting.plt.figure")
+    @patch("h5forest.plotting.Figure")
     def test_plot_histogram(self, mock_figure):
         """Test _plot method for histogram."""
         plotter = HistogramPlotter()
@@ -1831,7 +1831,7 @@ class TestHistogramPlotter:
         with pytest.raises(RuntimeError, match="has not been computed"):
             plotter._plot(plotter.plot_text)
 
-    @patch("h5forest.plotting.plt.figure")
+    @patch("h5forest.plotting.Figure")
     def test_plot_stepfilled_histogram(self, mock_figure):
         """Test configured step-filled histogram rendering."""
         plotter = HistogramPlotter(
@@ -1871,7 +1871,7 @@ class TestHistogramPlotter:
             alpha=0.5,
         )
 
-    @patch("h5forest.plotting.plt.figure")
+    @patch("h5forest.plotting.Figure")
     def test_plot_histogram_with_log_scale(self, mock_figure):
         """Test _plot method for histogram with log scale."""
         plotter = HistogramPlotter()
@@ -2345,11 +2345,36 @@ class TestPlottingRegressions:
 
         plt.close("all")
         plotter = HistogramPlotter()
+        plotter.for_window = True
         plotter._create_figure()
         plotter._create_figure()
         assert len(plt.get_fignums()) == 1
         plotter.reset()
         assert plt.get_fignums() == []
+
+    def test_saved_figures_bypass_pyplot(self, tmp_path):
+        """A figure only being saved never registers with pyplot (so no
+        GUI window can appear) and still saves; showing in a Matplotlib
+        window goes through pyplot."""
+        import matplotlib.pyplot as plt
+
+        plt.close("all")
+        plotter = HistogramPlotter({"backend": "matplotlib"})
+        plotter._prepare = Mock(return_value=None)
+        with inline_background():
+            plotter.plot_and_show("text")
+        assert plotter.for_window
+
+        with inline_background():
+            plotter.plot_and_save("text")
+        assert not plotter.for_window
+        plotter._create_figure()
+        assert plt.get_fignums() == []
+        plotter.ax.plot([1, 2], [3, 4])
+        plotter.fig.savefig(tmp_path / "plot.png")
+        assert (tmp_path / "plot.png").stat().st_size > 0
+        plotter.close()
+        assert plotter.fig is None
 
 
 class TestBackgroundPlotGuards:

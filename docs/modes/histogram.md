@@ -100,6 +100,7 @@ From Normal Mode, press **`H`** to enter Histogram Mode.
 - Computes histogram as above
 - Prompts for filename
 - Saves histogram to file (using whatever format specified by filename extension, e.g., PNG, PDF)
+- Drawn with `matplotlib` straight to the file, without opening a window
 
 ## Histogram Configuration
 
