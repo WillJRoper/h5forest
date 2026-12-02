@@ -4,7 +4,7 @@
 
 `h5forest` brings interactivity and new functionality to HDF5 file exploration. Unlike traditional command-line tools like `h5ls` or `h5glance`, `h5forest` provides a fully interactive terminal interface for navigating complex HDF5 file hierarchies.
 
-![h5forest Screenshot](https://github.com/user-attachments/assets/38b92869-6768-41f4-833c-d8b4ad6c6ad5)
+![h5forest showing a dataset's values, metadata, attributes and summary](assets/screenshot.jpg)
 
 ## Features
 

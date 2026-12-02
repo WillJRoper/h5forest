@@ -16,8 +16,8 @@ HDF5 Forest (`h5forest`) is a Text-based User Interface (TUI) for exploring HDF5
 
 Well, `h5forest` brings interactivity and new functionality not available in its long-standing brethren. `h5forest` includes:
 
-<img src="https://github.com/user-attachments/assets/38b92869-6768-41f4-833c-d8b4ad6c6ad5"
-     alt="SCR-20241021-belp"
+<img src="https://raw.githubusercontent.com/WillJRoper/h5forest/main/docs/assets/screenshot.jpg"
+     alt="h5forest showing a dataset's values, metadata, attributes and summary"
      width="550"
      align="right">
 
