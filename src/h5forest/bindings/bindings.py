@@ -725,6 +725,14 @@ class H5KeyBindings:
                 or app.app.layout.has_focus(app.mini_buffer_content)
             )
         )
+        # Help opens from any mode, but not while typing or answering a
+        # prompt, or over the help page / plot view
+        self.filter_help_available = lambda: (
+            self.filter_not_searching()
+            and not app.flag_in_prompt
+            and not app.flag_help_visible
+            and not app.flag_plot_view_visible
+        )
         self.filter_tree_focus = lambda: app.tree_has_focus
         self.filter_expanded_attrs = lambda: (
             app.flag_expanded_attrs and self.filter_tree_focus()
@@ -888,7 +896,9 @@ class H5KeyBindings:
 
         # Bind opening the help page, and closing it again (these bypass
         # bind_function, which blocks every key while help is open)
-        self.bind_function(self.help_key, show_help, self.filter_normal_mode)
+        self.bind_function(
+            self.help_key, show_help, self.filter_help_available
+        )
         help_open = Condition(lambda: self.app.flag_help_visible)
         for key in (self.help_key, self.quit_key, "escape"):
             self.app.kb.add(key, filter=help_open)(close_help)
@@ -1406,23 +1416,22 @@ class H5KeyBindings:
         if self.filter_message_shown():
             hotkeys.append(self.dismiss_message_label)
 
-        # Show the help and quit keys in normal mode
-        if self.filter_normal_mode():
-            hotkeys.append(self.help_label)
-            hotkeys.append(self.exit_label)
-
-        # We have special text for cancelling/exiting search mode
-        elif self.filter_search_mode():
+        # We have special text for cancelling/exiting search mode (help is
+        # unavailable while typing)
+        if self.filter_search_mode():
             hotkeys.append(self.cancel_search_label)
+            return DynamicLabelLayout(hotkeys, pinned=1)
 
-        # If not in normal mode, show the exit leader mode key
+        # Help works in every other mode, then quit or leave the mode
+        hotkeys.append(self.help_label)
+        if self.filter_normal_mode():
+            hotkeys.append(self.exit_label)
         else:
             hotkeys.append(self.exit_mode_label)
 
-        # Keep the way out (and help in normal mode) visible when the panel
-        # is capped on a short terminal
-        pinned = 2 if self.filter_normal_mode() else 1
-        return DynamicLabelLayout(hotkeys, pinned=pinned)
+        # Keep help and the way out visible when the panel is capped on a
+        # short terminal
+        return DynamicLabelLayout(hotkeys, pinned=2)
 
     def get_help_text(self):
         """Return the help page text: every mode's (live) key bindings."""

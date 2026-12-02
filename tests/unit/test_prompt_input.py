@@ -894,6 +894,38 @@ def test_help_key_shown_in_normal_mode_hotkeys(temp_h5_file):
     assert "? → Help" in labels
 
 
+@pytest.mark.parametrize("leader", ["d", "w", "g"])
+def test_help_opens_from_leader_modes(temp_h5_file, leader):
+    """'?' works in leader modes too (and is advertised there); closing the
+    help lands back in normal mode on the tree."""
+    seen = []
+
+    def advertised(app):
+        labels = [x.text for x in app.bindings.get_current_hotkeys().labels]
+        seen.append("? → Help" in labels)
+
+    def check(app):
+        seen.append(
+            (app.flag_help_visible, app.flag_normal_mode, app.tree_has_focus)
+        )
+
+    def setup(app):
+        app.app.loop.call_later(0.3, lambda: advertised(app))
+        _check_after(app, 0.8, check)
+
+    # First just enter the mode and check the hotkeys advertise help
+    _run(temp_h5_file, setup, leader)
+    assert seen[0] is True
+
+    seen.clear()
+    _run(
+        temp_h5_file,
+        lambda app: _check_after(app, 0.5, check),
+        leader + "??",
+    )
+    assert seen == [(False, True, True)]
+
+
 def test_help_page_mentions_vim_motions(temp_h5_file):
     """With vim mode on, the help page lists the h/j/k/l motions too."""
     app = _run(temp_h5_file, lambda app: app.app.exit(), "", vim_mode=True)
