@@ -97,15 +97,15 @@ h5dump -H /path/to/your/file.h5
 
 ### Q: I'm lost in a deep hierarchy - how do I get back to the root?
 
-**A:** `q` will always exit and eventually return you to the root. Furthermore, once in normal mode you can press `r` to restore the TUI to the state it would be if you had just opened the file.
+**A:** `q` (or `Esc`) will always exit the current mode and eventually return you to the root. Furthermore, once in normal mode you can press `r` to restore the TUI to the state it would be if you had just opened the file.
 
 ### Q: The interface looks cramped, help!
 
-**A:** While `h5forest` does its best to adapt to your terminal size, its not totally dynamic yet. You can try resizing your terminal window which will retrigger a redraw of the interface. If that doesn't help, you should exit, adjust your font size and re-open `h5forest`.
+**A:** The layout follows your terminal as it is resized: the metadata/attributes row and hotkeys panel shrink on short terminals, and panes stack when the terminal is taller than it is wide. Window Mode (`w`) can resize panels or hide the metadata/attributes row (`i`). Font size is set by your terminal (usually `Cmd`/`Ctrl` with `+`/`-`).
 
 ### Q: Keyboard shortcuts aren't working
 
-**A:** If the key is displayed in the hotkey panel but doesn't work, please raise an issue with details of the issue (including your OS, terminal, and `h5forest` version). If the key isn't displayed, you may be in the wrong mode - check the mode indicator at the bottom of the screen and use `q` to exit to Normal Mode.
+**A:** If the key is displayed in the hotkey panel but doesn't work, please raise an issue with details of the issue (including your OS, terminal, and `h5forest` version). If the key isn't displayed, you may be in the wrong mode - check the mode indicator at the bottom of the screen and use `q` or `Esc` to exit to Normal Mode.
 
 ### Q: Copying a key (`c`) doesn't reach my clipboard
 

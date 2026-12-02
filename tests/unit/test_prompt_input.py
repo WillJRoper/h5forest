@@ -829,6 +829,23 @@ def test_n_does_nothing_without_a_search_filter(tmp_path):
     assert app.mini_buffer_content.text == app.welcome
 
 
+def _steps(app, steps):
+    """Run (ready, action) pairs in order, each once ready() holds.
+
+    Keys sent from actions are handled before the next step starts, so slow
+    CI runners can't race the checks. The app exits after the last step (or
+    via _run's safety net if a step never becomes ready).
+    """
+    if not steps:
+        app.app.exit()
+        return
+    ready, action = steps[0]
+    if ready():
+        action()
+        steps = steps[1:]
+    app.app.loop.call_later(0.02, lambda: _steps(app, steps))
+
+
 def _check_after(app, delay, check):
     """Run check(app) after delay seconds, then exit the app."""
     app.app.loop.call_later(delay, lambda: (check(app), app.app.exit()))
@@ -868,9 +885,9 @@ def test_help_page_shows_live_keys_and_blocks_mode_keys(temp_h5_file):
     assert "ESC/Ctrl+C → Cancel" in text
 
 
-# A lone Esc is only acted on once prompt_toolkit's key timeout (1s) passes
+# A lone Esc waits for prompt_toolkit's (shortened) escape timeout
 @pytest.mark.parametrize(
-    "close_key, delay", [("?", 0.5), ("q", 0.5), ("\x1b", 1.8)]
+    "close_key, delay", [("?", 0.5), ("q", 0.5), ("\x1b", 0.5)]
 )
 def test_help_page_closes_back_to_tree(temp_h5_file, close_key, delay):
     """?, q and Esc close help (q does not quit) and refocus the tree."""
@@ -901,46 +918,176 @@ def test_help_opens_from_leader_modes(temp_h5_file, leader):
     seen = []
 
     def start(app):
-        # Each key is sent once the previous one has been handled, so slow
-        # CI runners can't race the checks
-        def step(steps):
-            if not steps:
-                app.app.exit()
-                return
-            ready, action = steps[0]
-            if ready():
-                action()
-                steps = steps[1:]
-            app.app.loop.call_later(0.02, lambda: step(steps))
-
         def labels():
             return [x.text for x in app.bindings.get_current_hotkeys().labels]
 
-        step(
+        send = app.app.input.send_text
+        _steps(
+            app,
             [
-                (lambda: True, lambda: app.app.input.send_text(leader)),
+                (lambda: True, lambda: send(leader)),
                 (
                     lambda: not app.flag_normal_mode,
-                    lambda: (
-                        seen.append("? → Help" in labels()),
-                        app.app.input.send_text("?"),
-                    ),
+                    lambda: (seen.append("? → Help" in labels()), send("?")),
                 ),
-                (
-                    lambda: app.flag_help_visible,
-                    lambda: app.app.input.send_text("?"),
-                ),
+                (lambda: app.flag_help_visible, lambda: send("?")),
                 (
                     lambda: not app.flag_help_visible,
                     lambda: seen.append(
                         (app.flag_normal_mode, app.tree_has_focus)
                     ),
                 ),
-            ]
+            ],
         )
 
     _run(temp_h5_file, start, "")
     assert seen == [True, (True, True)]
+
+
+def test_escape_acts_without_a_second_press(temp_h5_file):
+    """Esc closes the help page straight away, so a key typed next is not
+    swallowed with it (Esc then q used to quit from the help page)."""
+    seen = []
+    _run(
+        temp_h5_file,
+        lambda app: _check_after(
+            app, 0.4, lambda app: seen.append(app.flag_help_visible)
+        ),
+        "?\x1b",
+    )
+    assert seen == [False]
+
+
+@pytest.mark.parametrize("leader", ["d", "w", "g", "p", "H"])
+def test_escape_leaves_leader_modes(temp_h5_file, leader):
+    """Esc leaves a leader mode like q does, refocusing the tree."""
+    seen = []
+
+    def check(app):
+        seen.append((app.flag_normal_mode, app.tree_has_focus))
+
+    _run(
+        temp_h5_file,
+        lambda app: _check_after(app, 0.5, check),
+        leader + "\x1b",
+    )
+    assert seen == [(True, True)]
+
+
+def test_escape_leaves_mode_before_dismissing_message(temp_h5_file):
+    """With a message shown in a leader mode, the first Esc leaves the
+    mode and the second dismisses the message."""
+    seen = []
+
+    def start(app):
+        send = app.app.input.send_text
+
+        def message():
+            return app.mini_buffer_content.text
+
+        _steps(
+            app,
+            [
+                (lambda: True, lambda: (app.print("hello"), send("d"))),
+                (lambda: app.flag_dataset_mode, lambda: send("\x1b")),
+                (
+                    lambda: app.flag_normal_mode,
+                    lambda: (seen.append(message()), send("\x1b")),
+                ),
+                (lambda: not message(), lambda: seen.append("dismissed")),
+            ],
+        )
+
+    _run(temp_h5_file, start, "")
+    assert seen == ["hello", "dismissed"]
+
+
+def test_hist_mode_enter_selects_datasets_and_opens_groups(tmp_path):
+    """In histogram mode Enter selects a dataset but still opens a group."""
+    import h5py
+    import numpy as np
+
+    path = tmp_path / "hist_enter.h5"
+    with h5py.File(path, "w") as hdf:
+        hdf["a"] = np.arange(6.0)
+        hdf["g/x"] = np.ones(3)
+
+    seen = []
+
+    def start(app):
+        send = app.app.input.send_text
+
+        def group():
+            return app.tree.get_current_node(app.current_row)
+
+        _steps(
+            app,
+            [
+                (lambda: True, lambda: send("H\x1b[B\r")),
+                (
+                    lambda: app.histogram_plotter.data_assigned,
+                    lambda: send("\x1b[B\r"),
+                ),
+                (
+                    lambda: group().is_group and group().is_expanded,
+                    lambda: seen.append(group().path),
+                ),
+            ],
+        )
+
+    app = _run(str(path), start, "")
+    assert seen == ["//g"]
+    assert app.flag_hist_mode
+
+
+def test_q_types_into_search(temp_h5_file):
+    """q is search text, not the key that leaves a mode."""
+    seen = []
+    _run(
+        temp_h5_file,
+        lambda app: _check_after(
+            app,
+            0.5,
+            lambda app: seen.append(
+                (app.flag_search_mode, app.search_content.text)
+            ),
+        ),
+        "squ",
+    )
+    assert seen == [(True, "qu")]
+
+
+def test_q_types_into_prompt_and_hotkeys_show_confirm(temp_h5_file):
+    """q is prompt text (it used to abort the prompt), and while typing the
+    hotkeys show only how to confirm or cancel."""
+    seen = []
+
+    def start(app):
+        app.input("Name:", lambda: seen.append(app.user_input))
+        seen.append(
+            [x.text for x in app.bindings.get_current_hotkeys().labels]
+        )
+        _check_after(app, 0.5, lambda app: None)
+
+    _run(temp_h5_file, start, "aqb\r")
+    assert seen == [["Enter → Confirm   ESC → Cancel"], "aqb"]
+
+
+def test_goto_mode_shows_next_sibling_key(temp_h5_file):
+    """Goto mode advertises its next sibling key."""
+    seen = []
+    _run(
+        temp_h5_file,
+        lambda app: _check_after(
+            app,
+            0.4,
+            lambda app: seen.extend(
+                x.text for x in app.bindings.get_current_hotkeys().labels
+            ),
+        ),
+        "g",
+    )
+    assert "n → Go to Next Sibling" in seen
 
 
 def test_help_page_mentions_vim_motions(temp_h5_file):
@@ -1105,6 +1252,7 @@ def test_help_page_lists_every_hotkey(temp_h5_file):
         "close_plot_view_label",
         "prompt_answer_label",
         "letter_answer_label",
+        "text_input_label",
         "shrink_attrs_label",
         "exit_edit_label",
         "exit_plot_edit_label",

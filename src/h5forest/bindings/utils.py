@@ -116,6 +116,7 @@ def after_range(app, plotter, thread_attr, range_name, then):
 
     def finished(ok):
         # A newer selection may have replaced the thread meanwhile
+        """Clear the finished range thread and continue (UI thread)."""
         if getattr(plotter, thread_attr) is thread:
             setattr(plotter, thread_attr, None)
         if ok:
@@ -127,6 +128,7 @@ def after_range(app, plotter, thread_attr, range_name, then):
 
     @error_handler
     def wait():
+        """Wait for the range thread with a spinner, then resume on the UI."""
         ok = False
         try:
             with WaitIndicator(app, f"Computing {range_name}..."):
@@ -218,6 +220,7 @@ def edit_panel_entry(app, plotter, content):
     split_text = content.text.split("\n")
 
     def write(new_value):
+        """Replace the edited row's value and redraw the panel."""
         split_text[current_row] = f"{key}:  ".ljust(13) + new_value
         set_panel_text(
             app, plotter, content, "\n".join(split_text), cursor=current_pos
@@ -257,6 +260,7 @@ def select_dataset(app, assign, content, then=None):
 
     def done(select):
         # Data ranges are computed asynchronously in the background
+        """Assign the chosen dataset (or column/field) to the panel."""
         content.text = assign(node, select)
         if then is not None:
             then()

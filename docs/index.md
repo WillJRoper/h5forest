@@ -45,7 +45,7 @@ h5forest uses a modal interface with different modes for different tasks:
 - **Plotting Mode**: Create scatter plots and density maps from data
 - **Histogram Mode**: Generate histograms and distributions
 
-Use keyboard shortcuts to switch between modes and perform actions. Press `q` to exit any mode or the application.
+Use keyboard shortcuts to switch between modes and perform actions. Press `q` or `Esc` to exit any mode, `q` in Normal Mode to quit, and `?` for help.
 
 ## Documentation Sections
 

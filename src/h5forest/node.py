@@ -839,6 +839,7 @@ class Node:
         sample = np.empty(0)
 
         def add(data):
+            """Fold a block of values into the running summary statistics."""
             nonlocal finite_count, mean, m2, keys, sample
             data = np.asarray(data).ravel()
             s["count"] += data.size

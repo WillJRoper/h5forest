@@ -36,6 +36,7 @@ def select_y(event):
 
 
 def _toggle(axis, row):
+    """Toggle the scatter plot's ``axis`` scale once its range is known."""
     app = _app()
     toggle_scale(
         app,
@@ -93,6 +94,7 @@ def _plot_scatter(save, density=False):
     def run(use_chunks):
         # The chunking prompt can call this after the key handler returned,
         # so it needs its own error boundary
+        """Draw the scatter (or density) plot, then show or save it."""
         plotter.density = density
         if save:
             plotter.plot_and_save(app.plot_content.text, use_chunks=use_chunks)

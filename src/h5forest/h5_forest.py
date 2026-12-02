@@ -80,9 +80,11 @@ class PlotControl(UIControl):
     """Show ``render(width, height)``'s ANSI text, rebuilt at every size."""
 
     def __init__(self, render):
+        """Store the ``render(width, height)`` callable that makes the text."""
         self.render = render
 
     def create_content(self, width, height):
+        """Render the ANSI text for this size into prompt_toolkit lines."""
         lines = list(
             split_lines(to_formatted_text(ANSI(self.render(width, height))))
         )
@@ -319,6 +321,13 @@ class H5Forest:
             refresh_interval=None,
             style=make_style(self.config.cursor_style()),
         )
+        # prompt_toolkit waits 0.5s to tell a lone Esc from an Alt sequence,
+        # then 1s more because its default bindings use Esc as a prefix, so
+        # Esc felt dead and a following key was handled with it (Esc, q on
+        # the help page quit the app). h5forest has no multi-key bindings.
+        # ponytail: fixed 0.1s, may split escape sequences on very laggy SSH
+        self.app.ttimeoutlen = 0.1
+        self.app.timeoutlen = 0.1
 
         # Set up the app bindings (this must be done after the app is created
         # because we need to pass the app instance to the bindings)
@@ -379,9 +388,11 @@ class H5Forest:
 
         def stale():
             # The group was collapsed (or rebuilt), or the app is quitting
+            """Return whether these children are no longer wanted."""
             return generation != node.generation or self._loaders_stopped
 
         def insert(nodes):
+            """Add a batch of children to the tree, keeping the cursor put."""
             if stale():
                 return
             cursor = self.tree_buffer.cursor_position
@@ -396,6 +407,7 @@ class H5Forest:
 
         @error_handler
         def work():
+            """Read the remaining children in batches for the UI."""
             try:
                 for nodes in batches:
                     if stale():
@@ -1271,6 +1283,7 @@ class H5Forest:
         active = Condition(lambda: self._flag_letter_prompt)
 
         def finish():
+            """Close the letter prompt and drop its temporary bindings."""
             self._flag_in_prompt = self._flag_letter_prompt = False
             self.kb.remove(handle_key)
             self.kb.remove(handle_escape)
@@ -1279,6 +1292,7 @@ class H5Forest:
 
         @self.kb.add(Keys.Any, filter=active)
         def handle_key(event):
+            """Accept a lower case letter as the answer; ignore other keys."""
             letter = event.data
             if len(letter) == 1 and letter in string.ascii_lowercase:
                 finish()
@@ -1289,6 +1303,7 @@ class H5Forest:
         # handle it specifically, which beats our Keys.Any
         @self.kb.add("escape", filter=active)
         def handle_escape(event):
+            """Cancel the letter prompt."""
             finish()
             self._run_queued_prompt()
 
@@ -1323,7 +1338,10 @@ class H5Forest:
         self.mode_title.update_title(self.bindings.get_mode_title())
 
     def _create_mouse_handler(self, content_area):
+        """Return a mouse handler that focuses ``content_area`` on click."""
+
         def mouse_handler(mouse_event):
+            """Focus the content area when the mouse button is released."""
             if mouse_event.event_type == MouseEventType.MOUSE_UP:
                 get_app().layout.focus(content_area)
 
@@ -1415,3 +1433,7 @@ def main():
 
     # Lets get going!
     app.run()
+
+
+if __name__ == "__main__":
+    main()

@@ -385,10 +385,12 @@ class Plotter:
         generation = self.generation
 
         def done():
+            """Mark the plotter as idle again."""
             self.busy = False
 
         @error_handler
         def finish(prepared):
+            """Draw the prepared data (UI thread) unless it went stale."""
             done()
             # Drop the result if the plotter was reset or re-pointed at new
             # data meanwhile. Validation failures return False with a
@@ -400,6 +402,7 @@ class Plotter:
 
         @error_handler
         def work():
+            """Prepare data off the UI thread, then pass it to ``finish``."""
             handed_over = False
             try:
                 with WaitIndicator(app, self.wait_message):
@@ -609,6 +612,7 @@ class ScatterPlotter(Plotter):
         setattr(self, f"{axis}_max", None)
 
         def run_in_thread():
+            """Compute the axis data range in the background."""
             vmin, vmax = node.get_min_max(select=select)
             setattr(self, f"{axis}_min", vmin)
             setattr(self, f"{axis}_max", vmax)
@@ -1112,6 +1116,7 @@ class HistogramPlotter(Plotter):
 
         def run_in_thread():
             # Get the minimum and maximum values for the x and y axes
+            """Compute the axis data range in the background."""
             self.x_min, self.x_max = node.get_min_max(select=select)
 
         # Run the thread but don't move on until it's finished

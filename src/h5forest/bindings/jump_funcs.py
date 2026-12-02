@@ -294,6 +294,7 @@ def set_mark(event):
     app = H5Forest()
 
     def store(letter):
+        """Record the node under the cursor as mark ``letter``."""
         path = app.tree.get_current_node(app.current_row).path
         app.marks[letter] = path
         app.print(f"Mark {letter} set on {path}")
@@ -310,6 +311,7 @@ def jump_to_mark(event):
     app = H5Forest()
 
     def jump(letter):
+        """Move the cursor to mark ``letter``, revealing it if needed."""
         if letter not in app.marks:
             app.print(f"No mark '{letter}'")
             return

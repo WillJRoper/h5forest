@@ -29,9 +29,9 @@ From Normal Mode, press the following keys to enter other modes:
 
 ### Exiting Modes
 
-- **`q`** - Exit current mode and return to Normal Mode
-- **`Escape`** - Return to Normal Mode (context-dependent)
-- **`Ctrl+Q`** - Force exit the entire application
+- **`q`** or **`Escape`** - Exit current mode and return to Normal Mode
+- **`q`** in Normal Mode quits the application
+- While typing (search or a prompt) **`q`** is just text: **`Escape`** cancels
 
 ## Mode Indicators
 
@@ -44,7 +44,7 @@ These commands work in all modes:
 | Key            | Action                           |
 | -------------- | -------------------------------- |
 | **`q`**        | Quit to previous content or exit |
-| **`Ctrl+Q`**   | Force quit application           |
+| **`?`**        | Show the help page               |
 | **Arrow Keys** | Navigate (when applicable)       |
 
 ## Mode Summary

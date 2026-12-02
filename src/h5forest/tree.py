@@ -55,10 +55,14 @@ def attr_value_text(attrs, key):
 
 
 class TreeProcessor(Processor):
+    """Style each tree line: groups bold, the cursor row highlighted."""
+
     def __init__(self, tree):
+        """Keep the tree whose nodes give each line its style."""
         self.tree = tree
 
     def apply_transformation(self, ti):
+        """Style a line as a group and/or the cursor row from its node."""
         lineno = ti.lineno
         fragments = ti.fragments
 
@@ -371,11 +375,12 @@ class Tree:
         self.index_building = True
 
         def run_in_thread():
+            """Walk the file in the background to build the search index."""
             try:
                 with h5py.File(self.filepath, "r") as hdf:
 
                     def visitor(name, obj):
-                        # A non-None return stops visititems early
+                        """Index one path; returning True stops visititems."""
                         if self.stop_indexing:
                             return True
                         with self.all_node_paths_lock:
@@ -417,11 +422,13 @@ class Tree:
             return
 
         def run_in_thread():
+            """Walk the file in the background to build the search index."""
             names, values = {}, {}
             try:
                 with h5py.File(self.filepath, "r") as hdf:
 
                     def visitor(name, obj):
+                        """Index one object's attributes (True stops early)."""
                         if self.stop_indexing:
                             return True
                         for key in obj.attrs:

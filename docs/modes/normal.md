@@ -46,7 +46,7 @@ These work in any mode while you are not typing (see
 | ------- | -------------- | ---------------------------- |
 | **`g`** | Goto Mode      | Quick navigation commands    |
 | **`d`** | Dataset Mode   | Data analysis and statistics |
-| **`w`** | Window Mode    | Panel and focus management   |
+| **`w`** | Window Mode    | Panel sizes and hiding       |
 | **`p`** | Plotting Mode  | Create scatter plots         |
 | **`H`** | Histogram Mode | Generate histograms          |
 | **`s`** | Search Mode    | Fuzzy search through tree    |
@@ -59,9 +59,8 @@ These work in any mode while you are not typing (see
 | **`r`**      | Restore Tree      | Reset tree to initial state (collapses all, clears search results) |
 | **`n`/`N`**  | Next/Prev Match   | Jump between search matches (only while search results are shown)  |
 | **`Esc`**    | Dismiss Message   | Close the message box (messages stay until dismissed or replaced)  |
-| **`?`**      | Help              | Show every mode's key bindings (`?`, `q` or `Esc` closes it)       |
+| **`?`**      | Help              | Show every mode's key bindings, from any mode (`?`, `q` or `Esc` closes it) |
 | **`q`**      | Quit              | Exit application                                                   |
-| **`Ctrl+Q`** | Force Quit        | Force exit application                                             |
 
 ## Basic Usage
 

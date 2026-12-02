@@ -170,15 +170,15 @@ h5forest uses a modal interface (similar to Vim) where different keyboard shortc
 | **`p`**     | Plotting Mode  | Create scatter plots                |
 | **`H`**     | Histogram Mode | Generate histograms                 |
 
-Press **`q`** to exit any mode and return to Normal Mode. The hotkeys panel at the bottom always shows what's available in your current mode.
+Press **`q`** or **`Esc`** to exit any mode and return to Normal Mode, and **`?`** for every key. The hotkeys panel at the bottom always shows what's available in your current mode.
 
 ## Quick Reference
 
 ### Essential Keys
 
-- **`q`** - Quit (works in any mode)
-- **`Ctrl+Q`** - Force quit
-- **Escape** - Return to Normal Mode
+- **`q`** - Leave the current mode (quits from Normal Mode)
+- **Escape** - Leave the current mode, close help or a plot, or dismiss a message
+- **`?`** - Help: every key binding (works in any mode)
 - **`A`** - Toggle expanded attributes panel
 
 ### Mode Switching

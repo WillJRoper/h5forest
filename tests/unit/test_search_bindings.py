@@ -461,6 +461,8 @@ def test_match_step_hotkey_only_with_search_results():
     app.flag_in_prompt = False
     app.flag_normal_mode = True
     app.tree.original_tree_text = None
+    # Nothing is being typed into the input line
+    app.app.layout.has_focus = lambda c: c is not app.mini_buffer_content
     add_config_mock(app)
     bindings = H5KeyBindings(app)
     assert bindings.match_step_label not in (

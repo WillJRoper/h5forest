@@ -102,7 +102,7 @@ with h5py.File("/abs/path/file.h5", "r") as f:
 
 | Key     | Action            | Description           |
 | ------- | ----------------- | --------------------- |
-| **`q`** | Exit Dataset Mode | Return to Normal Mode |
+| **`q`**/**`Esc`** | Exit Dataset Mode | Return to Normal Mode |
 
 ## Notes
 

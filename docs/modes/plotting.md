@@ -48,7 +48,7 @@ name (labelled `/path["mass"]`). Non-numeric data is refused.
 
 | Key     | Action             | Description                                 |
 | ------- | ------------------ | ------------------------------------------- |
-| **`q`** | Exit Plotting Mode | Return to Normal Mode or exit configuration |
+| **`q`**/**`Esc`** | Exit Plotting Mode | Return to Normal Mode or exit configuration |
 
 ## Basic Workflow
 
