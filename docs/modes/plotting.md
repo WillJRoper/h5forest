@@ -73,6 +73,36 @@ close it and return to where you were. Set `plotting.backend: matplotlib` to
 open a `matplotlib` window instead. Saving (**`P`**) always draws the plot
 with `matplotlib`, straight to the file without opening a window.
 
+### Example
+
+The stellar mass against halo mass of galaxies from a [FLARES](https://flaresimulations.github.io) catalogue at redshift 5 (`00/010_z005p000/Galaxy`, masses in units of 10<sup>10</sup> M<sub>☉</sub>): `M200` selected
+with **`x`**, `Mstar` with **`y`**, then both scales set to `log` and the
+labels edited in the plot pane (**`e`**, then **`Enter`** on each row)
+before pressing **`p`**:
+
+```text
+        /00/010_z005p000/Galaxy/Mstar vs /00/010_z005p000/Galaxy/M200
+      ┌────────────────────────────────────────────────────────────────────┐
+19.204┤                                                               ⢀   ⠄│
+      │                                                                    │
+      │                                                   ⠠⢀⢀  ⢀ ⠄⠃   ⠨    │
+      │                                            ⠠⢀ ⢀  ⢠⢲⠔ ⠌⠂  ⠄⠂   ⢰    │
+ 1.631┤                                          ⡠ ⠊⡂⡠⣂⠂⢑⣑ ⠠⠂⡂    ⠄       ⡂│
+      │                                      ⢀⢀⢠⢀⢀⠦⢥⡕⡟⠦⢥⠄⠑⠂⠁ ⡕ ⢐  ⡇   ⠐   ⠃│
+      │                                      ⠐⢶⢉⣘⣧⡎⢐⡁⣈⢠ ⠁  ⢈      ⡀   ⠰   ⡀│
+ 0.139┤                                   ⡦⣰⣤⡘⣺⠗⣹⣏⡊⣰⠱⢡⠂⡕⣀ ⢈⠁ ⠂    ⡇   ⢰   ⠂│
+      │                               ⠠⣄⣤⣾⣞⣿⡿⣿⡿⢿⢢⡕⠃⠩⡃⠔⠕⠄⠠⣊⢨⠸⡀⠄⠅   ⠁   ⢀    │
+      │                           ⠄⣔⣾⣯⣿⣿⣿⣿⣿⣿⣽⣾⢋⢎⠹⣅⣆⢘⠧⠠⠐⠙⡶⠩⣥⢼⡢⡐⡀⠠  ⠂   ⢀   ⡆│
+ 0.012┤                     ⠠ ⣀⣤⣾⣶⣿⣿⣿⣿⣿⣿⣿⣻⣹⣿⣻⢶⡾⡼⣸⣯⣰⣱⣇⣽⣾⣶⠰⡴⡶⡪⡚⡓⠇⠰ ⡄⠇   ⢘   ⠁│
+      │                  ⣴⣤⣴⣶⣿⣿⣿⣿⣿⣿⣿⣿⡿⣿⢿⡿⣾⣫⣿⣽⣟⣾⣺⣩⢶⡷⢵⣧⠼⢖⡧⡒⣧⢿⣠⠨⣰⠄  ⠆⡇   ⢸   ⠂│
+      │       ⡀⢀ ⢄⣀⣢⣔⣵⣷⣾⣾⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣯⣿⣿⣿⣷⢿⣷⢼⣿⡟⣛⢧⢿⣾⣝⣆⢻⣯⣺⢷⣫⡆  ⠂⡇   ⢸   ⡁│
+      │    ⢀⢤⣴⣶⣶⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡿⣿⣿⣯⣽⣝⡛⣃⣧⣹⡟⣵⣢⠫⣤⢥⠕⡊⡁  ⠃⡇   ⠘   ⡁│
+ 0.001┤⠐ ⠒⠓⠚⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠚⠛⠓⠉⠊⠚⠒ ⠑⠋⠘⠙  ⠁  ⠂⠂       ⠁│
+      └┬──────────┬──────────┬───────────┬──────────┬──────────┬──────────┬┘
+       0.11      0.49       2.14        9.37      41.06      179.99  788.90
+Mstar / 1e10 Msun              M200 / 1e10 Msun
+```
+
 ## Configuration
 
 **Plot Configuration:**
@@ -117,6 +147,32 @@ be set in the [`plotting` configuration section](../configuration.md#2-plotting)
   refused with a message
 - **`P`** saves whichever you drew last: the density map after **`D`**, the
   scatter plot after **`p`** (and after a reset)
+
+The same data as a density map (**`D`**), where the dense band of low-mass
+galaxies stands out:
+
+```text
+   /00/010_z005p000/Galaxy/Mstar vs /00/010_z005p000/Galaxy/M200 (density)
+      ┌────────────────────────────────────────────────────────────────────┐
+19.204┤                                                                    │
+      │                                                                    │
+      │                                                   .      .         │
+      │                                                                    │
+ 1.631┤                                              ..                    │
+      │                                             ..                     │
+      │                                       . :                          │
+ 0.139┤                                   .. . ..  .         .        .    │
+      │                                  ...-= ..    .   ..                │
+      │                              :=+=+.-::           .:.               │
+ 0.012┤                        . -=-==++:. =-::::  . .::...   .  .         │
+      │                  .: :=*++***+==:-. -::==.. . : .  ..     .    :    │
+      │             . ==++**#*****+++=:==-: ::::-:  :=.  . :..   :    .    │
+      │       --:+++##%#%%##*+++=:. -+:...- -.- .. . : -   ..    .    :    │
+ 0.001┤.  =:+=*#%%@@@@%%#*++==-==-:::-==..::-:...:.  ..  ...     .         │
+      └┬──────────┬──────────┬───────────┬──────────┬──────────┬──────────┬┘
+       0.11      0.49       2.14        9.37      41.06      179.99  788.90
+Mstar / 1e10 Msun              M200 / 1e10 Msun
+```
 
 ## Axis Scales
 

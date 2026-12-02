@@ -94,6 +94,33 @@ From Normal Mode, press **`H`** to enter Histogram Mode.
 - With `plotting.backend: matplotlib` it opens a `matplotlib` window instead
   (see the [configuration](../configuration.md#2-plotting))
 
+For example, the stellar mass function of galaxies from a [FLARES](https://flaresimulations.github.io) catalogue at redshift 5 (`00/010_z005p000/Galaxy`, masses in units of 10<sup>10</sup> M<sub>☉</sub>): `Mstar` selected with
+**`Enter`**, then `nbins` set to 20 and both scales to `log` in the histogram
+pane before pressing **`h`**:
+
+```text
+                        /00/010_z005p000/Galaxy/Mstar
+     ┌─────────────────────────────────────────────────────────────────────┐
+1e+03┤█                                                                    │
+     │██████████                                                           │
+     │█    █   ██████                                                      │
+     │█    █   █    ██████                                                 │
+     │█    █   █    █    █████                                             │
+  100┤█    █   █    █    █   ██████                                        │
+     │█    █   █    █    █   █    █████    ██████                          │
+     │█    █   █    █    █   █    █   ██████    █████                      │
+     │█    █   █    █    █   █    █   █    █    █   ███████████            │
+   10┤█    █   █    █    █   █    █   █    █    █   █    █    █            │
+     │█    █   █    █    █   █    █   █    █    █   █    █    █████        │
+     │█    █   █    █    █   █    █   █    █    █   █    █    █   ██████   │
+     │█    █   █    █    █   █    █   █    █    █   █    █    █   █    █   │
+     │█    █   █    █    █   █    █   █    █    █   █    █    █   █    █   │
+     │██████████████████████████████████████████████████████████████████   │
+     └───┬─────────────────────┬────────────────────┬─────────────────────┬┘
+        0.01                  0.1                   1                    10
+N                             Mstar / 1e10 Msun
+```
+
 **Save Histogram** (**`H`**)
 
 - Computes histogram as above
