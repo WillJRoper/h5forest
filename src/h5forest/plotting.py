@@ -12,6 +12,7 @@ from pathlib import Path
 import h5py
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.colors import LogNorm
 
 from h5forest.errors import error_handler
 from h5forest.node import chunk_slices, selection_label
@@ -24,6 +25,18 @@ warnings.filterwarnings("ignore")
 def _index(rows, select):
     """Index ``rows`` of a selection, keeping only its column/field if one."""
     return rows if select is None else (rows, select)
+
+
+def _bin_edges(vmin, vmax, nbins, scale):
+    """Return ``nbins`` bin edges spanning a range (log-spaced if log)."""
+    # Constant data would give zero-width bins, so widen the range
+    if scale == "log":
+        if vmin == vmax:
+            vmin, vmax = vmin / 2, vmax * 2
+        return np.logspace(np.log10(vmin), np.log10(vmax), nbins + 1)
+    if vmin == vmax:
+        vmin, vmax = vmin - 0.5, vmax + 0.5
+    return np.linspace(vmin, vmax, nbins + 1)
 
 
 class PlotThread(threading.Thread):
@@ -404,6 +417,16 @@ class ScatterPlotter(Plotter):
             "line_color": scatter_config.get("line_color"),
             "line_width": scatter_config.get("line_width"),
         }
+        density_config = {}
+        if isinstance(plotting_config, dict):
+            density_config = plotting_config.get("density", {})
+        if not isinstance(density_config, dict):
+            density_config = {}
+        self.density_config = {
+            "bins": density_config.get("bins", 100),
+            "log_color": density_config.get("log_color", True),
+            "colormap": density_config.get("colormap"),
+        }
 
         # The marker is editable in the plot TextArea, so seed that interface
         # from config as well as retaining the other, non-editable style values
@@ -416,6 +439,7 @@ class ScatterPlotter(Plotter):
             "x-scale:     linear\n"
             "y-scale:     linear\n"
             f"marker:      {self.scatter_config['marker']}\n"
+            f"density bins: {self.density_config['bins']}\n"
         )
 
         # Define the text for the plotting TextArea
@@ -430,6 +454,10 @@ class ScatterPlotter(Plotter):
         # Attributes for working with threads
         self.assignx_thread = None
         self.assigny_thread = None
+
+        # Draw a 2D density map of y against x instead of a scatter (set
+        # before each plot, only ever while no plot is in progress)
+        self.density = False
 
     @property
     def data_assigned(self):
@@ -530,8 +558,9 @@ class ScatterPlotter(Plotter):
                 Whether to read chunk by chunk.
 
         Returns:
-            list:
-                ``(x, y)`` array pairs to draw, or None if validation failed.
+            ``(x, y)`` array pairs to scatter, or for a density map the
+            ``(counts, x_edges, y_edges)`` of its 2D histogram. None if
+            validation failed.
         """
         from h5forest.h5_forest import H5Forest
 
@@ -539,9 +568,7 @@ class ScatterPlotter(Plotter):
         self._join_thread("assignx_thread")
         self._join_thread("assigny_thread")
 
-        # Unpack the nodes and scales
-        x_node, x_col = self.plot_params["x"]
-        y_node, y_col = self.plot_params["y"]
+        # Unpack the scales
         split_text = text.split("\n")
         x_scale = split_text[4].split(": ")[1].strip()
         y_scale = split_text[5].split(": ")[1].strip()
@@ -572,31 +599,58 @@ class ScatterPlotter(Plotter):
                 )
                 return None
 
-        # Load all at once unless the user wants chunking and x is chunked
-        # (y is read with x's row chunks, the lengths match). Only the
-        # selected column or field is read.
+        if not self.density:
+            return list(self._read_pairs(use_chunks))
+
+        # Bin into a density map over the known ranges, adding up each
+        # chunk's counts so memory stays bounded however many points
+        nbins = split_text[7].split(": ")[1].strip()
+        if not nbins.isdecimal() or int(nbins) < 1:
+            H5Forest().print(
+                f"Invalid density bins '{nbins}': expected a positive integer"
+            )
+            return None
+        nbins = int(nbins)
+        if not np.isfinite(
+            [self.x_min, self.x_max, self.y_min, self.y_max]
+        ).all():
+            H5Forest().print(
+                "Cannot plot density: data range is not finite (the data "
+                "may be empty or contain infinities)"
+            )
+            return None
+        x_edges = _bin_edges(self.x_min, self.x_max, nbins, x_scale)
+        y_edges = _bin_edges(self.y_min, self.y_max, nbins, y_scale)
+        counts = np.zeros((nbins, nbins))
+        for x_data, y_data in self._read_pairs(use_chunks):
+            counts += np.histogram2d(x_data, y_data, (x_edges, y_edges))[0]
+        return counts, x_edges, y_edges
+
+    def _read_pairs(self, use_chunks):
+        """Yield the ``(x, y)`` arrays to plot (in a worker thread).
+
+        Load all at once unless the user wants chunking and x is chunked
+        (y is read with x's row chunks, the lengths match). Only the
+        selected column or field is read.
+        """
+        x_node, x_col = self.plot_params["x"]
+        y_node, y_col = self.plot_params["y"]
         with h5py.File(x_node.filepath, "r") as hdf:
             x_dset = hdf[x_node.path]
             y_dset = hdf[y_node.path]
             if not use_chunks or not x_node.is_chunked:
-                return [
-                    (x_dset[_index(..., x_col)], y_dset[_index(..., y_col)])
-                ]
+                yield x_dset[_index(..., x_col)], y_dset[_index(..., y_col)]
+                return
 
-            pairs = []
             total = x_node.shape[0]
-            with ProgressBar(total=total, description="Scatter") as pb:
+            description = "Density" if self.density else "Scatter"
+            with ProgressBar(total=total, description=description) as pb:
                 for (rows,) in chunk_slices(
                     x_node.shape[:1], x_node.chunks[:1]
                 ):
-                    pairs.append(
-                        (
-                            x_dset[_index(rows, x_col)],
-                            y_dset[_index(rows, y_col)],
-                        )
-                    )
-                    pb.advance(step=pairs[-1][0].size)
-            return pairs
+                    x_data = x_dset[_index(rows, x_col)]
+                    yield x_data, y_dset[_index(rows, y_col)]
+                    pb.advance(step=x_data.size)
 
     def _draw(self, text, prepared):
         """
@@ -605,8 +659,8 @@ class ScatterPlotter(Plotter):
         Args:
             text (str):
                 The text to extract the plot parameters from.
-            prepared (list):
-                ``(x, y)`` array pairs from ``_prepare``.
+            prepared:
+                What ``_prepare`` returned.
 
         Returns:
             bool: Whether the figure was built.
@@ -666,6 +720,21 @@ class ScatterPlotter(Plotter):
         except Exception as e:
             H5Forest().print(f"Error setting y-scale to {y_scale}: {str(e)}")
             return False
+
+        if self.density:
+            counts, x_edges, y_edges = prepared
+            # Log colours if configured, unless every bin is empty (nothing
+            # to log-scale)
+            log = self.density_config["log_color"] and counts.any()
+            mesh = self.ax.pcolormesh(
+                x_edges,
+                y_edges,
+                counts.T,
+                norm=LogNorm() if log else None,
+                cmap=self.density_config["colormap"],
+            )
+            self.fig.colorbar(mesh, ax=self.ax, label="Count")
+            return True
 
         for x_data, y_data in prepared:
             self.ax.scatter(x_data, y_data, **scatter_kwargs)
@@ -745,6 +814,7 @@ class HistogramPlotter(Plotter):
             "x-label:     <label>\n"
             "x-scale:     linear\n"
             "y-scale:     linear\n"
+            "weights:     <none>\n"
         )
 
         # Define the text for the plotting TextArea
@@ -824,6 +894,52 @@ class HistogramPlotter(Plotter):
 
         return self.plot_text
 
+    def weights_problem(self, node, select=None):
+        """
+        Explain why a selection cannot weight the data (None if it can).
+
+        Args:
+            node (h5forest.h5_forest.Node):
+                The weights dataset.
+            select (int or str):
+                The column of a 2D node or field of a compound node to
+                use, None for the whole dataset.
+        """
+        label = selection_label(node.path, select)
+        with h5py.File(node.filepath, "r") as hdf:
+            dtype = hdf[node.path].dtype
+        if isinstance(select, str):
+            dtype = dtype[select]
+        if dtype.kind not in "biuf":
+            return f"Cannot use {label} as weights: it is not numeric"
+        data, data_select = self.plot_params["data"]
+        n = data.selected_size(data_select)
+        nw = node.selected_size(select)
+        if n != nw:
+            return (
+                f"Cannot use {label} as weights: it has {nw} values but "
+                f"{selection_label(data.path, data_select)} has {n}"
+            )
+        return None
+
+    def set_weights_key(self, node, select=None):
+        """
+        Set the weights (a dataset or a column/field of one) for the plot.
+
+        Args:
+            node (h5forest.h5_forest.Node):
+                The node to use for the weights.
+            select (int or str):
+                The column of a 2D node or field of a compound node to
+                use, None for the whole dataset.
+        """
+        self.generation += 1
+        self.plot_params["weights"] = (node, select)
+        split_text = self.plot_text.split("\n")
+        split_text[5] = f"weights:     {selection_label(node.path, select)}"
+        self.plot_text = "\n".join(split_text)
+        return self.plot_text
+
     def compute_hist(self, text, use_chunks=False):
         """
         Compute the histogram.
@@ -837,8 +953,21 @@ class HistogramPlotter(Plotter):
 
         def run_in_thread():
             """Compute the histogram."""
-            # Unpack the node
+            # Unpack the node (and the weights, if any)
             node, select = self.plot_params["data"]
+            weights = self.plot_params.get("weights")
+            if weights is not None:
+                # The data may have been reselected since the weights were
+                problem = self.weights_problem(*weights)
+                if problem is not None:
+                    raise ValueError(problem)
+
+            def read_weights(hdf, rows):
+                """Read the weights for ``rows`` (NaN weights count as 0)."""
+                if weights is None:
+                    return None
+                w = hdf[weights[0].path][_index(rows, weights[1])]
+                return np.where(np.isnan(w), 0, w)
 
             # Split the text
             split_text = text.split("\n")
@@ -876,14 +1005,7 @@ class HistogramPlotter(Plotter):
                         f"{'zero' if x_min == 0 else 'negative'} values "
                         f"(min = {x_min})"
                     )
-                # Constant data would give zero-width bins, widen the range
-                if x_min == x_max:
-                    x_min, x_max = x_min / 2, x_max * 2
-                bins = np.logspace(np.log10(x_min), np.log10(x_max), nbins + 1)
-            else:
-                if x_min == x_max:
-                    x_min, x_max = x_min - 0.5, x_max + 0.5
-                bins = np.linspace(x_min, x_max, nbins + 1)
+            bins = _bin_edges(x_min, x_max, nbins, x_scale)
 
             # Use chunk preference to determine if we should load in chunks
             # Load all at once if:
@@ -895,9 +1017,10 @@ class HistogramPlotter(Plotter):
                 # Get the data all at once
                 with h5py.File(node.filepath, "r") as hdf:
                     data = hdf[node.path][_index(..., select)]
+                    w = read_weights(hdf, ...)
 
                 # Compute the histogram
-                hist, _ = np.histogram(data, bins=bins)
+                hist, _ = np.histogram(data, bins=bins, weights=w)
 
             else:
                 # Load in chunks - read the data chunk by chunk and add each
@@ -918,9 +1041,12 @@ class HistogramPlotter(Plotter):
                             # Get the chunk
                             chunk_data = data[slices]
 
-                            # Compute the histogram for the chunk
+                            # Compute the histogram for the chunk, weighting
+                            # by the same rows of the weights
                             chunk_density, _ = np.histogram(
-                                chunk_data, bins=bins
+                                chunk_data,
+                                bins=bins,
+                                weights=read_weights(hdf, slices[0]),
                             )
 
                             # Add it to the total
@@ -1042,7 +1168,8 @@ class HistogramPlotter(Plotter):
 
         # Set the labels
         self.ax.set_xlabel(x_label)
-        self.ax.set_ylabel("$N$")
+        weighted = "weights" in self.plot_params
+        self.ax.set_ylabel("Weighted count" if weighted else "$N$")
 
         # Set the scale with error handling
         try:

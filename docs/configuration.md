@@ -46,8 +46,8 @@ configuration:
 
 ### 2. Plotting
 
-The `plotting` section controls the default appearance of scatter plots and
-histograms, as well as saved figure output:
+The `plotting` section controls the default appearance of scatter plots,
+histograms and density maps, as well as saved figure output:
 
 ```yaml
 plotting:
@@ -79,6 +79,11 @@ plotting:
     line_width: null
     alpha: null
 
+  density:
+    bins: 100             # bins per axis
+    log_color: true       # false uses a linear colour scale
+    colormap: null        # null uses the matplotlib default
+
   save:
     dpi: 100
     bbox_inches: tight
@@ -87,7 +92,10 @@ plotting:
 Colors and line/marker styles accept values understood by `matplotlib`. A
 `null` value leaves that setting at the `matplotlib` default. Setting
 `scatter.line_style` to a line style connects the scatter points; `none`
-keeps the default markers-only rendering.
+keeps the default markers-only rendering. The `density` options style the
+2D density maps drawn with **`D`** in
+[Plotting Mode](modes/plotting.md#density-maps); `colormap` accepts any
+`matplotlib` colormap name, such as `viridis` or `magma`.
 
 h5forest validates plotting option types and ranges when it starts. Invalid
 values produce a warning and fall back to the packaged default; matplotlib
@@ -97,8 +105,8 @@ If the config file cannot be parsed at all, h5forest moves it to
 `~/.h5forest/config.yaml.bak`, writes a fresh default config and shows a
 warning in the message box, so you can fix your edits and copy them back.
 
-The scatter marker and histogram bin count initialize their respective TUI
-configuration panels and can still be changed for an individual plot. The
+The scatter marker, histogram bin count and density bin count initialize their
+respective TUI configuration panels and can still be changed for an individual plot. The
 remaining appearance settings are persistent defaults read when h5forest
 starts. Restart h5forest after changing the configuration file.
 
@@ -198,6 +206,7 @@ keymaps:
     reset: r
     show_plot: p
     save_plot: P
+    show_density: D
 
   # Histogram mode - histogram creation (press 'H' to enter)
   hist_mode:
@@ -205,6 +214,7 @@ keymaps:
     edit_config: e
     edit_entry: enter
     select_data: enter
+    select_weights: w
     edit_bins: b
     toggle_x_scale: x
     toggle_y_scale: y

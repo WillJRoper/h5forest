@@ -29,6 +29,7 @@ from h5forest.bindings.hist_funcs import (
     reset_hist,
     save_hist,
     select_data,
+    select_weights,
     toggle_x_scale,
     toggle_y_scale,
 )
@@ -61,6 +62,7 @@ from h5forest.bindings.plot_funcs import (
     edit_plot,
     edit_plot_entry,
     exit_edit_plot,
+    plot_density,
     plot_scatter,
     plot_toggle_x_scale,
     plot_toggle_y_scale,
@@ -406,6 +408,10 @@ class H5KeyBindings:
             "hist_mode",
             "select_data",
         )
+        self.select_weights_key = self.config.get_keymap(
+            "hist_mode",
+            "select_weights",
+        )
         self.edit_bins_key = self.config.get_keymap(
             "hist_mode",
             "edit_bins",
@@ -467,6 +473,10 @@ class H5KeyBindings:
         self.save_plot_key = self.config.get_keymap(
             "plot_mode",
             "save_plot",
+        )
+        self.show_density_key = self.config.get_keymap(
+            "plot_mode",
+            "show_density",
         )
 
         # ====== Define attributes to hold all the different labels ======
@@ -648,6 +658,9 @@ class H5KeyBindings:
         self.select_data_label = Label(
             f"{translate_key_label(self.select_data_key)} → Select Data"
         )
+        self.select_weights_label = Label(
+            f"{translate_key_label(self.select_weights_key)} → Select Weights"
+        )
         self.edit_bins_label = Label(
             f"{translate_key_label(self.edit_bins_key)} → Edit Bins"
         )
@@ -699,6 +712,9 @@ class H5KeyBindings:
         )
         self.save_plot_label = Label(
             f"{translate_key_label(self.save_plot_key)} → Save Plot"
+        )
+        self.show_density_label = Label(
+            f"{translate_key_label(self.show_density_key)} → Show Density"
         )
 
         # ========== Define all the filters we will need ==========
@@ -1178,6 +1194,11 @@ class H5KeyBindings:
             self.filter_hist_mode_tree_focused,
         )
         self.bind_function(
+            self.select_weights_key,
+            select_weights,
+            self.filter_hist_mode_tree_focused,
+        )
+        self.bind_function(
             self.edit_bins_key,
             edit_bins,
             self.filter_hist_mode,
@@ -1259,6 +1280,11 @@ class H5KeyBindings:
         self.bind_function(
             self.save_plot_key,
             save_scatter,
+            self.filter_have_plot_data,
+        )
+        self.bind_function(
+            self.show_density_key,
+            plot_density,
             self.filter_have_plot_data,
         )
         self.bind_function(
@@ -1380,6 +1406,7 @@ class H5KeyBindings:
             if self.filter_hist_mode_tree_focused():
                 hotkeys.append(self.edit_config_label)
                 hotkeys.append(self.select_data_label)
+                hotkeys.append(self.select_weights_label)
             if self.filter_hist_mode_hist_focused():
                 hotkeys.append(self.edit_entry_label)
                 hotkeys.append(self.exit_edit_label)
@@ -1406,6 +1433,7 @@ class H5KeyBindings:
             if self.filter_have_plot_data():
                 hotkeys.append(self.show_plot_label)
                 hotkeys.append(self.save_plot_label)
+                hotkeys.append(self.show_density_label)
 
         # Show how to close the message box while a message is visible
         if self.filter_message_shown():
@@ -1498,11 +1526,13 @@ class H5KeyBindings:
                 self.reset_plot_label,
                 self.show_plot_label,
                 self.save_plot_label,
+                self.show_density_label,
             ],
             "Histogram": [
                 self.edit_config_label,
                 self.edit_entry_label,
                 self.select_data_label,
+                self.select_weights_label,
                 self.edit_bins_label,
                 self.toggle_x_scale_label,
                 self.toggle_y_scale_label,

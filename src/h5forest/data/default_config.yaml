@@ -55,6 +55,15 @@ plotting:
     line_width: null
     alpha: null
 
+  # 2D density maps (D in plot mode)
+  density:
+    # Bins per axis (editable in the plot panel)
+    bins: 100
+    # Log colour scale; false uses a linear one
+    log_color: true
+    # A matplotlib colormap name; null uses the matplotlib default
+    colormap: null
+
   save:
     dpi: 100
     bbox_inches: tight
@@ -155,6 +164,7 @@ keymaps:
     reset: r
     show_plot: p
     save_plot: P
+    show_density: D
 
   # Histogram mode - histogram creation (press 'H' to enter)
   hist_mode:
@@ -162,6 +172,7 @@ keymaps:
     edit_config: e
     edit_entry: enter
     select_data: enter
+    select_weights: w
     edit_bins: b
     toggle_x_scale: x
     toggle_y_scale: y

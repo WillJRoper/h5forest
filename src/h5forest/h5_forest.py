@@ -215,7 +215,13 @@ class H5Forest:
         # also means plotting.py never needs to know where config files live.
         plotting_config = {
             section: self.config.get_plotting_options(section)
-            for section in ("figure", "scatter", "histogram", "save")
+            for section in (
+                "figure",
+                "scatter",
+                "histogram",
+                "density",
+                "save",
+            )
         }
         self.scatter_plotter = ScatterPlotter(plotting_config)
         self.histogram_plotter = HistogramPlotter(plotting_config)
