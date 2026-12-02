@@ -1358,6 +1358,19 @@ class TestH5ForestMain:
                 # Verify run was called
                 mock_run.assert_called_once()
 
+    def test_module_runs_main(self):
+        """``python -m h5forest.h5_forest`` runs the command line entry."""
+        import runpy
+        import warnings
+
+        with patch("sys.argv", ["h5forest", "--version"]):
+            with warnings.catch_warnings():
+                # runpy warns that the module is already imported
+                warnings.simplefilter("ignore", RuntimeWarning)
+                with pytest.raises(SystemExit) as exc_info:
+                    runpy.run_module("h5forest.h5_forest", run_name="__main__")
+        assert exc_info.value.code == 0
+
 
 class TestH5ForestIntegration:
     """Integration tests for H5Forest."""

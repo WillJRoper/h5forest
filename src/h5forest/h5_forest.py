@@ -1422,3 +1422,7 @@ def main():
 
     # Lets get going!
     app.run()
+
+
+if __name__ == "__main__":
+    main()
