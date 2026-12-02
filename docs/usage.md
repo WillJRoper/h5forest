@@ -183,7 +183,7 @@ For large datasets, statistics can be computed in chunks with a progress bar:
 Min/Max ████████████████████████████████ 100%
 ```
 
-`h5forest` will prompt you and ask whether chunking should be used. If you want to avoid this prompt you can set `configuration:always_chunk: true` in your config file.
+For a chunked dataset of at least `configuration.large_dataset_gb` (1 GB by default), `h5forest` asks whether to process it chunk by chunk or load it all at once. Smaller datasets fit comfortably in memory, so they are loaded in one go without asking. Set `large_dataset_gb` to change the threshold, or `configuration.always_chunk: true` to always process chunk by chunk without asking.
 
 This approach:
 

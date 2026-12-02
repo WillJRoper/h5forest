@@ -235,6 +235,7 @@ class ConfigManager:
         # Validate after load/merge.
         self._validate_config()
         self._validate_cursor_style()
+        self._validate_large_dataset_gb()
 
     @staticmethod
     def _drop_obsolete_keymaps(target: Any, reference: Any) -> bool:
@@ -374,6 +375,18 @@ class ConfigManager:
                 f"using {default!r}."
             )
             section["cursor_style"] = default
+
+    def _validate_large_dataset_gb(self) -> None:
+        """Reset a non-numeric or negative threshold to the default."""
+        section = self._config["configuration"]
+        value = section.get("large_dataset_gb")
+        default = self._defaults_plain["configuration"]["large_dataset_gb"]
+        if not self._is_number(value) or value < 0:
+            warnings.warn(
+                f"Invalid configuration.large_dataset_gb {value!r}; "
+                f"using {default!r}."
+            )
+            section["large_dataset_gb"] = default
 
     @error_handler
     def get(self, key_path: str, default: Any = None) -> Any:
@@ -677,6 +690,10 @@ class ConfigManager:
             bool: True if datasets should always be chunked; False otherwise.
         """
         return bool(self.get("configuration.always_chunk", False))
+
+    def large_dataset_gb(self) -> float:
+        """Return the size (GB) from which a dataset counts as large."""
+        return self.get("configuration.large_dataset_gb", 1.0)
 
     def cursor_style(self) -> str:
         """Return the prompt_toolkit style string for the cursor row."""

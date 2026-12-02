@@ -831,6 +831,28 @@ class TestConfigErrorHandling:
         assert saved["keymaps"]["window_mode"]["leader"] == "w"
         assert "old_mode" not in saved["keymaps"]
 
+    @pytest.mark.parametrize(
+        "value, expected, warns",
+        [
+            (2.5, 2.5, False),
+            (0, 0, False),
+            (-1, 1.0, True),
+            ("big", 1.0, True),
+        ],
+    )
+    def test_large_dataset_gb(self, mock_home_dir, value, expected, warns):
+        """A valid threshold is kept; a bad one falls back with a warning."""
+        config_path = mock_home_dir / ".h5forest" / "config.yaml"
+        with open(config_path, "w") as f:
+            yaml.dump({"configuration": {"large_dataset_gb": value}}, f)
+
+        with warnings.catch_warnings(record=True) as w:
+            warnings.simplefilter("always")
+            config = ConfigManager()
+
+        assert config.large_dataset_gb() == expected
+        assert any("large_dataset_gb" in str(x.message) for x in w) is warns
+
     def test_non_mapping_keymaps_left_alone(self):
         """Pruning skips keymaps (or a mode) that are not mappings."""
         assert not ConfigManager._drop_obsolete_keymaps(

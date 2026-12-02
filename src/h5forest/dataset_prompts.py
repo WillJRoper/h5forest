@@ -1,14 +1,12 @@
 """Module for handling user prompts when interacting with datasets.
 
 This module provides an abstraction for prompting users before performing
-operations on chunked or large datasets. It ensures users are aware of
-the implications of their actions and can make informed decisions.
+operations on large datasets. Only datasets at least
+``configuration.large_dataset_gb`` in size prompt: smaller ones fit in
+memory, so they are simply loaded in one go.
 """
 
 import math
-
-# Datasets bigger than this (uncompressed) need confirmation to load at once
-LARGE_DATASET_GB = 1.0
 
 
 def _size_gb(nodes):
@@ -84,9 +82,11 @@ def prompt_for_chunking_preference(app, nodes, operation_callback):
             Function to call with signature: operation_callback(use_chunks)
             where use_chunks is True to use chunked processing.
     """
+    chunked = [node for node in nodes if node.is_chunked]
     if app.config.always_chunk_datasets():
         operation_callback(use_chunks=True)
-    elif not any(node.is_chunked for node in nodes):
+    elif _size_gb(chunked) < app.config.large_dataset_gb():
+        # Nothing chunked, or small enough to read in one go
         operation_callback(use_chunks=False)
     else:
         _ask_chunking(
@@ -103,8 +103,9 @@ def prompt_for_dataset_operation(
     """
     Prompt workflow before computing statistics on a dataset.
 
-    Chunked datasets ask whether to process chunk by chunk. Loading a large
-    dataset all at once (chunked or not) asks for confirmation first.
+    Large chunked datasets ask whether to process chunk by chunk (or load
+    everything at once), large unchunked datasets ask before loading.
+    Datasets smaller than ``configuration.large_dataset_gb`` never prompt.
 
     Args:
         app (H5Forest):
@@ -124,7 +125,7 @@ def prompt_for_dataset_operation(
     def load_all():
         """Confirm before reading a large dataset into memory."""
         size = _size_gb([node])
-        if size < LARGE_DATASET_GB:
+        if size < app.config.large_dataset_gb():
             operation_callback(use_chunks=False)
             return
 
@@ -147,15 +148,14 @@ def prompt_for_dataset_operation(
             abort,
         )
 
-    if not node.is_chunked:
+    if not node.is_chunked or _size_gb([node]) < app.config.large_dataset_gb():
         load_all()
         return
 
-    def on_choice(use_chunks):
-        """Run the operation chunk by chunk, or check before loading it all."""
-        if use_chunks:
-            operation_callback(use_chunks=True)
-        else:
-            load_all()
-
-    _ask_chunking(app, [node], on_choice, return_to_normal)
+    # The chunking questions already confirm loading it all at once
+    _ask_chunking(
+        app,
+        [node],
+        lambda use_chunks: operation_callback(use_chunks=use_chunks),
+        return_to_normal,
+    )

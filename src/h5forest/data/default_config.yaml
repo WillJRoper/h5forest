@@ -15,9 +15,14 @@ configuration:
   # When enabled, vim navigation keys are reserved and cannot be remapped
   vim_mode: false
 
-  # Should we always chunk large datasets when possible? Default is false which
-  # prompts the user each time a large dataset is accessed to ask for
-  # confirmation of loading/processing chunk by chunk.
+  # Datasets at least this big (in GB, uncompressed) are "large": h5forest
+  # asks whether to process a large chunked dataset chunk by chunk, and asks
+  # before loading a large unchunked one into memory. Smaller datasets are
+  # simply loaded in one go.
+  large_dataset_gb: 1.0
+
+  # Always process chunked datasets chunk by chunk, without asking? Default is
+  # false, which asks for large chunked datasets (see large_dataset_gb).
   always_chunk: false
 
   # How the row under the cursor is highlighted. Any prompt_toolkit style

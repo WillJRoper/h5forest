@@ -303,6 +303,7 @@ def add_config_mock(mock_app):
     )
     mock_app.config.is_vim_mode_enabled = MagicMock(return_value=False)
     mock_app.config.always_chunk_datasets = MagicMock(return_value=False)
+    mock_app.config.large_dataset_gb = MagicMock(return_value=1.0)
 
     # State a MagicMock would otherwise report as truthy
     mock_app.flag_in_prompt = False
