@@ -7,11 +7,18 @@ The functions in this module should not be called directly, but are
 intended to be used by the main application.
 """
 
+import json
+import os
 import threading
 
-from h5forest.bindings.utils import prompt_column
+import h5py
+import numpy as np
+
+from h5forest.bindings.normal_funcs import copy_and_report
+from h5forest.bindings.utils import _is_numeric, prompt_select
 from h5forest.dataset_prompts import prompt_for_dataset_operation
 from h5forest.errors import error_handler
+from h5forest.node import selection_label
 from h5forest.utils import parse_index
 
 
@@ -138,10 +145,11 @@ def _leave_dataset_mode(app):
 def _run_statistic(compute, describe):
     """Compute a statistic of the dataset under the cursor in the background.
 
-    For a 2D dataset the user is first asked which column to use.
+    The user is first asked for a column or field if needed (see
+    ``prompt_select``).
 
     Args:
-        compute (callable): Called as ``compute(node, use_chunks, column)``.
+        compute (callable): Called as ``compute(node, use_chunks, select)``.
         describe (callable): Turns the result into the message text.
     """
     # Avoid circular imports
@@ -158,13 +166,13 @@ def _run_statistic(compute, describe):
         app.print(f"{node.path} is not a Dataset")
         return
 
-    def run_operation(use_chunks, column=None):
+    def run_operation(use_chunks, select):
         """Run the computation after user confirmation."""
-        label = node.path if column is None else f"{node.path}[:, {column}]"
+        label = selection_label(node.path, select)
 
         @error_handler
         def run_in_thread():
-            result = compute(node, use_chunks, column)
+            result = compute(node, use_chunks, select)
 
             # Leave dataset mode and report (both are routed to the UI
             # thread, in order)
@@ -174,24 +182,21 @@ def _run_statistic(compute, describe):
         # Start the operation in a new thread
         threading.Thread(target=run_in_thread, daemon=True).start()
 
-    # Prompt user if needed (column first for 2D), then run operation
-    if node.ndim == 2:
-        prompt_column(
-            app,
-            node,
-            lambda column: prompt_for_dataset_operation(
-                app, node, lambda use_chunks: run_operation(use_chunks, column)
-            ),
-        )
-    else:
-        prompt_for_dataset_operation(app, node, run_operation)
+    # Ask for a column/field if needed, then whether to read in chunks
+    prompt_select(
+        app,
+        node,
+        lambda select: prompt_for_dataset_operation(
+            app, node, lambda use_chunks: run_operation(use_chunks, select)
+        ),
+    )
 
 
 @error_handler
 def minimum_maximum(event):
     """Show the minimum and maximum values of a dataset."""
     _run_statistic(
-        lambda node, use_chunks, column: node.get_min_max(use_chunks, column),
+        lambda node, use_chunks, select: node.get_min_max(use_chunks, select),
         lambda r: f"Minimum = {r[0]},  Maximum = {r[1]}",
     )
 
@@ -200,7 +205,7 @@ def minimum_maximum(event):
 def mean(event):
     """Show the mean of a dataset."""
     _run_statistic(
-        lambda node, use_chunks, column: node.get_mean(use_chunks, column),
+        lambda node, use_chunks, select: node.get_mean(use_chunks, select),
         lambda r: f"Mean = {r}",
     )
 
@@ -209,7 +214,7 @@ def mean(event):
 def std(event):
     """Show the standard deviation of a dataset."""
     _run_statistic(
-        lambda node, use_chunks, column: node.get_std(use_chunks, column),
+        lambda node, use_chunks, select: node.get_std(use_chunks, select),
         lambda r: f"Standard Deviation = {r}",
     )
 
@@ -232,8 +237,111 @@ def _describe_summary(s):
 def summary(event):
     """Show summary statistics of a dataset (one pass over the data)."""
     _run_statistic(
-        lambda node, use_chunks, column: node.get_summary(
-            use_chunks=use_chunks, column=column
+        lambda node, use_chunks, select: node.get_summary(
+            use_chunks=use_chunks, select=select
         ),
         _describe_summary,
     )
+
+
+# Refuse exports bigger than this: the selection is held in memory to write
+EXPORT_LIMIT = 1024**3
+
+
+def _write_selection(app, node, index):
+    """Write ``node[index]`` to the path the user just typed."""
+    # normpath: ~ expands with / even on Windows, so tidy the separators
+    path = os.path.normpath(os.path.expanduser(app.user_input.strip()))
+    ext = os.path.splitext(path)[1].lower()
+    ndim = len(np.broadcast_to(0, node.shape)[index].shape)
+    if ext not in (".npy", ".csv", ".txt"):
+        app.print(f"Cannot export to {path}: use .npy, .csv or .txt")
+    elif ext != ".npy" and (
+        node.dtype.names or not _is_numeric(node.dtype) or ndim not in (1, 2)
+    ):
+        app.print(
+            f"Cannot write {node.path} ({ndim}D {node.datatype}) as text: "
+            "only 1D/2D numeric selections, use .npy instead"
+        )
+    else:
+        # ponytail: read and written on the UI thread, bounded by
+        # EXPORT_LIMIT; move to a worker if big exports feel sluggish
+        with h5py.File(node.filepath, "r") as hdf:
+            data = hdf[node.path][index]
+        if ext == ".npy":
+            np.save(path, data)
+        else:
+            np.savetxt(path, data, delimiter="," if ext == ".csv" else " ")
+        app.print(f"Exported {np.size(data)} values to {path}")
+    app.return_to_normal_mode()
+
+
+@error_handler
+def export_values(event):
+    """Write (a selection of) the dataset under the cursor to a file."""
+    # Avoid circular imports
+    from h5forest.h5_forest import H5Forest
+
+    app = H5Forest()
+    node = app.tree.get_current_node(app.current_row)
+    if node.is_group:
+        app.print(f"{node.path} is not a Dataset")
+        return
+
+    def index_callback():
+        """Check the selection, then ask where to write it."""
+        text = app.user_input.strip()
+        try:
+            index = parse_index(text, node.shape) if text else ()
+        except ValueError as e:
+            app.print(f"Invalid index ({text}): {e}")
+            app.return_to_normal_mode()
+            return
+
+        # Size the selection on a zero-stride view without reading anything
+        count = np.broadcast_to(0, node.shape)[index].size
+        nbytes = count * node.dtype.itemsize
+        if nbytes > EXPORT_LIMIT:
+            app.print(
+                f"Selection is {nbytes / 1024**3:.1f} GB, over the "
+                f"{EXPORT_LIMIT / 1024**3:.0f} GB export limit: "
+                "select fewer values"
+            )
+            app.return_to_normal_mode()
+            return
+
+        app.input(
+            "Export to (.npy, .csv or .txt):",
+            lambda: _write_selection(app, node, index),
+            mini_buffer_text=os.path.join(os.getcwd(), f"{node.name}.npy"),
+        )
+
+    app.input(
+        "Index to export, e.g. [100:200, 0] (empty for everything):",
+        index_callback,
+    )
+
+
+@error_handler
+def copy_snippet(event):
+    """Copy an h5py snippet reading the dataset under the cursor."""
+    # Avoid circular imports
+    from h5forest.h5_forest import H5Forest
+
+    app = H5Forest()
+    node = app.tree.get_current_node(app.current_row)
+    if node.is_group:
+        app.print(f"{node.path} is not a Dataset")
+        return
+
+    # json.dumps quotes and escapes (e.g. Windows backslashes) validly for
+    # Python too
+    key = "/" + node.path.lstrip("/")
+    path = json.dumps(os.path.abspath(node.filepath))
+    snippet = (
+        "import h5py\n"
+        f'with h5py.File({path}, "r") as f:\n'
+        f"    data = f[{json.dumps(key)}][...]\n"
+    )
+    copy_and_report(app, snippet, event.app.output, f"a snippet for {key}")
+    app.return_to_normal_mode()

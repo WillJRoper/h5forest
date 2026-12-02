@@ -42,6 +42,8 @@ Omitted trailing axes are taken whole, as in numpy. Steps must be
 positive. Large selections are truncated to roughly 1000 values; the
 footer shows how many elements are displayed and which part was read.
 
+String datasets (fixed or variable length) are shown as decoded text.
+
 ### Statistical Analysis
 
 | Key     | Action             | Description                          |
@@ -61,6 +63,41 @@ For a 2D dataset these first prompt for a column (e.g. `1`) and compute the
 statistic over that column only; the result is labelled with it, e.g.
 `/path/to/dataset[:, 1]: Mean = 9.5`. Other dimensionalities use every value.
 
+For a compound (table) dataset they prompt for a field name instead (the
+metadata panel lists the fields and their types) and only that field is
+read, e.g. `/path/to/table["mass"]: Mean = 9.5`. Unknown or non-numeric
+fields are refused, as are string datasets.
+
+### Exporting and Reusing Data
+
+| Key     | Action       | Description                                          |
+| ------- | ------------ | ---------------------------------------------------- |
+| **`E`** | Export       | Write a selection to a `.npy`, `.csv` or `.txt` file |
+| **`C`** | Copy Snippet | Copy an h5py snippet that reads this dataset         |
+
+**`E`** first asks for an index (same syntax as **`V`**, leave it empty
+for the whole dataset), then for the output path, which defaults to
+`<current directory>/<dataset name>.npy` (`~` is expanded). The extension
+picks the format:
+
+- `.npy` writes the selection with `numpy.save`. Compound (table)
+  datasets are written as structured arrays.
+- `.csv` (comma separated) and `.txt` (space separated) use
+  `numpy.savetxt` and only accept 1D or 2D numeric selections.
+
+The selection is held in memory to be written, so selections over 1 GB
+are refused; export a slice instead. On success the message reads
+`Exported N values to <path>`.
+
+**`C`** copies a ready-to-paste snippet to the clipboard, e.g.
+
+```python
+import h5py
+
+with h5py.File("/abs/path/file.h5", "r") as f:
+    data = f["/group/dataset"][...]
+```
+
 ### Mode Control
 
 | Key     | Action            | Description           |
@@ -71,5 +108,5 @@ statistic over that column only; the result is labelled with it, e.g.
 
 - Only available when a dataset is selected (not a group)
 - Large datasets display progress bars during computations
-- Statistical operations require numeric data types
+- Statistical operations require numeric data (or a numeric field)
 - Values panel appears on the right side of the screen

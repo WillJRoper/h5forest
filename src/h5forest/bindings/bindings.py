@@ -11,6 +11,8 @@ from prompt_toolkit.widgets import Label
 
 from h5forest.bindings.dataset_funcs import (
     close_values,
+    copy_snippet,
+    export_values,
     mean,
     minimum_maximum,
     show_values,
@@ -101,6 +103,7 @@ from h5forest.bindings.window_funcs import (
     reset_panel_sizes,
     shrink_bottom_panel,
     shrink_right_panel,
+    toggle_info_row,
 )
 from h5forest.utils import DynamicLabelLayout
 
@@ -265,6 +268,14 @@ class H5KeyBindings:
             "dataset_mode",
             "summary",
         )
+        self.export_key = self.config.get_keymap(
+            "dataset_mode",
+            "export",
+        )
+        self.copy_snippet_key = self.config.get_keymap(
+            "dataset_mode",
+            "copy_snippet",
+        )
 
         # Search mode keys
         self.accept_search_key = self.config.get_keymap(
@@ -320,6 +331,10 @@ class H5KeyBindings:
         self.reset_sizes_key = self.config.get_keymap(
             "window_mode",
             "reset_sizes",
+        )
+        self.toggle_info_key = self.config.get_keymap(
+            "window_mode",
+            "toggle_info",
         )
 
         # Pane navigation keys (focus pane N, cycle through panes)
@@ -556,6 +571,12 @@ class H5KeyBindings:
         self.summary_label = Label(
             f"{translate_key_label(self.summary_key)} → Get Summary"
         )
+        self.export_label = Label(
+            f"{translate_key_label(self.export_key)} → Export Values"
+        )
+        self.copy_snippet_label = Label(
+            f"{translate_key_label(self.copy_snippet_key)} → Copy h5py Snippet"
+        )
 
         # Search mode labels
         self.accept_search_label = Label(
@@ -592,6 +613,9 @@ class H5KeyBindings:
         )
         self.reset_sizes_label = Label(
             f"{translate_key_label(self.reset_sizes_key)} → Reset Sizes"
+        )
+        self.toggle_info_label = Label(
+            f"{translate_key_label(self.toggle_info_key)} → Hide/Show Info"
         )
 
         # Pane navigation label
@@ -1013,6 +1037,16 @@ class H5KeyBindings:
             summary,
             self.filter_dataset_mode,
         )
+        self.bind_function(
+            self.export_key,
+            export_values,
+            self.filter_dataset_mode,
+        )
+        self.bind_function(
+            self.copy_snippet_key,
+            copy_snippet,
+            self.filter_dataset_mode,
+        )
 
     def _init_search_bindings(self):
         """Initialize search mode keybindings."""
@@ -1069,6 +1103,7 @@ class H5KeyBindings:
             (self.grow_height_key, grow_bottom_panel),
             (self.shrink_height_key, shrink_bottom_panel),
             (self.reset_sizes_key, reset_panel_sizes),
+            (self.toggle_info_key, toggle_info_row),
         ):
             self.bind_function(key, func, self.filter_window_mode)
 
@@ -1339,6 +1374,8 @@ class H5KeyBindings:
             hotkeys.append(self.mean_label)
             hotkeys.append(self.std_label)
             hotkeys.append(self.summary_label)
+            hotkeys.append(self.export_label)
+            hotkeys.append(self.copy_snippet_label)
 
         # Show the search mode keys if in search mode
         if self.filter_search_mode():
@@ -1354,6 +1391,7 @@ class H5KeyBindings:
             hotkeys.append(self.resize_width_label)
             hotkeys.append(self.resize_height_label)
             hotkeys.append(self.reset_sizes_label)
+            hotkeys.append(self.toggle_info_label)
 
         # Show the jump mode keys if in jump mode
         if self.filter_jump_mode():
@@ -1434,7 +1472,10 @@ class H5KeyBindings:
                 self.plotting_mode_label,
                 self.search_label,
                 self.restore_tree_label,
+                self.match_step_label,
                 self.copy_key_label,
+                self.mark_label,
+                self.panes_label,
                 self.expand_attrs_label,
                 self.dismiss_message_label,
                 self.help_label,
@@ -1451,6 +1492,7 @@ class H5KeyBindings:
                 self.goto_parent_label,
                 f"{k(self.next_sibling_key)} → Go to Next Sibling",
                 self.jump_to_key_label,
+                self.goto_back_forward_label,
             ],
             "Dataset": [
                 self.view_values_label,
@@ -1459,6 +1501,9 @@ class H5KeyBindings:
                 self.min_max_label,
                 self.mean_label,
                 self.std_label,
+                self.summary_label,
+                self.export_label,
+                self.copy_snippet_label,
             ],
             "Window": [
                 self.focus_tree_label,
@@ -1466,6 +1511,10 @@ class H5KeyBindings:
                 self.focus_values_label,
                 self.focus_plot_label,
                 self.focus_hist_label,
+                self.resize_width_label,
+                self.resize_height_label,
+                self.reset_sizes_label,
+                self.toggle_info_label,
             ],
             "Plot": [
                 self.edit_plot_config_label,

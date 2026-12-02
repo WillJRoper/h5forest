@@ -2482,6 +2482,28 @@ class TestWeightedHistogram:
         )
         np.testing.assert_allclose(plotter.hist, expected)
 
+    @pytest.mark.parametrize("use_chunks", [False, True])
+    def test_weights_from_compound_field(self, tmp_path, use_chunks):
+        """A numeric field of a compound dataset weights each value; a
+        non-numeric field is refused."""
+        data = np.arange(6.0)
+        table = np.zeros(6, dtype=[("mass", "f8"), ("name", "S4")])
+        table["mass"] = np.linspace(1.0, 6.0, 6)
+        nodes = self._nodes(tmp_path, d=data, t=table)
+        plotter = HistogramPlotter()
+        plotter.set_data_key(nodes["d"])
+        assert plotter.weights_problem(nodes["t"], "name") == (
+            'Cannot use //t["name"] as weights: it is not numeric'
+        )
+        assert plotter.weights_problem(nodes["t"], "mass") is None
+        text = plotter.set_weights_key(nodes["t"], "mass")
+        assert text.split("\n")[5] == 'weights:     //t["mass"]'
+        self._compute(plotter, use_chunks)
+        expected, _ = np.histogram(
+            data, bins=plotter.bin_edges, weights=table["mass"]
+        )
+        np.testing.assert_allclose(plotter.hist, expected)
+
     def test_panel_row_and_reset(self, tmp_path):
         """The weights row starts empty, shows the path, reset clears it."""
         nodes = self._nodes(tmp_path, d=np.arange(5.0), w=np.ones(5))

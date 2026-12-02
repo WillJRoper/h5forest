@@ -237,34 +237,70 @@ def edit_panel_entry(app, plotter, content):
 
 
 def select_dataset(app, assign, content, then=None):
-    """Assign the dataset under the cursor via ``assign(node[, column])``.
+    """Assign the dataset under the cursor via ``assign(node, select)``.
 
-    A 1D dataset is assigned straight away. For a 2D dataset the user is
-    asked which column to use. Anything else is refused. ``then`` (if
-    given) is called once something has been assigned.
+    A 1D dataset is assigned whole, for a 2D dataset the user picks a
+    column and for a 1D compound dataset a field (see ``prompt_select``).
+    Anything else is refused. ``then`` (if given) is called once something
+    has been assigned.
     """
     node = app.tree.get_current_node(app.current_row)
     if node.is_group:
         app.print(f"{node.path} is not a Dataset")
         return
-
-    def done(*column):
-        # Data ranges are computed asynchronously in the background
-        content.text = assign(node, *column)
-        if then is not None:
-            then()
-
-    if node.ndim == 1:
-        done()
-        return
-    if node.ndim != 2:
+    if node.ndim != 1 and (node.ndim != 2 or node.dtype.names):
         app.print(
             f"{node.path} is {node.ndim}D: only 1D datasets or a column "
             "of a 2D dataset can be selected"
         )
         return
 
-    prompt_column(app, node, done)
+    def done(select):
+        # Data ranges are computed asynchronously in the background
+        content.text = assign(node, select)
+        if then is not None:
+            then()
+
+    prompt_select(app, node, done)
+
+
+def _is_numeric(dtype):
+    """Return whether values of ``dtype`` can be used in statistics/plots."""
+    return dtype.kind in "biufc"
+
+
+def prompt_select(app, node, done):
+    """Ask which part of the dataset ``node`` to use, then ``done(select)``.
+
+    A compound dataset needs a field name, a 2D dataset a column index and
+    anything else is used whole (``select`` is None). Non-numeric data and
+    invalid answers are refused with a message.
+    """
+    fields = node.dtype.names
+    if fields is None:
+        if not _is_numeric(node.dtype):
+            app.print(f"{node.path} is not numeric ({node.datatype})")
+        elif node.ndim == 2:
+            prompt_column(app, node, done)
+        else:
+            done(None)
+        return
+
+    def field_callback():
+        """Pass on the chosen field, refusing unknown or non-numeric ones."""
+        name = app.user_input.strip()
+        if name not in fields:
+            app.print(
+                f"Invalid field '{name}': expected one of {', '.join(fields)}"
+            )
+        elif not _is_numeric(node.dtype[name]):
+            app.print(
+                f'{node.path}["{name}"] is not numeric ({node.dtype[name]})'
+            )
+        else:
+            done(name)
+
+    app.input(f"Field of {node.path} ({', '.join(fields)}):", field_callback)
 
 
 def prompt_column(app, node, done):

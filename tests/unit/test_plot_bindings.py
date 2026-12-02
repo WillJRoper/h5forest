@@ -137,6 +137,8 @@ class TestPlotBindings:
         # Create a dataset node
         node = MagicMock()
         node.is_group = False
+        node.dtype.names = None  # not compound
+        node.dtype.kind = "f"
         node.ndim = 1
         mock_app.tree.get_current_node = MagicMock(return_value=node)
 
@@ -152,7 +154,7 @@ class TestPlotBindings:
         handler(mock_event)
 
         # Verify set_x_key was called
-        mock_app.scatter_plotter.set_x_key.assert_called_once_with(node)
+        mock_app.scatter_plotter.set_x_key.assert_called_once_with(node, None)
 
         # Verify plot content was updated
         assert mock_app.plot_content.text == "x-axis text"
@@ -196,6 +198,8 @@ class TestPlotBindings:
         # Create a dataset node
         node = MagicMock()
         node.is_group = False
+        node.dtype.names = None  # not compound
+        node.dtype.kind = "f"
         node.ndim = 1
         mock_app.tree.get_current_node = MagicMock(return_value=node)
 
@@ -211,7 +215,7 @@ class TestPlotBindings:
         handler(mock_event)
 
         # Verify set_y_key was called
-        mock_app.scatter_plotter.set_y_key.assert_called_once_with(node)
+        mock_app.scatter_plotter.set_y_key.assert_called_once_with(node, None)
 
         # Verify plot content was updated
         assert mock_app.plot_content.text == "y-axis text"

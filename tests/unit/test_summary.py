@@ -138,7 +138,7 @@ def test_describe_marks_approximate_percentiles():
 @patch("h5forest.h5_forest.H5Forest")
 def test_summary_binding_prints_summary(forest, prompt, thread):
     app = forest.return_value
-    node = MagicMock(is_group=False, path="/d", ndim=1)
+    node = MagicMock(is_group=False, path="/d", ndim=1, dtype=np.dtype("f8"))
     node.get_summary.return_value = {
         "count": 3,
         "nan": 0,
@@ -160,7 +160,7 @@ def test_summary_binding_prints_summary(forest, prompt, thread):
     summary(MagicMock())
     thread.call_args[1]["target"]()
 
-    node.get_summary.assert_called_once_with(use_chunks=True, column=None)
+    node.get_summary.assert_called_once_with(use_chunks=True, select=None)
     message = app.print.call_args[0][0]
     assert message.startswith("/d: 3 values\n")
     assert "Median = 2.0" in message
@@ -181,6 +181,6 @@ def test_summary_of_one_column(tmp_path, chunks):
         node = Node("d", hdf["d"], str(path), parent=root)
 
     with patch("h5forest.node.ProgressBar"):
-        s = node.get_summary(column=1)
+        s = node.get_summary(select=1)
     assert s["count"] == 10
     assert s["min"] == s["max"] == s["median"] == 7.0

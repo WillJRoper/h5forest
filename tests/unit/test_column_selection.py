@@ -45,7 +45,7 @@ def _nodes(path):
 
 def test_chunk_slices_select_only_the_column():
     """With a column, chunks run over rows and pick just that column."""
-    got = list(chunk_slices((7, 5), (3, 2), column=4))
+    got = list(chunk_slices((7, 5), (3, 2), select=4))
     assert got == [
         (slice(0, 3), 4),
         (slice(3, 6), 4),
@@ -57,7 +57,7 @@ def test_chunk_slices_select_only_the_column():
 @pytest.mark.parametrize("use_chunks", [False, True])
 def test_min_max_uses_only_the_column(tmp_path, chunks, use_chunks, forest):
     node = _nodes(_file(tmp_path, chunks))["table"]
-    assert node.get_min_max(use_chunks=use_chunks, column=1) == (0.0, 19.0)
+    assert node.get_min_max(use_chunks=use_chunks, select=1) == (0.0, 19.0)
 
 
 @pytest.mark.parametrize("chunks", [None, (4, 3)])
@@ -233,9 +233,9 @@ def test_mean_and_std_use_only_the_column(
     tmp_path, chunks, use_chunks, forest
 ):
     node = _nodes(_file(tmp_path, chunks))["table"]
-    assert node.get_mean(use_chunks=use_chunks, column=1) == 9.5
+    assert node.get_mean(use_chunks=use_chunks, select=1) == 9.5
     assert np.isclose(
-        node.get_std(use_chunks=use_chunks, column=1), DATA[:, 1].std()
+        node.get_std(use_chunks=use_chunks, select=1), DATA[:, 1].std()
     )
 
 

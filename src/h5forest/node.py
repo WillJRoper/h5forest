@@ -51,25 +51,36 @@ def _share_count(shape, max_count):
     return takes
 
 
-def chunk_slices(shape, chunks, column=None):
+def chunk_slices(shape, chunks, select=None):
     """Yield a tuple of slices selecting each chunk of a dataset in turn.
 
     Args:
         shape (tuple): The shape of the dataset.
         chunks (tuple): The chunk shape of the dataset.
-        column (int): Only select this column of a 2D dataset, chunk by
-            chunk of rows, so other columns are never loaded.
+        select (int or str): Only select this column (int) of a 2D
+            dataset, chunk by chunk of rows, or this field (str) of a
+            compound dataset, so the rest of the data is never loaded.
     """
-    if column is not None:
+    if isinstance(select, int):
         for (rows,) in chunk_slices(shape[:1], chunks[:1]):
-            yield rows, column
+            yield rows, select
         return
     counts = [-(-s // c) for s, c in zip(shape, chunks)]
     for index in np.ndindex(*counts):
-        yield tuple(
+        slices = tuple(
             slice(i * c, min((i + 1) * c, s))
             for i, c, s in zip(index, chunks, shape)
         )
+        yield slices if select is None else slices + (select,)
+
+
+def selection_label(path, select=None):
+    """Name a selection: the path plus the column or field, if any."""
+    if select is None:
+        return path
+    if isinstance(select, int):
+        return f"{path}[:, {select}]"
+    return f'{path}["{select}"]'
 
 
 try:
@@ -216,6 +227,7 @@ class Node:
         if self.is_dataset:
             self.shape = obj.shape
             self.size = obj.size
+            self.dtype = obj.dtype
             self.datatype = str(obj.dtype)
             self.compression = obj.compression
             self.compression_opts = obj.compression_opts
@@ -227,6 +239,7 @@ class Node:
         else:
             self.shape = None
             self.size = None
+            self.dtype = None
             self.datatype = None
             self.compression = None
             self.compression_opts = None
@@ -403,7 +416,13 @@ class Node:
         else:
             # For a dataset we can get a bunch of metadata to display
             text += f"Shape:              {self.shape}\n"
-            text += f"Datatype:           {self.datatype}\n"
+            if self.dtype.names:
+                text += "Datatype:           compound\n"
+                text += "Fields:\n"
+                for name in self.dtype.names:
+                    text += f"  {name + ':':<18}{self.dtype[name]}\n"
+            else:
+                text += f"Datatype:           {self.datatype}\n"
             if self.nbytes < 1000:
                 text += f"Compressed Memory:  {self.nbytes} B\n"
             elif self.nbytes < 10**6:
@@ -419,6 +438,10 @@ class Node:
             if self.fillvalue is not None:
                 text += f"Fillvalue:          {self.fillvalue}\n"
         return text
+
+    def selected_size(self, select=None):
+        """Return how many values a selection (see ``chunk_slices``) has."""
+        return self.shape[0] if isinstance(select, int) else self.size
 
     def get_meta_text(self):
         """
@@ -499,6 +522,10 @@ class Node:
             with h5py.File(self.filepath, "r") as hdf:
                 dataset = hdf[self.path]
 
+                # Read strings as text rather than bytes (b'...')
+                if h5py.check_string_dtype(dataset.dtype):
+                    dataset = dataset.asstr(errors="replace")
+
                 # How many values roughly can we show maximally?
                 max_count = 1000
 
@@ -570,7 +597,7 @@ class Node:
                 return str(data_subset) + truncated
 
     @handle_plugins
-    def get_min_max(self, use_chunks=True, column=None):
+    def get_min_max(self, use_chunks=True, select=None):
         """
         Return the minimum and maximum values of the dataset.
 
@@ -584,8 +611,9 @@ class Node:
             use_chunks (bool):
                 Read chunk by chunk when the dataset is chunked. If False the
                 whole dataset is read at once.
-            column (int):
-                Only use this column of a 2D dataset.
+            select (int or str):
+                Only use this column of a 2D dataset (int) or this field
+                of a compound dataset (str).
 
         Returns:
             tuple:
@@ -602,7 +630,7 @@ class Node:
                 # Not chunking: read everything (``[()]`` also works for
                 # scalar datasets, unlike ``[:]``)
                 if not (use_chunks and self.is_chunked):
-                    arr = dataset[() if column is None else np.s_[:, column]]
+                    arr = dataset[() if select is None else (..., select)]
                     return np.nanmin(arr), np.nanmax(arr)
 
                 # OK, we have chunks, lets use them to avoid loading too
@@ -616,10 +644,10 @@ class Node:
                 max_val = None
 
                 # Loop over all possible chunks
-                total = self.size if column is None else self.shape[0]
+                total = self.selected_size(select)
                 with ProgressBar(total=total, description="Min/Max") as pb:
                     for slices in chunk_slices(
-                        self.shape, self.chunks, column
+                        self.shape, self.chunks, select
                     ):
                         # Read the chunk data
                         chunk_data = dataset[slices]
@@ -640,7 +668,7 @@ class Node:
                 return min_val, max_val
 
     @handle_plugins
-    def get_mean(self, use_chunks=True, column=None):
+    def get_mean(self, use_chunks=True, select=None):
         """
         Return the mean of the dataset values.
 
@@ -654,8 +682,9 @@ class Node:
             use_chunks (bool):
                 Read chunk by chunk when the dataset is chunked. If False the
                 whole dataset is read at once.
-            column (int):
-                Only use this column of a 2D dataset.
+            select (int or str):
+                Only use this column of a 2D dataset (int) or this field
+                of a compound dataset (str).
 
         Returns:
             float:
@@ -672,7 +701,7 @@ class Node:
                 # Not chunking: read everything (``[()]`` also works for
                 # scalar datasets, unlike ``[:]``)
                 if not (use_chunks and self.is_chunked):
-                    arr = dataset[() if column is None else np.s_[:, column]]
+                    arr = dataset[() if select is None else (..., select)]
                     return arr.mean()
 
                 # OK, we have chunks, lets use them to make sure we don't load
@@ -683,10 +712,10 @@ class Node:
                 val_sum = 0
 
                 # Loop over all possible chunks
-                total = self.size if column is None else self.shape[0]
+                total = self.selected_size(select)
                 with ProgressBar(total=total, description="Mean") as pb:
                     for slices in chunk_slices(
-                        self.shape, self.chunks, column
+                        self.shape, self.chunks, select
                     ):
                         # Read the chunk data
                         chunk_data = dataset[slices]
@@ -700,7 +729,7 @@ class Node:
                 return val_sum / total
 
     @handle_plugins
-    def get_std(self, use_chunks=True, column=None):
+    def get_std(self, use_chunks=True, select=None):
         """
         Return the standard deviation of the dataset values.
 
@@ -715,8 +744,9 @@ class Node:
             use_chunks (bool):
                 Read chunk by chunk when the dataset is chunked. If False the
                 whole dataset is read at once.
-            column (int):
-                Only use this column of a 2D dataset.
+            select (int or str):
+                Only use this column of a 2D dataset (int) or this field
+                of a compound dataset (str).
 
         Returns:
             float:
@@ -733,7 +763,7 @@ class Node:
                 # Not chunking: read everything (``[()]`` also works for
                 # scalar datasets, unlike ``[:]``)
                 if not (use_chunks and self.is_chunked):
-                    arr = dataset[() if column is None else np.s_[:, column]]
+                    arr = dataset[() if select is None else (..., select)]
                     return arr.std()
 
                 # OK, we have chunks, lets use them to make sure we don't load
@@ -747,10 +777,10 @@ class Node:
                 m2 = 0.0
 
                 # Loop over all possible chunks
-                n_values = self.size if column is None else self.shape[0]
+                n_values = self.selected_size(select)
                 with ProgressBar(total=n_values, description="StDev") as pb:
                     for slices in chunk_slices(
-                        self.shape, self.chunks, column
+                        self.shape, self.chunks, select
                     ):
                         # Chunks are never empty: empty datasets returned
                         # above
@@ -770,7 +800,7 @@ class Node:
                 return np.sqrt(m2 / count)
 
     @handle_plugins
-    def get_summary(self, use_chunks=True, column=None):
+    def get_summary(self, use_chunks=True, select=None):
         """
         Return summary statistics of the dataset from a single read pass.
 
@@ -783,8 +813,9 @@ class Node:
             use_chunks (bool):
                 Read chunk by chunk when the dataset is chunked. If False the
                 whole dataset is read at once.
-            column (int):
-                Only use this column of a 2D dataset.
+            select (int or str):
+                Only use this column of a 2D dataset (int) or this field
+                of a compound dataset (str).
 
         Returns:
             dict:
@@ -849,12 +880,12 @@ class Node:
             dataset = hdf[self.path]
             if not chunked:
                 # ``[()]`` also works for scalar datasets, unlike ``[:]``
-                add(dataset[() if column is None else np.s_[:, column]])
+                add(dataset[() if select is None else (..., select)])
             else:
-                total = self.size if column is None else self.shape[0]
+                total = self.selected_size(select)
                 with ProgressBar(total=total, description="Summary") as pb:
                     for slices in chunk_slices(
-                        self.shape, self.chunks, column
+                        self.shape, self.chunks, select
                     ):
                         chunk_data = dataset[slices]
                         add(chunk_data)

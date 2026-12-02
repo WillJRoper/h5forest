@@ -175,6 +175,7 @@ class H5Forest:
         self.flag_progress_bar = False
         self.flag_expanded_attrs = False
         self.flag_help_visible = False
+        self.flag_info_hidden = False
 
         # Pane sizes, adjusted from window mode
         self.right_panel_percent = DEFAULT_RIGHT_PANEL_PERCENT
@@ -908,7 +909,8 @@ class H5Forest:
                                 self.attrs_frame,
                             ],
                         ),
-                        filter=not_help,
+                        filter=not_help
+                        & Condition(lambda: not self.flag_info_hidden),
                     ),
                     self.help_frame,
                     self.hotkeys_frame,
@@ -1001,8 +1003,12 @@ class H5Forest:
             )
             return
 
-        # Store the current focus
+        # Remember where focus was, to return it when the prompt ends. A
+        # prompt opened from another prompt's callback would otherwise record
+        # the input line itself and leave focus stuck there afterwards
         current_focus = self.app.layout.current_window
+        if current_focus is self.mini_buffer_content.window:
+            current_focus = self.tree_content
 
         # Prepare to recieve an input
         self.user_input = None

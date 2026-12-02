@@ -64,6 +64,8 @@ From Normal Mode, press **`H`** to enter Histogram Mode.
 **Select Dataset** (**`Enter`**)
 
 - When focused on a dataset in the tree view, press **`Enter`** to select it
+- A 2D dataset asks for a column and a 1D compound (table) dataset for a
+  field name; non-numeric data is refused
 - Sets default binning, labels, and scales (linear x and y, configured bin count, key as x-label)
 - Displays configuration in the histogram panel
 
@@ -73,7 +75,8 @@ From Normal Mode, press **`H`** to enter Histogram Mode.
 
 - After selecting the data, move to another dataset and press **`w`** to
   weight each data value by the matching value of that dataset
-- As with the data, a 2D dataset asks which column to use
+- As with the data, a 2D dataset asks which column to use and a compound
+  dataset which field
 - The weights must be numeric and have as many values as the data,
   otherwise they are refused with a message saying why
 - The `weights:` row of the configuration panel shows the selection
