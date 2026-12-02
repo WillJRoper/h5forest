@@ -88,7 +88,8 @@ class TestJumpBindings:
         mock_app.set_cursor_position.assert_called_once_with(
             mock_app.tree.tree_text, new_cursor_pos=0
         )
-        mock_app.return_to_normal_mode.assert_called_once()
+        # Goto mode stays open after a jump
+        mock_app.return_to_normal_mode.assert_not_called()
 
     @patch("h5forest.h5_forest.H5Forest")
     def test_goto_top_g_key(self, mock_h5forest_class, mock_app, mock_event):
@@ -165,7 +166,8 @@ class TestJumpBindings:
         call_args = mock_app.set_cursor_position.call_args[0]
         # Position should be clamped to 0 if negative
         assert call_args[1] >= 0
-        mock_app.return_to_normal_mode.assert_called_once()
+        # Goto mode stays open after a jump
+        mock_app.return_to_normal_mode.assert_not_called()
 
     @patch("h5forest.h5_forest.H5Forest")
     def test_goto_parent_negative_position(
@@ -256,7 +258,8 @@ class TestJumpBindings:
         ]
         handler = bindings[0].handler
         handler(mock_event)
-        mock_app.return_to_normal_mode.assert_called_once()
+        # Goto mode stays open after a jump
+        mock_app.return_to_normal_mode.assert_not_called()
         mock_app.set_cursor_position.assert_not_called()
 
     @patch("h5forest.h5_forest.H5Forest")
@@ -307,7 +310,8 @@ class TestJumpBindings:
         callback()
         mock_app.set_cursor_position.assert_called_once()
         mock_app.default_focus.assert_called()
-        mock_app.return_to_normal_mode.assert_called()
+        # Goto mode stays open after a jump
+        mock_app.return_to_normal_mode.assert_not_called()
 
     @patch("h5forest.h5_forest.H5Forest")
     def test_jump_to_key_not_found(

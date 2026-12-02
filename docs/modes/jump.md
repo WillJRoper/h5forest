@@ -28,6 +28,8 @@ Goto Mode is designed for:
 
 From Normal Mode, press **`g`** to enter Goto Mode. The hotkey display will update to show Goto Mode commands.
 
+Goto Mode stays open after each jump, so you can make several in a row (for example **`g`**, then **`G`**, **`p`**, **`n`**). Press **`q`** or **`Esc`** to return to Normal Mode.
+
 ## Navigation Commands
 
 ### Tree Boundaries
@@ -108,8 +110,8 @@ Every goto jump that moves the cursor (top, bottom, parent, next sibling,
 jump to key) remembers the item you jumped from, like Vim's jumplist.
 Ordinary cursor movement (arrow keys etc.) is not recorded.
 
-- **`g[`** returns to where the last jump came from; repeat to go further back
-- **`g]`** redoes a jump you went back from
+- **`[`** returns to where the last jump came from; repeat to go further back
+- **`]`** redoes a jump you went back from
 - Making a new jump after going back discards the forward history
 - Up to 100 locations are kept
 

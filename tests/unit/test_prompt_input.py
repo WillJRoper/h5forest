@@ -486,8 +486,9 @@ def _names(app):
 
 
 def test_goto_back_and_forward_keys(temp_h5_file):
-    """g[ returns to where a goto jump came from and g] redoes it."""
-    app = _run(temp_h5_file, lambda app: None, "gGg[g]g[q")
+    """[ returns to where a goto jump came from and ] redoes it, all in
+    one visit to goto mode (it stays open until q)."""
+    app = _run(temp_h5_file, lambda app: None, "gG[][q")
 
     assert app.current_row == 0  # back at the top after the last g[
     assert app.jump_forward == [app.tree.nodes_by_row[-1]]
@@ -496,9 +497,24 @@ def test_goto_back_and_forward_keys(temp_h5_file):
 
 def test_new_jump_after_back_truncates_forward(temp_h5_file):
     """A fresh jump after going back clears the forward history."""
-    app = _run(temp_h5_file, lambda app: None, "gGg[gGq")
+    app = _run(temp_h5_file, lambda app: None, "gG[Gq")
     assert app.jump_forward == []
     assert app.jump_back == [app.tree.nodes_by_row[0]]
+
+
+def test_goto_mode_stays_open_until_q(temp_h5_file):
+    """Several jumps can be made without pressing g again."""
+    seen = []
+
+    def check(app):
+        seen.append((app.flag_jump_mode, app.current_row))
+
+    _run(
+        temp_h5_file,
+        lambda app: _check_after(app, 0.5, check),
+        "gGg",
+    )
+    assert seen == [(True, 0)]
 
 
 def test_goto_back_with_no_history_reports(temp_h5_file):

@@ -2,7 +2,8 @@
 
 The goto mode is a mode that allows the user to quickly navigate the tree using
 a set of keybindings. This is useful for large trees where the user knows the
-name of the node they want to go to.
+name of the node they want to go to. It stays open after each jump, so several
+jumps can be made in a row; q or Esc leaves it.
 This module defines the functions for binding goto mode events to functions.
 This should not be used directly, but instead provides the functions for the
 application.
@@ -81,7 +82,6 @@ def goto_top(event):
     _record_jump(app, from_node)
 
     # Exit goto mode
-    app.return_to_normal_mode()
 
 
 @error_handler
@@ -99,7 +99,6 @@ def goto_bottom(event):
     _record_jump(app, from_node)
 
     # Exit goto mode
-    app.return_to_normal_mode()
 
 
 @error_handler
@@ -120,7 +119,6 @@ def goto_parent(event):
     # if we're at the top, do nothing
     if parent is None:
         app.print(f"{node.path} is a root Group!")
-        app.return_to_normal_mode()
         return
 
     # Get position of the first character in this row
@@ -142,8 +140,6 @@ def goto_parent(event):
     # Move the cursor
     app.set_cursor_position(app.tree.tree_text, pos)
     _record_jump(app, node)
-
-    app.return_to_normal_mode()
 
 
 @error_handler
@@ -174,17 +170,11 @@ def goto_next(event):
         if node.depth <= current_depth:
             app.set_cursor_position(app.tree.tree_text, pos)
             _record_jump(app, current_node)
-            app.return_to_normal_mode()
             return
 
-    # If we got here, we're at the end of the tree or couldn't find a sibling
-    if app.current_row == app.tree.height - 1:
-        # At end of tree, just exit
-        app.return_to_normal_mode()
-    else:
-        # Couldn't find a sibling (all remaining are children)
+    # Not at the end of the tree: every remaining row is a descendant
+    if app.current_row != app.tree.height - 1:
         app.print("Next Group can't be found")
-        app.return_to_normal_mode()
 
 
 @error_handler
@@ -214,7 +204,6 @@ def jump_to_key(event):
             if row + 1 > app.tree.height - 1:
                 app.print("Couldn't find matching key!")
                 app.default_focus()
-                app.return_to_normal_mode()
                 return
 
             # If we are at the next node stop
@@ -223,7 +212,6 @@ def jump_to_key(event):
 
         # Return to normal
         app.default_focus()
-        app.return_to_normal_mode()
 
         # Move the cursor
         from_node = _node_at_cursor(app)
@@ -245,7 +233,6 @@ def goto_back(event):
 
     app = H5Forest()
     _travel(app, app.jump_back, app.jump_forward, "back")
-    app.return_to_normal_mode()
 
 
 @error_handler
@@ -256,4 +243,3 @@ def goto_forward(event):
 
     app = H5Forest()
     _travel(app, app.jump_forward, app.jump_back, "forward")
-    app.return_to_normal_mode()
