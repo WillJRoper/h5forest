@@ -7,11 +7,16 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import h5py
+import matplotlib
 import numpy as np
 import pytest
 from prompt_toolkit.application.current import create_app_session
 from prompt_toolkit.input import create_pipe_input
 from prompt_toolkit.output import DummyOutput
+
+# Never use a GUI backend in tests: on Windows the default (TkAgg) objects can
+# be garbage collected on a worker thread, crashing the interpreter at exit
+matplotlib.use("Agg")
 
 
 @pytest.fixture(scope="session", autouse=True)
