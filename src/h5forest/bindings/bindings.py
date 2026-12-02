@@ -522,6 +522,7 @@ class H5KeyBindings:
         # Shown while a y/n question is open
         self.prompt_answer_label = Label("y/n → Answer   ESC → Cancel")
         self.letter_answer_label = Label("a-z → Mark   ESC → Cancel")
+        self.text_input_label = Label("Enter → Confirm   ESC → Cancel")
 
         # Tree labels
         self.expand_collapse_label = Label(
@@ -628,6 +629,10 @@ class H5KeyBindings:
         self.goto_parent_label = Label(
             f"{translate_key_label(self.parent_key)} → Go to Parent"
         )
+        self.goto_next_sibling_label = Label(
+            f"{translate_key_label(self.next_sibling_key)} → "
+            "Go to Next Sibling"
+        )
         self.jump_to_key_label = Label(
             f"{translate_key_label(self.jump_to_key_key)} → Jump to Key"
         )
@@ -712,7 +717,6 @@ class H5KeyBindings:
 
         # Normal mode filters
         self.filter_normal_mode = lambda: app.flag_normal_mode
-        self.filter_not_normal_mode = lambda: not app.flag_normal_mode
         self.filter_leader_mode = lambda: (
             not app.flag_normal_mode
             and not app.flag_search_mode
@@ -901,11 +905,12 @@ class H5KeyBindings:
             self.filter_normal_mode,
         )
 
-        # Bind exiting a leader mode (Esc too; search handles its own Esc)
+        # Bind exiting a leader mode (Esc too). Not while typing: search and
+        # prompts handle their own Esc and must accept q as text
         self.bind_function(
             self.quit_key,
             exit_leader_mode,
-            self.filter_not_normal_mode,
+            self.filter_leader_mode,
         )
         self.bind_function(
             "escape",
@@ -1333,6 +1338,10 @@ class H5KeyBindings:
         if self.app.flag_plot_view_visible:
             return DynamicLabelLayout([self.close_plot_view_label])
 
+        # While text is typed into the input line only Enter/Esc act
+        if self.app.app.layout.has_focus(self.app.mini_buffer_content):
+            return DynamicLabelLayout([self.text_input_label])
+
         # Initialise a list in which we will store the hotkey labels to show
         # Note that order matters here as it defines the order in which the
         # hotkeys are shown in the UI
@@ -1408,6 +1417,7 @@ class H5KeyBindings:
             hotkeys.append(self.goto_top_label)
             hotkeys.append(self.goto_bottom_label)
             hotkeys.append(self.goto_parent_label)
+            hotkeys.append(self.goto_next_sibling_label)
             hotkeys.append(self.jump_to_key_label)
             hotkeys.append(self.goto_back_forward_label)
 
@@ -1502,7 +1512,7 @@ class H5KeyBindings:
                 self.goto_top_label,
                 self.goto_bottom_label,
                 self.goto_parent_label,
-                f"{k(self.next_sibling_key)} → Go to Next Sibling",
+                self.goto_next_sibling_label,
                 self.jump_to_key_label,
                 self.goto_back_forward_label,
             ],

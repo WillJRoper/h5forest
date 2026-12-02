@@ -1040,6 +1040,56 @@ def test_hist_mode_enter_selects_datasets_and_opens_groups(tmp_path):
     assert app.flag_hist_mode
 
 
+def test_q_types_into_search(temp_h5_file):
+    """q is search text, not the key that leaves a mode."""
+    seen = []
+    _run(
+        temp_h5_file,
+        lambda app: _check_after(
+            app,
+            0.5,
+            lambda app: seen.append(
+                (app.flag_search_mode, app.search_content.text)
+            ),
+        ),
+        "squ",
+    )
+    assert seen == [(True, "qu")]
+
+
+def test_q_types_into_prompt_and_hotkeys_show_confirm(temp_h5_file):
+    """q is prompt text (it used to abort the prompt), and while typing the
+    hotkeys show only how to confirm or cancel."""
+    seen = []
+
+    def start(app):
+        app.input("Name:", lambda: seen.append(app.user_input))
+        seen.append(
+            [x.text for x in app.bindings.get_current_hotkeys().labels]
+        )
+        _check_after(app, 0.5, lambda app: None)
+
+    _run(temp_h5_file, start, "aqb\r")
+    assert seen == [["Enter → Confirm   ESC → Cancel"], "aqb"]
+
+
+def test_goto_mode_shows_next_sibling_key(temp_h5_file):
+    """Goto mode advertises its next sibling key."""
+    seen = []
+    _run(
+        temp_h5_file,
+        lambda app: _check_after(
+            app,
+            0.4,
+            lambda app: seen.extend(
+                x.text for x in app.bindings.get_current_hotkeys().labels
+            ),
+        ),
+        "g",
+    )
+    assert "n → Go to Next Sibling" in seen
+
+
 def test_help_page_mentions_vim_motions(temp_h5_file):
     """With vim mode on, the help page lists the h/j/k/l motions too."""
     app = _run(temp_h5_file, lambda app: app.app.exit(), "", vim_mode=True)
@@ -1202,6 +1252,7 @@ def test_help_page_lists_every_hotkey(temp_h5_file):
         "close_plot_view_label",
         "prompt_answer_label",
         "letter_answer_label",
+        "text_input_label",
         "shrink_attrs_label",
         "exit_edit_label",
         "exit_plot_edit_label",

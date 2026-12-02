@@ -662,6 +662,8 @@ class TestGetCurrentHotkeys:
         app.dataset_values_has_content = False
         app.histogram_config_has_focus = False
         app.plot_config_has_focus = False
+        # Nothing is being typed into the input line
+        app.app.layout.has_focus = lambda c: c is not app.mini_buffer_content
 
         # Set up plotters
         app.histogram_plotter = MagicMock()
