@@ -293,26 +293,6 @@ class H5KeyBindings:
         )
 
         # Window mode keys
-        self.tree_focus_key = self.config.get_keymap(
-            "window_mode",
-            "focus_tree",
-        )
-        self.attr_focus_key = self.config.get_keymap(
-            "window_mode",
-            "focus_attributes",
-        )
-        self.values_focus_key = self.config.get_keymap(
-            "window_mode",
-            "focus_values",
-        )
-        self.plot_focus_key = self.config.get_keymap(
-            "window_mode",
-            "focus_plot",
-        )
-        self.hist_focus_key = self.config.get_keymap(
-            "window_mode",
-            "focus_hist",
-        )
         self.grow_width_key = self.config.get_keymap(
             "window_mode",
             "grow_width",
@@ -592,22 +572,28 @@ class H5KeyBindings:
             f"{translate_key_label(self.cancel_search_key)} → Cancel"
         )
 
-        # Window mode labels
+        # Pane labels (help page), one per numbered pane
         self.focus_tree_label = Label(
-            f"{translate_key_label(self.tree_focus_key)} → Move to Tree"
+            f"{translate_key_label(self.pane_keys[0])} → Tree"
         )
         self.focus_attrs_label = Label(
-            f"{translate_key_label(self.attr_focus_key)} → Move to Attributes"
+            f"{translate_key_label(self.pane_keys[1])} → Attributes"
         )
         self.focus_values_label = Label(
-            f"{translate_key_label(self.values_focus_key)} → Move to Values"
+            f"{translate_key_label(self.pane_keys[2])} → Values"
         )
         self.focus_plot_label = Label(
-            f"{translate_key_label(self.plot_focus_key)} → Move to Plot"
+            f"{translate_key_label(self.pane_keys[3])} → Plot (opens it)"
         )
         self.focus_hist_label = Label(
-            f"{translate_key_label(self.hist_focus_key)} → Move to Histogram"
+            f"{translate_key_label(self.pane_keys[4])} → Histogram (opens it)"
         )
+        self.cycle_panes_label = Label(
+            f"{translate_key_label(self.next_pane_key)}/"
+            f"{translate_key_label(self.prev_pane_key)} → Next/Previous Pane"
+        )
+
+        # Window mode labels
         self.resize_width_label = Label(
             f"{translate_key_label(self.grow_width_key)}/"
             f"{translate_key_label(self.shrink_width_key)} → Wider/Narrower"
@@ -738,6 +724,14 @@ class H5KeyBindings:
                 app.flag_search_mode
                 or app.app.layout.has_focus(app.mini_buffer_content)
             )
+        )
+        # Help opens from any mode, but not while typing or answering a
+        # prompt, or over the help page / plot view
+        self.filter_help_available = lambda: (
+            self.filter_not_searching()
+            and not app.flag_in_prompt
+            and not app.flag_help_visible
+            and not app.flag_plot_view_visible
         )
         self.filter_tree_focus = lambda: app.tree_has_focus
         self.filter_expanded_attrs = lambda: (
@@ -902,7 +896,9 @@ class H5KeyBindings:
 
         # Bind opening the help page, and closing it again (these bypass
         # bind_function, which blocks every key while help is open)
-        self.bind_function(self.help_key, show_help, self.filter_normal_mode)
+        self.bind_function(
+            self.help_key, show_help, self.filter_help_available
+        )
         help_open = Condition(lambda: self.app.flag_help_visible)
         for key in (self.help_key, self.quit_key, "escape"):
             self.app.kb.add(key, filter=help_open)(close_help)
@@ -1080,33 +1076,6 @@ class H5KeyBindings:
 
     def _init_window_bindings(self):
         """Initialize window mode keybindings."""
-        # Bind window mode focus keys
-        self.bind_function(
-            self.tree_focus_key,
-            move_tree,
-            self.filter_window_mode,
-        )
-        self.bind_function(
-            self.attr_focus_key,
-            move_attr,
-            self.filter_window_mode,
-        )
-        self.bind_function(
-            self.values_focus_key,
-            move_values,
-            self.filter_window_mode,
-        )
-        self.bind_function(
-            self.plot_focus_key,
-            move_plot,
-            self.filter_window_mode,
-        )
-        self.bind_function(
-            self.hist_focus_key,
-            move_hist,
-            self.filter_window_mode,
-        )
-
         # Bind window mode resize keys (these keep window mode active)
         for key, func in (
             (self.grow_width_key, grow_right_panel),
@@ -1120,7 +1089,7 @@ class H5KeyBindings:
 
     def _init_pane_bindings(self):
         """Initialize the pane navigation keybindings (active in any mode)."""
-        # Same handlers as window mode, so 4/5 open the plot/histogram
+        # 4/5 open the plot/histogram panes even when they are closed
         for key, func in zip(
             self.pane_keys,
             (move_tree, move_attr, move_values, move_plot, move_hist),
@@ -1396,11 +1365,6 @@ class H5KeyBindings:
 
         # Show the window mode keys if in window mode
         if self.filter_window_mode():
-            hotkeys.append(self.focus_tree_label)
-            hotkeys.append(self.focus_attrs_label)
-            hotkeys.append(self.focus_values_label)
-            hotkeys.append(self.focus_plot_label)
-            hotkeys.append(self.focus_hist_label)
             hotkeys.append(self.resize_width_label)
             hotkeys.append(self.resize_height_label)
             hotkeys.append(self.reset_sizes_label)
@@ -1452,20 +1416,22 @@ class H5KeyBindings:
         if self.filter_message_shown():
             hotkeys.append(self.dismiss_message_label)
 
-        # Show the help and quit keys in normal mode
-        if self.filter_normal_mode():
-            hotkeys.append(self.help_label)
-            hotkeys.append(self.exit_label)
-
-        # We have special text for cancelling/exiting search mode
-        elif self.filter_search_mode():
+        # We have special text for cancelling/exiting search mode (help is
+        # unavailable while typing)
+        if self.filter_search_mode():
             hotkeys.append(self.cancel_search_label)
+            return DynamicLabelLayout(hotkeys, pinned=1)
 
-        # If not in normal mode, show the exit leader mode key
+        # Help works in every other mode, then quit or leave the mode
+        hotkeys.append(self.help_label)
+        if self.filter_normal_mode():
+            hotkeys.append(self.exit_label)
         else:
             hotkeys.append(self.exit_mode_label)
 
-        return DynamicLabelLayout(hotkeys)
+        # Keep help and the way out visible when the panel is capped on a
+        # short terminal
+        return DynamicLabelLayout(hotkeys, pinned=2)
 
     def get_help_text(self):
         """Return the help page text: every mode's (live) key bindings."""
@@ -1518,12 +1484,15 @@ class H5KeyBindings:
                 self.export_label,
                 self.copy_snippet_label,
             ],
-            "Window": [
+            "Panes": [
                 self.focus_tree_label,
                 self.focus_attrs_label,
                 self.focus_values_label,
                 self.focus_plot_label,
                 self.focus_hist_label,
+                self.cycle_panes_label,
+            ],
+            "Window": [
                 self.resize_width_label,
                 self.resize_height_label,
                 self.reset_sizes_label,

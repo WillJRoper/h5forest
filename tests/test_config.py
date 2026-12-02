@@ -427,6 +427,29 @@ class TestVimModeValidation:
                 or "vim" in warning_message.lower()
             )
 
+    @pytest.mark.parametrize(
+        "value, expected, warns",
+        [
+            ("blink", "blink", False),
+            ("reverse blink", "reverse blink", False),
+            ("blnik", "reverse", True),
+            (3, "reverse", True),
+        ],
+    )
+    def test_cursor_style(self, mock_home_dir, value, expected, warns):
+        """Valid cursor styles are kept; invalid ones fall back with a
+        warning."""
+        config_path = mock_home_dir / ".h5forest" / "config.yaml"
+        with open(config_path, "w") as f:
+            yaml.dump({"configuration": {"cursor_style": value}}, f)
+
+        with warnings.catch_warnings(record=True) as w:
+            warnings.simplefilter("always")
+            config = ConfigManager()
+
+        assert config.cursor_style() == expected
+        assert any("cursor_style" in str(x.message) for x in w) is warns
+
     def test_allows_reserved_keys_in_default_bindings(self, mock_home_dir):
         """Test that reserved keys are allowed in their default bindings."""
         config = ConfigManager()

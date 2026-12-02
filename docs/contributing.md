@@ -357,7 +357,7 @@ The binding system consists of:
   - `plot_funcs.py` - Scatter plot mode operations
   - `jump_funcs.py` - Jump/goto operations
   - `search_funcs.py` - Search operations
-  - `window_funcs.py` - Window focus management
+  - `window_funcs.py` - Pane focus (`1`-`5`, `Tab`) and window mode resizing
   - `utils.py` - Utility functions
 
 ### Steps to Add a New Binding

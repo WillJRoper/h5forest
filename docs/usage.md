@@ -35,6 +35,19 @@ h5forest's interface consists of several key panels:
 
 **Mini Buffer**: Used for messages, prompts, and user input.
 
+### Terminal Size
+
+The layout follows your terminal as it is resized. The metadata/attributes
+row takes a quarter of the terminal height (4 to 10 lines) so small terminals
+keep room for the tree. When the terminal is taller than it is wide (for
+example a vertical tmux split), the panes stack: the tree sits above the
+values/plot panel and the metadata above the attributes, all at full width.
+Window mode's resize keys still apply; stacked, `>`/`<` change the right-hand
+panel's share of the height. On short terminals the hotkeys panel shows
+at most an eighth of the terminal height in rows, replacing the rest with
+a count (help and quit stay visible; press `?` for every key). Font size is
+set by your terminal, not h5forest.
+
 ## File Structure Navigation
 
 ### Understanding HDF5 Structure

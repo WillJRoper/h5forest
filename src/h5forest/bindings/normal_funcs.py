@@ -101,6 +101,8 @@ def show_help(event):
     from h5forest.h5_forest import H5Forest
 
     app = H5Forest()
+    # Opened from a leader mode, closing the help lands back in normal mode
+    app.return_to_normal_mode()
     app.help_content.text = app.bindings.get_help_text()
     app.flag_help_visible = True
     app.shift_focus(app.help_content)

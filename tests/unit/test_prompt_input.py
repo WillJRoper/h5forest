@@ -894,6 +894,55 @@ def test_help_key_shown_in_normal_mode_hotkeys(temp_h5_file):
     assert "? → Help" in labels
 
 
+@pytest.mark.parametrize("leader", ["d", "w", "g"])
+def test_help_opens_from_leader_modes(temp_h5_file, leader):
+    """'?' works in leader modes too (and is advertised there); closing the
+    help lands back in normal mode on the tree."""
+    seen = []
+
+    def start(app):
+        # Each key is sent once the previous one has been handled, so slow
+        # CI runners can't race the checks
+        def step(steps):
+            if not steps:
+                app.app.exit()
+                return
+            ready, action = steps[0]
+            if ready():
+                action()
+                steps = steps[1:]
+            app.app.loop.call_later(0.02, lambda: step(steps))
+
+        def labels():
+            return [x.text for x in app.bindings.get_current_hotkeys().labels]
+
+        step(
+            [
+                (lambda: True, lambda: app.app.input.send_text(leader)),
+                (
+                    lambda: not app.flag_normal_mode,
+                    lambda: (
+                        seen.append("? → Help" in labels()),
+                        app.app.input.send_text("?"),
+                    ),
+                ),
+                (
+                    lambda: app.flag_help_visible,
+                    lambda: app.app.input.send_text("?"),
+                ),
+                (
+                    lambda: not app.flag_help_visible,
+                    lambda: seen.append(
+                        (app.flag_normal_mode, app.tree_has_focus)
+                    ),
+                ),
+            ]
+        )
+
+    _run(temp_h5_file, start, "")
+    assert seen == [True, (True, True)]
+
+
 def test_help_page_mentions_vim_motions(temp_h5_file):
     """With vim mode on, the help page lists the h/j/k/l motions too."""
     app = _run(temp_h5_file, lambda app: app.app.exit(), "", vim_mode=True)

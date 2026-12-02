@@ -152,6 +152,26 @@ class TestH5ForestInitialization:
         assert app.plot_frame is not None
         assert app.hist_frame is not None
 
+    @pytest.mark.parametrize(
+        "rows, expected", [(12, 4), (24, 6), (40, 10), (100, 10)]
+    )
+    def test_info_panels_scale_with_terminal_height(
+        self, temp_h5_file, rows, expected
+    ):
+        """Metadata and attributes take a quarter of the terminal height,
+        clamped to 4-10 rows."""
+        from prompt_toolkit.layout.containers import to_container
+
+        from h5forest.h5_forest import H5Forest
+
+        app = H5Forest(temp_h5_file)
+        with patch(
+            "h5forest.h5_forest.get_window_size", return_value=(rows, 250)
+        ):
+            for frame in (app.metadata_frame, app.attrs_frame):
+                height = to_container(frame).preferred_height(40, 100)
+                assert height.preferred == expected
+
     def test_init_creates_application(self, temp_h5_file):
         """Test that initialization creates Application object."""
         from h5forest.h5_forest import H5Forest
@@ -623,7 +643,7 @@ class TestH5ForestLayout:
 
         # Mock get_window_size to return known values
         with patch("h5forest.h5_forest.get_window_size") as mock_size:
-            mock_size.return_value = (100, 40)  # 100 rows, 40 columns
+            mock_size.return_value = (20, 40)  # 20 rows, 40 columns
 
             # Test with flag_values_visible
             app = H5Forest(temp_h5_file)
@@ -702,7 +722,7 @@ class TestH5ForestLayout:
 
         # Mock get_window_size to return known values
         with patch("h5forest.h5_forest.get_window_size") as mock_size:
-            mock_size.return_value = (100, 40)  # 100 rows, 40 columns
+            mock_size.return_value = (20, 40)  # 20 rows, 40 columns
 
             # Test elif branch for flag_plotting_mode
             app = H5Forest(temp_h5_file)
@@ -1565,10 +1585,11 @@ def test_resize_right_panel_width(window_app):
 def test_resize_bottom_row_height(window_app):
     """'+'/'-' grow/shrink the metadata/attributes row, clamped."""
     app = window_app
-    assert _bottom_height(app) == {10}
+    # Default for the module's 24 line terminal is a quarter of it
+    assert _bottom_height(app) == {6}
 
     _press(app, "+")
-    assert _bottom_height(app) == {12}
+    assert _bottom_height(app) == {8}
     assert app.flag_window_mode
 
     # At most half the (40 line) terminal
@@ -1588,7 +1609,9 @@ def test_reset_panel_sizes(window_app):
     _press(app, "-")
     _press(app, "=")
     assert _tree_width(app) == 50
-    assert _bottom_height(app) == {10}
+    assert _bottom_height(app) == {6}
+    # Back to following the terminal height
+    assert app.bottom_panel_height is None
     assert app.flag_window_mode
 
 
@@ -1603,13 +1626,13 @@ def test_toggle_info_row(window_app):
 
     # Hidden attributes can't be focused, unless expanded to the right
     with patch.object(app, "print") as mock_print:
-        _press(app, "a")
+        _press(app, "2")
     mock_print.assert_called_once()
     assert app.app.layout.has_focus(app.tree_content)
     app.flag_expanded_attrs = True
     app._flag_normal_mode = False
     app._flag_window_mode = True
-    _press(app, "a")
+    _press(app, "2")
     assert app.app.layout.has_focus(app.attributes_content)
 
     # Expanded attributes stay focused when the row is shown and hidden
@@ -1743,3 +1766,50 @@ def test_config_warnings_are_shown_in_message_box(temp_h5_file):
         app = H5Forest(temp_h5_file)
 
     assert "config looked odd" in app.mini_buffer_content.text
+
+
+@pytest.mark.parametrize(
+    "rows, cols, stacked", [(24, 80, False), (40, 80, False), (41, 80, True)]
+)
+def test_is_stacked(rows, cols, stacked):
+    """Panes stack when the terminal is visually taller than wide."""
+    from h5forest.h5_forest import is_stacked
+
+    with patch(
+        "h5forest.h5_forest.get_window_size", return_value=(rows, cols)
+    ):
+        assert is_stacked() is stacked
+
+
+def test_stacked_layout(temp_h5_file):
+    """A tall, narrow terminal stacks the panes at full width, halving the
+    info pane heights and hiding an empty right-hand panel."""
+    from h5forest.h5_forest import H5Forest
+
+    app = H5Forest(temp_h5_file)
+    top, info = (c.content for c in app.layout.container.children[:2])
+
+    with patch("h5forest.h5_forest.get_window_size", return_value=(60, 70)):
+        assert type(top.get_container()).__name__ == "HSplit"
+        assert type(info.get_container()).__name__ == "HSplit"
+        assert _tree_width(app, cols=70) == 70
+        app.flag_values_visible = True
+        assert (
+            app.tree_frame.__pt_container__().preferred_width(200).preferred
+            == 70
+        )
+        # Default 10 line row split between the two stacked panes
+        assert _bottom_height(app) == {5}
+        # The right-hand panel only takes space when it shows something
+        right = top.get_container().children[1]
+        assert right.filter()
+        app.flag_values_visible = False
+        assert not right.filter()
+        # Expanded attributes take the full width too
+        app.flag_expanded_attrs = True
+        frame = app.expanded_attrs_frame.content
+        assert frame.preferred_width(200).preferred == 70
+
+    with patch("h5forest.h5_forest.get_window_size", return_value=(24, 80)):
+        assert type(top.get_container()).__name__ == "VSplit"
+        assert type(info.get_container()).__name__ == "VSplit"

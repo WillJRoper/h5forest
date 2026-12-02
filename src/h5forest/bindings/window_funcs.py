@@ -61,7 +61,7 @@ def focus_pane(pane, require_visible=True):
     The plot and histogram panes enter plotting/histogram mode, the others
     return to normal mode. A hidden pane is refused (focusing it would
     strand the user with no visible focus) unless require_visible is False,
-    which window mode uses to open the plot/histogram panes.
+    which the plot/histogram pane keys use to open those panes.
     """
     # Avoid circular imports
     from h5forest.h5_forest import H5Forest
@@ -144,7 +144,7 @@ def _resize(width_step=0, height_step=0):
     Window mode is left active so the keys can be pressed repeatedly.
     """
     # Avoid circular imports
-    from h5forest.h5_forest import DEFAULT_BOTTOM_PANEL_HEIGHT, H5Forest
+    from h5forest.h5_forest import H5Forest, default_bottom_panel_height
 
     app = H5Forest()
     app.right_panel_percent = min(
@@ -154,10 +154,12 @@ def _resize(width_step=0, height_step=0):
 
     # The bottom row may take at most half the terminal (or the default
     # height on very small terminals)
-    max_height = max(DEFAULT_BOTTOM_PANEL_HEIGHT, get_window_size()[0] // 2)
+    default_height = default_bottom_panel_height()
+    current = app.bottom_panel_height or default_height
+    max_height = max(default_height, get_window_size()[0] // 2)
     app.bottom_panel_height = min(
         max_height,
-        max(MIN_BOTTOM_HEIGHT, app.bottom_panel_height + height_step),
+        max(MIN_BOTTOM_HEIGHT, current + height_step),
     )
 
 
@@ -189,15 +191,12 @@ def shrink_bottom_panel(event):
 def reset_panel_sizes(event):
     """Restore the default pane sizes."""
     # Avoid circular imports
-    from h5forest.h5_forest import (
-        DEFAULT_BOTTOM_PANEL_HEIGHT,
-        DEFAULT_RIGHT_PANEL_PERCENT,
-        H5Forest,
-    )
+    from h5forest.h5_forest import DEFAULT_RIGHT_PANEL_PERCENT, H5Forest
 
     app = H5Forest()
     app.right_panel_percent = DEFAULT_RIGHT_PANEL_PERCENT
-    app.bottom_panel_height = DEFAULT_BOTTOM_PANEL_HEIGHT
+    # Back to following the terminal height
+    app.bottom_panel_height = None
 
 
 @error_handler
