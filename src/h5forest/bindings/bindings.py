@@ -11,6 +11,8 @@ from prompt_toolkit.widgets import Label
 
 from h5forest.bindings.dataset_funcs import (
     close_values,
+    copy_snippet,
+    export_values,
     mean,
     minimum_maximum,
     show_values,
@@ -27,6 +29,7 @@ from h5forest.bindings.hist_funcs import (
     reset_hist,
     save_hist,
     select_data,
+    select_weights,
     toggle_x_scale,
     toggle_y_scale,
 )
@@ -60,6 +63,7 @@ from h5forest.bindings.plot_funcs import (
     edit_plot,
     edit_plot_entry,
     exit_edit_plot,
+    plot_density,
     plot_scatter,
     plot_toggle_x_scale,
     plot_toggle_y_scale,
@@ -100,6 +104,7 @@ from h5forest.bindings.window_funcs import (
     reset_panel_sizes,
     shrink_bottom_panel,
     shrink_right_panel,
+    toggle_info_row,
 )
 from h5forest.utils import DynamicLabelLayout
 
@@ -264,6 +269,14 @@ class H5KeyBindings:
             "dataset_mode",
             "summary",
         )
+        self.export_key = self.config.get_keymap(
+            "dataset_mode",
+            "export",
+        )
+        self.copy_snippet_key = self.config.get_keymap(
+            "dataset_mode",
+            "copy_snippet",
+        )
 
         # Search mode keys
         self.accept_search_key = self.config.get_keymap(
@@ -319,6 +332,10 @@ class H5KeyBindings:
         self.reset_sizes_key = self.config.get_keymap(
             "window_mode",
             "reset_sizes",
+        )
+        self.toggle_info_key = self.config.get_keymap(
+            "window_mode",
+            "toggle_info",
         )
 
         # Pane navigation keys (focus pane N, cycle through panes)
@@ -392,6 +409,10 @@ class H5KeyBindings:
             "hist_mode",
             "select_data",
         )
+        self.select_weights_key = self.config.get_keymap(
+            "hist_mode",
+            "select_weights",
+        )
         self.edit_bins_key = self.config.get_keymap(
             "hist_mode",
             "edit_bins",
@@ -453,6 +474,10 @@ class H5KeyBindings:
         self.save_plot_key = self.config.get_keymap(
             "plot_mode",
             "save_plot",
+        )
+        self.show_density_key = self.config.get_keymap(
+            "plot_mode",
+            "show_density",
         )
 
         # ====== Define attributes to hold all the different labels ======
@@ -551,6 +576,12 @@ class H5KeyBindings:
         self.summary_label = Label(
             f"{translate_key_label(self.summary_key)} → Get Summary"
         )
+        self.export_label = Label(
+            f"{translate_key_label(self.export_key)} → Export Values"
+        )
+        self.copy_snippet_label = Label(
+            f"{translate_key_label(self.copy_snippet_key)} → Copy h5py Snippet"
+        )
 
         # Search mode labels
         self.accept_search_label = Label(
@@ -587,6 +618,9 @@ class H5KeyBindings:
         )
         self.reset_sizes_label = Label(
             f"{translate_key_label(self.reset_sizes_key)} → Reset Sizes"
+        )
+        self.toggle_info_label = Label(
+            f"{translate_key_label(self.toggle_info_key)} → Hide/Show Info"
         )
 
         # Pane navigation label
@@ -628,6 +662,9 @@ class H5KeyBindings:
         )
         self.select_data_label = Label(
             f"{translate_key_label(self.select_data_key)} → Select Data"
+        )
+        self.select_weights_label = Label(
+            f"{translate_key_label(self.select_weights_key)} → Select Weights"
         )
         self.edit_bins_label = Label(
             f"{translate_key_label(self.edit_bins_key)} → Edit Bins"
@@ -680,6 +717,9 @@ class H5KeyBindings:
         )
         self.save_plot_label = Label(
             f"{translate_key_label(self.save_plot_key)} → Save Plot"
+        )
+        self.show_density_label = Label(
+            f"{translate_key_label(self.show_density_key)} → Show Density"
         )
 
         # ========== Define all the filters we will need ==========
@@ -1008,6 +1048,16 @@ class H5KeyBindings:
             summary,
             self.filter_dataset_mode,
         )
+        self.bind_function(
+            self.export_key,
+            export_values,
+            self.filter_dataset_mode,
+        )
+        self.bind_function(
+            self.copy_snippet_key,
+            copy_snippet,
+            self.filter_dataset_mode,
+        )
 
     def _init_search_bindings(self):
         """Initialize search mode keybindings."""
@@ -1064,6 +1114,7 @@ class H5KeyBindings:
             (self.grow_height_key, grow_bottom_panel),
             (self.shrink_height_key, shrink_bottom_panel),
             (self.reset_sizes_key, reset_panel_sizes),
+            (self.toggle_info_key, toggle_info_row),
         ):
             self.bind_function(key, func, self.filter_window_mode)
 
@@ -1154,6 +1205,11 @@ class H5KeyBindings:
             self.filter_hist_mode_tree_focused,
         )
         self.bind_function(
+            self.select_weights_key,
+            select_weights,
+            self.filter_hist_mode_tree_focused,
+        )
+        self.bind_function(
             self.edit_bins_key,
             edit_bins,
             self.filter_hist_mode,
@@ -1235,6 +1291,11 @@ class H5KeyBindings:
         self.bind_function(
             self.save_plot_key,
             save_scatter,
+            self.filter_have_plot_data,
+        )
+        self.bind_function(
+            self.show_density_key,
+            plot_density,
             self.filter_have_plot_data,
         )
         self.bind_function(
@@ -1326,6 +1387,8 @@ class H5KeyBindings:
             hotkeys.append(self.mean_label)
             hotkeys.append(self.std_label)
             hotkeys.append(self.summary_label)
+            hotkeys.append(self.export_label)
+            hotkeys.append(self.copy_snippet_label)
 
         # Show the search mode keys if in search mode
         if self.filter_search_mode():
@@ -1341,6 +1404,7 @@ class H5KeyBindings:
             hotkeys.append(self.resize_width_label)
             hotkeys.append(self.resize_height_label)
             hotkeys.append(self.reset_sizes_label)
+            hotkeys.append(self.toggle_info_label)
 
         # Show the jump mode keys if in jump mode
         if self.filter_jump_mode():
@@ -1355,6 +1419,7 @@ class H5KeyBindings:
             if self.filter_hist_mode_tree_focused():
                 hotkeys.append(self.edit_config_label)
                 hotkeys.append(self.select_data_label)
+                hotkeys.append(self.select_weights_label)
             if self.filter_hist_mode_hist_focused():
                 hotkeys.append(self.edit_entry_label)
                 hotkeys.append(self.exit_edit_label)
@@ -1381,6 +1446,7 @@ class H5KeyBindings:
             if self.filter_have_plot_data():
                 hotkeys.append(self.show_plot_label)
                 hotkeys.append(self.save_plot_label)
+                hotkeys.append(self.show_density_label)
 
         # Show how to close the message box while a message is visible
         if self.filter_message_shown():
@@ -1419,7 +1485,10 @@ class H5KeyBindings:
                 self.plotting_mode_label,
                 self.search_label,
                 self.restore_tree_label,
+                self.match_step_label,
                 self.copy_key_label,
+                self.mark_label,
+                self.panes_label,
                 self.expand_attrs_label,
                 self.dismiss_message_label,
                 self.help_label,
@@ -1436,6 +1505,7 @@ class H5KeyBindings:
                 self.goto_parent_label,
                 f"{k(self.next_sibling_key)} → Go to Next Sibling",
                 self.jump_to_key_label,
+                self.goto_back_forward_label,
             ],
             "Dataset": [
                 self.view_values_label,
@@ -1444,6 +1514,9 @@ class H5KeyBindings:
                 self.min_max_label,
                 self.mean_label,
                 self.std_label,
+                self.summary_label,
+                self.export_label,
+                self.copy_snippet_label,
             ],
             "Window": [
                 self.focus_tree_label,
@@ -1451,6 +1524,10 @@ class H5KeyBindings:
                 self.focus_values_label,
                 self.focus_plot_label,
                 self.focus_hist_label,
+                self.resize_width_label,
+                self.resize_height_label,
+                self.reset_sizes_label,
+                self.toggle_info_label,
             ],
             "Plot": [
                 self.edit_plot_config_label,
@@ -1462,11 +1539,13 @@ class H5KeyBindings:
                 self.reset_plot_label,
                 self.show_plot_label,
                 self.save_plot_label,
+                self.show_density_label,
             ],
             "Histogram": [
                 self.edit_config_label,
                 self.edit_entry_label,
                 self.select_data_label,
+                self.select_weights_label,
                 self.edit_bins_label,
                 self.toggle_x_scale_label,
                 self.toggle_y_scale_label,

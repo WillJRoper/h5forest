@@ -31,6 +31,26 @@ def select_data(event):
 
 
 @error_handler
+def select_weights(event):
+    """Select the dataset (or column) weighting each histogram value."""
+    app = _app()
+    plotter = app.histogram_plotter
+    if not plotter.data_assigned:
+        app.print("Please select a dataset first (Enter)")
+        return
+
+    def assign(node, *column):
+        """Use the weights if they fit the data, otherwise say why not."""
+        problem = plotter.weights_problem(node, *column)
+        if problem is not None:
+            app.print(problem)
+            return app.hist_content.text
+        return plotter.set_weights_key(node, *column)
+
+    select_dataset(app, assign, app.hist_content)
+
+
+@error_handler
 def edit_bins(event):
     """Edit the number of bins."""
     app = _app()
@@ -112,7 +132,7 @@ def _plot_hist(save):
         return
 
     # With nothing selected yet, select the dataset under the cursor (this
-    # may ask for a column) and carry on once it is assigned
+    # may ask for a column or field) and carry on once it is assigned
     if len(plotter.plot_params) == 0:
         select_dataset(
             app,

@@ -213,6 +213,7 @@ class TestConfigLoading:
                     "grid_axis": ["x"],
                 },
                 "histogram": {"bins": 0, "type": ["pie"], "alpha": 2},
+                "density": {"bins": True, "log_color": 1, "colormap": 5},
                 "save": {"dpi": None},
             }
         }
@@ -225,6 +226,8 @@ class TestConfigLoading:
         with pytest.warns(UserWarning, match="Invalid plotting"):
             histogram = config.get_plotting_options("histogram")
         with pytest.warns(UserWarning, match="Invalid plotting"):
+            density = config.get_plotting_options("density")
+        with pytest.warns(UserWarning, match="Invalid plotting"):
             save = config.get_plotting_options("save")
 
         assert figure["width"] == 3.5
@@ -233,7 +236,21 @@ class TestConfigLoading:
         assert histogram["bins"] == 50
         assert histogram["type"] == "bar"
         assert histogram["alpha"] is None
+        assert density == {"bins": 100, "log_color": True, "colormap": None}
         assert save["dpi"] == 100
+
+    def test_density_plotting_options(self, mock_home_dir):
+        """Test valid density options are returned as configured."""
+        config = ConfigManager()
+        config._config["plotting"]["density"] = {
+            "bins": 30,
+            "log_color": False,
+            "colormap": "magma",
+        }
+
+        options = config.get_plotting_options("density")
+
+        assert options == {"bins": 30, "log_color": False, "colormap": "magma"}
 
     def test_non_mapping_plotting_section_uses_defaults(self, mock_home_dir):
         """Test a plotting section with the wrong shape is ignored."""

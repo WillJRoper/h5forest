@@ -203,12 +203,14 @@ class TestHistBindings:
         mock_app.histogram_plotter.plot_params = {}
         node = MagicMock()
         node.is_group = False
+        node.dtype.names = None  # not compound
+        node.dtype.kind = "f"
         node.ndim = 1
         mock_app.tree.get_current_node = MagicMock(return_value=node)
 
         # Make set_data_key actually update plot_params
-        def set_data_key_side_effect(n):
-            mock_app.histogram_plotter.plot_params["data"] = n
+        def set_data_key_side_effect(n, select):
+            mock_app.histogram_plotter.plot_params["data"] = (n, select)
             return "data key text"
 
         mock_app.histogram_plotter.set_data_key.side_effect = (
@@ -222,7 +224,9 @@ class TestHistBindings:
         ]
         handler = bindings[0].handler
         handler(mock_event)
-        mock_app.histogram_plotter.set_data_key.assert_called_once_with(node)
+        mock_app.histogram_plotter.set_data_key.assert_called_once_with(
+            node, None
+        )
         mock_app.histogram_plotter.compute_hist.assert_called_once()
         mock_app.histogram_plotter.plot_and_show.assert_called_once()
 
@@ -386,13 +390,15 @@ class TestHistBindings:
         mock_app.histogram_plotter.plot_params = {}
         node = MagicMock()
         node.is_group = False
+        node.dtype.names = None  # not compound
+        node.dtype.kind = "f"
         node.ndim = 1
         node.path = "/dataset"
         mock_app.tree.get_current_node = MagicMock(return_value=node)
 
         # Make set_data_key actually update plot_params
-        def set_data_key_side_effect(n):
-            mock_app.histogram_plotter.plot_params["data"] = n
+        def set_data_key_side_effect(n, select):
+            mock_app.histogram_plotter.plot_params["data"] = (n, select)
             return "data key text"
 
         mock_app.histogram_plotter.set_data_key = MagicMock(
@@ -408,7 +414,9 @@ class TestHistBindings:
         ]
         handler = bindings[0].handler
         handler(mock_event)
-        mock_app.histogram_plotter.set_data_key.assert_called_once_with(node)
+        mock_app.histogram_plotter.set_data_key.assert_called_once_with(
+            node, None
+        )
         mock_app.histogram_plotter.compute_hist.assert_called_once()
         mock_app.histogram_plotter.plot_and_save.assert_called_once()
 
@@ -491,6 +499,8 @@ class TestHistBindings:
         _init_hist_bindings(mock_app)
         node = MagicMock()
         node.is_group = False
+        node.dtype.names = None  # not compound
+        node.dtype.kind = "f"
         node.ndim = 1
         mock_app.tree.get_current_node = MagicMock(return_value=node)
         bindings = [
@@ -506,7 +516,9 @@ class TestHistBindings:
                 break
         assert handler is not None, "Could not find appropriate enter binding"
         handler(mock_event)
-        mock_app.histogram_plotter.set_data_key.assert_called_once_with(node)
+        mock_app.histogram_plotter.set_data_key.assert_called_once_with(
+            node, None
+        )
 
     @patch("h5forest.h5_forest.H5Forest")
     def test_select_data_with_group(

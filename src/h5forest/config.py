@@ -496,7 +496,7 @@ class ConfigManager:
         # Do not accept 0/1 here even though bool is a subclass of int in
         # Python. Requiring an actual bool catches a surprisingly easy config
         # typo and keeps the public setting unambiguous.
-        if key == ("figure", "grid"):
+        if key in {("figure", "grid"), ("density", "log_color")}:
             return isinstance(value, bool)
 
         # These values are passed to Matplotlib as enums. Restricting them here
@@ -510,9 +510,9 @@ class ConfigManager:
         }:
             return isinstance(value, str)
 
-        # Histogram bins must be a real positive integer. The explicit bool
+        # Bin counts must be a real positive integer. The explicit bool
         # check matters because ``isinstance(True, int)`` is true in Python.
-        if key == ("histogram", "bins"):
+        if key in {("histogram", "bins"), ("density", "bins")}:
             return (
                 isinstance(value, int)
                 and not isinstance(value, bool)
@@ -529,9 +529,10 @@ class ConfigManager:
                 "stepfilled",
             }
 
-        # ``None`` disables Matplotlib's bounding-box adjustment; strings such
-        # as "tight" are passed through for Matplotlib to interpret.
-        if key == ("save", "bbox_inches"):
+        # ``None`` disables Matplotlib's bounding-box adjustment (or uses its
+        # default colormap); strings such as "tight" or "viridis" are passed
+        # through for Matplotlib to interpret.
+        if key in {("save", "bbox_inches"), ("density", "colormap")}:
             return value is None or isinstance(value, str)
 
         # Unknown options are unsafe by default. See the docstring above for
@@ -547,8 +548,8 @@ class ConfigManager:
         are not returned to plotting code.
 
         Args:
-            section: One of ``figure``, ``scatter``, ``histogram``, or
-                ``save``.
+            section: One of ``figure``, ``scatter``, ``histogram``,
+                ``density`` or ``save``.
 
         Returns:
             Dict[str, Any]: Validated options for the requested section.

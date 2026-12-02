@@ -69,8 +69,11 @@ def edit_plot_entry(event):
     edit_panel_entry(app, app.scatter_plotter, app.plot_content)
 
 
-def _plot_scatter(save):
-    """Plot (and show or save) once both axes are chosen."""
+def _plot_scatter(save, density=False):
+    """Plot (and show or save) once both axes are chosen.
+
+    With ``density`` a 2D density map of y against x is drawn instead.
+    """
     app = _app()
     plotter = app.scatter_plotter
 
@@ -90,6 +93,7 @@ def _plot_scatter(save):
     def run(use_chunks):
         # The chunking prompt can call this after the key handler returned,
         # so it needs its own error boundary
+        plotter.density = density
         if save:
             plotter.plot_and_save(app.plot_content.text, use_chunks=use_chunks)
         else:
@@ -105,6 +109,12 @@ def _plot_scatter(save):
 def plot_scatter(event):
     """Plot and show the scatter plot."""
     _plot_scatter(save=False)
+
+
+@error_handler
+def plot_density(event):
+    """Plot and show a 2D density map of y against x."""
+    _plot_scatter(save=False, density=True)
 
 
 @error_handler

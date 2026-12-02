@@ -46,8 +46,8 @@ configuration:
 
 ### 2. Plotting
 
-The `plotting` section controls the default appearance of scatter plots and
-histograms, as well as saved figure output:
+The `plotting` section controls the default appearance of scatter plots,
+histograms and density maps, as well as saved figure output:
 
 ```yaml
 plotting:
@@ -81,22 +81,31 @@ plotting:
     line_width: null
     alpha: null
 
+  density:
+    bins: 100             # bins per axis
+    log_color: true       # false uses a linear colour scale
+    colormap: null        # null uses the matplotlib default
+
   save:
     dpi: 100
     bbox_inches: tight
 ```
 
-`backend` chooses where scatter plots (`p` in Plotting Mode) and histograms
-(`h` in Histogram Mode) are shown: `terminal` (the default) draws them inside
-h5forest in your terminal's own colours, while `matplotlib` opens a
-`matplotlib` window. Saved plots always use `matplotlib`. The `figure`,
-`scatter` and `histogram` appearance options below apply to `matplotlib`
-plots only (the terminal backend uses the bin count).
+`backend` chooses where scatter plots and density maps (`p` and `D` in
+Plotting Mode) and histograms (`h` in Histogram Mode) are shown: `terminal`
+(the default) draws them inside h5forest in your terminal's own colours,
+while `matplotlib` opens a `matplotlib` window. Saved plots always use
+`matplotlib`. The `figure`, `scatter` and `histogram` appearance options and
+`density.colormap` apply to `matplotlib` plots only (the terminal backend
+uses the bin counts and `density.log_color`).
 
 Colors and line/marker styles accept values understood by `matplotlib`. A
 `null` value leaves that setting at the `matplotlib` default. Setting
 `scatter.line_style` to a line style connects the scatter points; `none`
-keeps the default markers-only rendering.
+keeps the default markers-only rendering. The `density` options style the
+2D density maps drawn with **`D`** in
+[Plotting Mode](modes/plotting.md#density-maps); `colormap` accepts any
+`matplotlib` colormap name, such as `viridis` or `magma`.
 
 h5forest validates plotting option types and ranges when it starts. Invalid
 values produce a warning and fall back to the packaged default; matplotlib
@@ -106,8 +115,8 @@ If the config file cannot be parsed at all, h5forest moves it to
 `~/.h5forest/config.yaml.bak`, writes a fresh default config and shows a
 warning in the message box, so you can fix your edits and copy them back.
 
-The scatter marker and histogram bin count initialize their respective TUI
-configuration panels and can still be changed for an individual plot. The
+The scatter marker, histogram bin count and density bin count initialize their
+respective TUI configuration panels and can still be changed for an individual plot. The
 remaining appearance settings are persistent defaults read when h5forest
 starts. Restart h5forest after changing the configuration file.
 
@@ -166,6 +175,8 @@ keymaps:
     mean: M
     std_dev: s
     summary: S
+    export: E
+    copy_snippet: C
 
   # Window mode - focus and pane sizes (press 'w' to enter)
   window_mode:
@@ -180,6 +191,7 @@ keymaps:
     grow_height: "+"    # taller metadata/attributes row
     shrink_height: "-"  # shorter metadata/attributes row
     reset_sizes: "="    # restore the default pane sizes
+    toggle_info: i      # hide/show the metadata/attributes row
 
   # Pane navigation - works in any mode while not typing. Panes are numbered
   # in their titles; tab/s-tab cycle through the visible panes
@@ -204,6 +216,7 @@ keymaps:
     reset: r
     show_plot: p
     save_plot: P
+    show_density: D
 
   # Histogram mode - histogram creation (press 'H' to enter)
   hist_mode:
@@ -211,6 +224,7 @@ keymaps:
     edit_config: e
     edit_entry: enter
     select_data: enter
+    select_weights: w
     edit_bins: b
     toggle_x_scale: x
     toggle_y_scale: y

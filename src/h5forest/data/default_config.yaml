@@ -59,6 +59,15 @@ plotting:
     line_width: null
     alpha: null
 
+  # 2D density maps (D in plot mode)
+  density:
+    # Bins per axis (editable in the plot panel)
+    bins: 100
+    # Log colour scale; false uses a linear one
+    log_color: true
+    # A matplotlib colormap name; null uses the matplotlib default
+    colormap: null
+
   save:
     dpi: 100
     bbox_inches: tight
@@ -118,6 +127,8 @@ keymaps:
     mean: M
     std_dev: s
     summary: S
+    export: E
+    copy_snippet: C
 
   # Window mode - focus and pane sizes (press 'w' to enter)
   window_mode:
@@ -132,6 +143,7 @@ keymaps:
     grow_height: "+"    # taller metadata/attributes row
     shrink_height: "-"  # shorter metadata/attributes row
     reset_sizes: "="    # restore the default pane sizes
+    toggle_info: i      # hide/show the metadata/attributes row
 
   # Pane navigation - works in any mode while not typing. Panes are numbered
   # in their titles; tab/s-tab cycle through the visible panes
@@ -156,6 +168,7 @@ keymaps:
     reset: r
     show_plot: p
     save_plot: P
+    show_density: D
 
   # Histogram mode - histogram creation (press 'H' to enter)
   hist_mode:
@@ -163,6 +176,7 @@ keymaps:
     edit_config: e
     edit_entry: enter
     select_data: enter
+    select_weights: w
     edit_bins: b
     toggle_x_scale: x
     toggle_y_scale: y

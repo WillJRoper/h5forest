@@ -969,3 +969,102 @@ def test_terminal_scatter_opens_and_closes_plot_view(tmp_path, close_key):
         (True, ["q/ESC → Close Plot"], True),
         (True, None, True, True),
     ]
+
+
+def test_select_data_then_weights_by_key(tmp_path):
+    """In histogram mode w picks weights: data first, lengths must match,
+    a 2D dataset asks for its column."""
+    import h5py
+    import numpy as np
+
+    path = tmp_path / "weights.h5"
+    with h5py.File(path, "w") as hdf:
+        hdf["a"] = np.arange(6.0)
+        hdf["b"] = np.ones(3)
+        hdf["t"] = np.ones((6, 2))
+
+    printed = []
+
+    def start(app):
+        show = app.print
+        app.print = lambda text, *a, **k: (
+            printed.append(text),
+            show(text, *a, **k),
+        )
+
+        def wait():
+            if "weights" in app.histogram_plotter.plot_params:
+                app.app.exit()
+            else:
+                app.app.loop.call_later(0.01, wait)
+
+        wait()
+
+    down = "\x1b[B"
+    app = _run(str(path), start, f"Hw{down}\r{down}w{down}w1\r")
+
+    assert printed[:2] == [
+        "Please select a dataset first (Enter)",
+        "Cannot use //b as weights: it has 3 values but //a has 6",
+    ]
+    node, column = app.histogram_plotter.plot_params["weights"]
+    assert (node.path, column) == ("//t", 1)
+    assert app.hist_content.text.split("\n")[5] == "weights:     //t[:, 1]"
+
+
+def test_density_key_plots_binned_counts(tmp_path):
+    """In plot mode, D after picking x and y shows a 2D density map."""
+    import h5py
+    import numpy as np
+    from matplotlib.collections import QuadMesh
+
+    path = tmp_path / "density.h5"
+    with h5py.File(path, "w") as hdf:
+        hdf["x"] = np.arange(50.0)
+        hdf["y"] = np.arange(50.0) ** 2
+
+    def start(app):
+        show.side_effect = app.app.exit
+
+    down = "\x1b[B"
+    with (
+        patch("h5forest.plotting.plt.show") as show,
+        patch.object(
+            ConfigManager, "get_plotting_backend", return_value="matplotlib"
+        ),
+    ):
+        app = _run(str(path), start, f"p{down}x{down}yD")
+
+    show.assert_called_once()
+    plotter = app.scatter_plotter
+    (mesh,) = [c for c in plotter.ax.collections if isinstance(c, QuadMesh)]
+    assert mesh.get_array().shape == (100, 100)
+    assert mesh.get_array().sum() == 50
+    assert plotter.fig.axes[1].get_ylabel() == "Count"
+    plotter.close()
+
+
+def test_help_page_lists_every_hotkey(temp_h5_file):
+    """Every hotkey label appears on the help page, so it can't drift."""
+    from prompt_toolkit.widgets import Label
+
+    app = _run(temp_h5_file, lambda app: app.app.exit(), "")
+    help_text = app.bindings.get_help_text()
+    # Context-only labels (prompts, toggles back, the help page itself)
+    skip = {
+        "close_help_label",
+        "close_plot_view_label",
+        "prompt_answer_label",
+        "letter_answer_label",
+        "shrink_attrs_label",
+        "exit_edit_label",
+        "exit_plot_edit_label",
+    }
+    missing = [
+        name
+        for name, label in vars(app.bindings).items()
+        if isinstance(label, Label)
+        and name not in skip
+        and label.text not in help_text
+    ]
+    assert missing == []

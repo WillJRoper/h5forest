@@ -196,6 +196,8 @@ class H5Forest:
         self.flag_help_visible = False
         self.flag_plot_view_visible = False
 
+        self.flag_info_hidden = False
+
         # Pane sizes, adjusted from window mode
         self.right_panel_percent = DEFAULT_RIGHT_PANEL_PERCENT
         self.bottom_panel_height = DEFAULT_BOTTOM_PANEL_HEIGHT
@@ -234,7 +236,13 @@ class H5Forest:
         # also means plotting.py never needs to know where config files live.
         plotting_config = {
             section: self.config.get_plotting_options(section)
-            for section in ("figure", "scatter", "histogram", "save")
+            for section in (
+                "figure",
+                "scatter",
+                "histogram",
+                "density",
+                "save",
+            )
         }
         plotting_config["backend"] = self.config.get_plotting_backend()
         self.scatter_plotter = ScatterPlotter(plotting_config)
@@ -935,7 +943,8 @@ class H5Forest:
                                 self.attrs_frame,
                             ],
                         ),
-                        filter=not_help,
+                        filter=not_help
+                        & Condition(lambda: not self.flag_info_hidden),
                     ),
                     self.help_frame,
                     self.plot_view_frame,
@@ -1029,8 +1038,12 @@ class H5Forest:
             )
             return
 
-        # Store the current focus
+        # Remember where focus was, to return it when the prompt ends. A
+        # prompt opened from another prompt's callback would otherwise record
+        # the input line itself and leave focus stuck there afterwards
         current_focus = self.app.layout.current_window
+        if current_focus is self.mini_buffer_content.window:
+            current_focus = self.tree_content
 
         # Prepare to recieve an input
         self.user_input = None

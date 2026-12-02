@@ -6,7 +6,8 @@ Histogram Mode provides tools for generating histograms and analyzing data distr
 
 Histogram Mode is designed for:
 
-- Creating histograms to understand data distributions
+- Creating histograms to understand data distributions, optionally weighted
+  by another dataset (**`w`**, see [Weighted Histograms](#weighted-histograms))
 - Quality assessment and outlier detection
 
 ## Keyboard Reference
@@ -16,6 +17,7 @@ Histogram Mode is designed for:
 | Key         | Action         | Description                                                       |
 | ----------- | -------------- | ----------------------------------------------------------------- |
 | **`Enter`** | Select Dataset | Select the dataset under cursor for histogram (when in tree view) |
+| **`w`**     | Select Weights | Weight each value by the dataset under cursor (when in tree view) |
 | **`h`**     | Show Histogram | Compute and display histogram of selected dataset                 |
 | **`H`**     | Save Histogram | Compute histogram and save to file                                |
 
@@ -62,8 +64,25 @@ From Normal Mode, press **`H`** to enter Histogram Mode.
 **Select Dataset** (**`Enter`**)
 
 - When focused on a dataset in the tree view, press **`Enter`** to select it
+- A 2D dataset asks for a column and a 1D compound (table) dataset for a
+  field name; non-numeric data is refused
 - Sets default binning, labels, and scales (linear x and y, configured bin count, key as x-label)
 - Displays configuration in the histogram panel
+
+### Weighted Histograms
+
+**Select Weights** (**`w`**)
+
+- After selecting the data, move to another dataset and press **`w`** to
+  weight each data value by the matching value of that dataset
+- As with the data, a 2D dataset asks which column to use and a compound
+  dataset which field
+- The weights must be numeric and have as many values as the data,
+  otherwise they are refused with a message saying why
+- The `weights:` row of the configuration panel shows the selection
+  (`<none>` when unweighted), and the y-axis is labelled "Weighted count"
+- NaN weights count as zero, so those values add nothing to their bin
+- Reset (**`r`**) clears the weights along with everything else
 
 ### Histogram Generation
 
@@ -154,6 +173,10 @@ Histogram Mode provides direct key bindings for common configuration tasks, elim
 - **Immediate validation**: Scale compatibility is checked immediately when toggling to log scale, providing instant feedback.
 
 ## Tips
+
+!!! tip "Two Variables"
+To see how two datasets are distributed against each other, draw a 2D
+density map with **`D`** in [Plotting Mode](plotting.md#density-maps).
 
 !!! tip "Start Simple"
 Begin with default histogram settings, then refine configuration based on initial results. Use direct key bindings (**`b`**, **`x`**, **`y`**) for quick adjustments.
