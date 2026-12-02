@@ -317,7 +317,10 @@ class H5Forest:
             key_bindings=self.kb,
             full_screen=True,
             mouse_support=False,
-            on_invalidate=lambda app: self.refresh(app),
+            # Recompute the hotkeys and mode title just before each draw:
+            # state can change after the redraw was requested (the plot view
+            # opening did), leaving them stale until the next key press
+            before_render=lambda app: self.refresh(app),
             refresh_interval=None,
             style=make_style(self.config.cursor_style()),
         )
@@ -1391,8 +1394,8 @@ class H5Forest:
     def refresh(self, app):
         """Refresh the application display.
 
-        This method is called whenever app.invalidate() is invoked.
-        It can be used to perform periodic updates or redraws.
+        Called just before every redraw, so the hotkeys panel and mode
+        title always match what is about to be drawn.
 
         Args:
             app (Application):

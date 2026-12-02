@@ -1582,8 +1582,13 @@ class H5KeyBindings:
         # Get the application instance for clarity
         app = self.app
 
-        # Determine the current mode and return the appropriate title
-        if app.flag_normal_mode:
+        # Determine the current mode and return the appropriate title (the
+        # help page and plot view take over the screen, whatever the mode)
+        if app.flag_plot_view_visible:
+            return "Plot View"
+        elif app.flag_help_visible:
+            return "Help"
+        elif app.flag_normal_mode:
             return "Normal Mode"
         elif app.flag_jump_mode:
             return "Goto Mode"

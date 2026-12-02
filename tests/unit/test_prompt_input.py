@@ -1167,6 +1167,48 @@ def test_terminal_scatter_opens_and_closes_plot_view(tmp_path, close_key):
     ]
 
 
+def test_plot_view_panel_shows_only_close_key(tmp_path):
+    """The drawn hotkey panel switches to the plot view's close key and
+    title (it used to keep the plotting mode keys until a key press)."""
+    import h5py
+    import numpy as np
+
+    path = tmp_path / "scatter.h5"
+    with h5py.File(path, "w") as hdf:
+        hdf["x"] = np.arange(1.0, 11.0)
+        hdf["y"] = np.arange(1.0, 11.0)
+
+    seen = []
+
+    def start(app):
+        nodes = {n.name: n for n in app.tree.root.children}
+        app.scatter_plotter.set_x_key(nodes["x"])
+        app.plot_content.text = app.scatter_plotter.set_y_key(nodes["y"])
+
+        # Check the panel as drawn by the first render showing the view
+        def drawn(_):
+            if app.flag_plot_view_visible and not seen:
+                seen.append(
+                    (
+                        app.mode_title.title,
+                        [x.text for x in app.hotkeys_frame.body.labels],
+                    )
+                )
+                app.app.exit()
+
+        app.app.after_render += drawn
+        # Drawing the plot can take a while on a loaded machine
+        app.app.loop.call_later(
+            4, lambda: app.app.future.done() or app.app.exit()
+        )
+
+    with patch.object(
+        ConfigManager, "get_plotting_backend", return_value="terminal"
+    ):
+        _run(str(path), start, "pp")
+    assert seen == [("Plot View", ["q/ESC → Close Plot"])]
+
+
 def test_select_data_then_weights_by_key(tmp_path):
     """In histogram mode w picks weights: data first, lengths must match,
     a 2D dataset asks for its column."""
