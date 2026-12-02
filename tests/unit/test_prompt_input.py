@@ -742,23 +742,29 @@ def test_help_page_shows_live_keys_and_blocks_mode_keys(temp_h5_file):
     assert "ESC/Ctrl+C → Cancel" in text
 
 
-# A lone Esc waits for prompt_toolkit's (shortened) escape timeout
-@pytest.mark.parametrize(
-    "close_key, delay", [("?", 0.5), ("q", 0.5), ("\x1b", 0.5)]
-)
-def test_help_page_closes_back_to_tree(temp_h5_file, close_key, delay):
+@pytest.mark.parametrize("close_key", ["?", "q", "\x1b"])
+def test_help_page_closes_back_to_tree(temp_h5_file, close_key):
     """?, q and Esc close help (q does not quit) and refocus the tree."""
     seen = []
 
-    def check(app):
-        seen.append((app.flag_help_visible, app.tree_has_focus))
+    def start(app):
+        send = app.app.input.send_text
+        # Each step waits for the last key to act (a lone Esc waits for
+        # prompt_toolkit's escape timeout, which slow CI runners stretch)
+        _steps(
+            app,
+            [
+                (lambda: True, lambda: send("?")),
+                (lambda: app.flag_help_visible, lambda: send(close_key)),
+                (
+                    lambda: not app.flag_help_visible,
+                    lambda: seen.append(app.tree_has_focus),
+                ),
+            ],
+        )
 
-    _run(
-        temp_h5_file,
-        lambda app: _check_after(app, delay, check),
-        "?" + close_key,
-    )
-    assert seen == [(False, True)]
+    _run(temp_h5_file, start, "")
+    assert seen == [True]
 
 
 def test_help_key_shown_in_normal_mode_hotkeys(temp_h5_file):
@@ -802,17 +808,12 @@ def test_help_opens_from_leader_modes(temp_h5_file, leader):
 
 
 def test_escape_acts_without_a_second_press(temp_h5_file):
-    """Esc closes the help page straight away, so a key typed next is not
-    swallowed with it (Esc then q used to quit from the help page)."""
-    seen = []
-    _run(
-        temp_h5_file,
-        lambda app: _check_after(
-            app, 0.4, lambda app: seen.append(app.flag_help_visible)
-        ),
-        "?\x1b",
-    )
-    assert seen == [False]
+    """A lone Esc is acted on after a short wait, not prompt_toolkit's
+    default 1.5s, so a key typed next is not swallowed with it (Esc then q
+    used to quit from the help page)."""
+    app = _run(temp_h5_file, lambda app: app.app.exit(), "")
+    assert app.app.ttimeoutlen <= 0.1
+    assert app.app.timeoutlen <= 0.1
 
 
 @pytest.mark.parametrize("leader", ["d", "w", "g", "p", "H"])
@@ -820,15 +821,22 @@ def test_escape_leaves_leader_modes(temp_h5_file, leader):
     """Esc leaves a leader mode like q does, refocusing the tree."""
     seen = []
 
-    def check(app):
-        seen.append((app.flag_normal_mode, app.tree_has_focus))
+    def start(app):
+        send = app.app.input.send_text
+        _steps(
+            app,
+            [
+                (lambda: True, lambda: send(leader)),
+                (lambda: not app.flag_normal_mode, lambda: send("\x1b")),
+                (
+                    lambda: app.flag_normal_mode,
+                    lambda: seen.append(app.tree_has_focus),
+                ),
+            ],
+        )
 
-    _run(
-        temp_h5_file,
-        lambda app: _check_after(app, 0.5, check),
-        leader + "\x1b",
-    )
-    assert seen == [(True, True)]
+    _run(temp_h5_file, start, "")
+    assert seen == [True]
 
 
 def test_escape_leaves_mode_before_dismissing_message(temp_h5_file):
