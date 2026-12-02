@@ -67,9 +67,11 @@ class DynamicLabelLayout:
             returns a list of Labels when called.
         padding (int): Space between labels (default: 1).
         min_rows (int): Minimum number of rows to display (default: 1).
+        pinned (int): Number of trailing labels kept visible when the rows
+            are capped on a short terminal (default: 0).
     """
 
-    def __init__(self, labels, padding=5, min_rows=1):
+    def __init__(self, labels, padding=5, min_rows=1, pinned=0):
         """
         Initialize the dynamic label layout.
 
@@ -82,6 +84,7 @@ class DynamicLabelLayout:
         self.labels = labels
         self.padding = padding
         self.min_rows = min_rows
+        self.pinned = pinned
 
     def _estimate_label_width(self, label):
         """
@@ -210,7 +213,7 @@ class DynamicLabelLayout:
         Returns:
             HSplit: Container with labels arranged in multiple rows.
         """
-        available_width = get_window_size()[1]
+        terminal_rows, available_width = get_window_size()
 
         # Get current labels (call if callable, otherwise use as-is)
         current_labels = (
@@ -221,18 +224,22 @@ class DynamicLabelLayout:
         # redraw (every layout walk); only rebuild when something changed
         key = (
             available_width,
+            terminal_rows,
             tuple(self._get_label_text(label) for label in current_labels),
         )
         if key == getattr(self, "_cache_key", None):
             return self._cache_container
         self._cache_key = key
         self._cache_container = self._build_container(
-            current_labels, available_width
+            current_labels, available_width, terminal_rows
         )
         return self._cache_container
 
-    def _build_container(self, current_labels, available_width):
+    def _build_container(
+        self, current_labels, available_width, terminal_rows=None
+    ):
         """Build the rows of padded labels (see ``__pt_container__``)."""
+        from prompt_toolkit.widgets import Label
 
         # Temporarily store current labels for distribution
         original_labels = self.labels
@@ -240,6 +247,25 @@ class DynamicLabelLayout:
 
         # Distribute labels across rows
         rows = self._distribute_labels(available_width)
+
+        # On a short terminal cap the rows so the hotkeys don't crowd out the
+        # tree, replacing the overflow with a count (pinned labels such as
+        # help and quit stay visible)
+        max_rows = max(2, (terminal_rows or 0) // 8)
+        if terminal_rows is not None and len(rows) > max_rows:
+            per_row = max(len(row) for row in rows)
+            split = len(current_labels) - self.pinned
+            head, tail = current_labels[:split], current_labels[split:]
+            keep = max(0, max_rows * per_row - 1 - len(tail))
+            # The count label can widen the columns, so drop more if needed
+            while True:
+                more = Label(f"… +{len(head) - keep} more")
+                self.labels = head[:keep] + [more] + tail
+                rows = self._distribute_labels(available_width)
+                if len(rows) <= max_rows or keep == 0:
+                    break
+                keep -= 1
+            rows = rows[:max_rows]
 
         # Restore original labels reference
         self.labels = original_labels

@@ -1465,7 +1465,10 @@ class H5KeyBindings:
         else:
             hotkeys.append(self.exit_mode_label)
 
-        return DynamicLabelLayout(hotkeys)
+        # Keep the way out (and help in normal mode) visible when the panel
+        # is capped on a short terminal
+        pinned = 2 if self.filter_normal_mode() else 1
+        return DynamicLabelLayout(hotkeys, pinned=pinned)
 
     def get_help_text(self):
         """Return the help page text: every mode's (live) key bindings."""

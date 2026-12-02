@@ -43,8 +43,10 @@ keep room for the tree. When the terminal is taller than it is wide (for
 example a vertical tmux split), the panes stack: the tree sits above the
 values/plot panel and the metadata above the attributes, all at full width.
 Window mode's resize keys still apply; stacked, `>`/`<` change the right-hand
-panel's share of the height. Font size is set by your terminal, not
-h5forest.
+panel's share of the height. On short terminals the hotkeys panel shows
+at most an eighth of the terminal height in rows, replacing the rest with
+a count (help and quit stay visible; press `?` for every key). Font size is
+set by your terminal, not h5forest.
 
 ## File Structure Navigation
 

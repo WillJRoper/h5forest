@@ -1181,6 +1181,7 @@ class TestDynamicLabelLayoutPadding:
         # The last row will need padding to match the first two rows
         mock_size = MagicMock()
         mock_size.columns = 20
+        mock_size.lines = 50  # tall enough that the rows aren't capped
 
         with patch("shutil.get_terminal_size", return_value=mock_size):
             container = layout.__pt_container__()
@@ -1287,3 +1288,61 @@ class TestParseIndex:
 
         with pytest.raises(ValueError, match=re.escape(message)):
             parse_index(text, shape)
+
+
+class TestDynamicLabelLayoutRowCap:
+    """Short terminals cap the hotkey rows."""
+
+    @staticmethod
+    def _texts(container):
+        from prompt_toolkit.formatted_text import (
+            fragment_list_to_text,
+            to_formatted_text,
+        )
+
+        texts = []
+        for row in container.children:
+            for window in row.children:
+                text = window.content.text
+                text = text() if callable(text) else text
+                text = fragment_list_to_text(to_formatted_text(text)).strip()
+                if text:
+                    texts.append(text)
+        return texts
+
+    def test_short_terminal_caps_rows_keeping_pinned(self):
+        """Rows are capped at an eighth of the terminal (at least 2), the
+        overflow is counted and pinned labels stay visible."""
+        from prompt_toolkit.widgets import Label
+
+        from h5forest.utils import DynamicLabelLayout
+
+        labels = [Label(f"key {i}") for i in range(10)] + [
+            Label("help"),
+            Label("quit"),
+        ]
+        layout = DynamicLabelLayout(labels, padding=2, pinned=2)
+
+        # The count label sets 11 wide columns, so 2 per row; 24 lines
+        # allow 3 rows
+        with patch("h5forest.utils.get_window_size", return_value=(24, 24)):
+            container = layout.__pt_container__()
+        assert len(container.children) == 3
+        assert self._texts(container) == [
+            "key 0",
+            "key 1",
+            "key 2",
+            "… +7 more",
+            "help",
+            "quit",
+        ]
+
+        # Only one (count) column fits: keep dropping labels until it does
+        with patch("h5forest.utils.get_window_size", return_value=(24, 16)):
+            container = layout.__pt_container__()
+        assert self._texts(container) == ["… +10 more", "help", "quit"]
+
+        # A tall terminal shows everything
+        with patch("h5forest.utils.get_window_size", return_value=(60, 16)):
+            container = layout.__pt_container__()
+        assert len(container.children) == 6
