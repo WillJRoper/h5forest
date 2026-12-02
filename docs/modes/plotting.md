@@ -22,6 +22,10 @@ From Normal Mode, press **`p`** to enter Plotting Mode.
 | **`x`** | Select X-axis | Use dataset under cursor as x-axis data |
 | **`y`** | Select Y-axis | Use dataset under cursor as y-axis data |
 
+A 1D dataset is used whole. For a 2D dataset you are asked for a column
+(labelled `/path[:, 0]`) and for a 1D compound (table) dataset for a field
+name (labelled `/path["mass"]`). Non-numeric data is refused.
+
 ### Plot Configuration
 
 | Key         | Action              | Description                                                |

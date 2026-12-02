@@ -238,6 +238,8 @@ def add_config_mock(mock_app):
         ("dataset_mode", "mean"): "M",
         ("dataset_mode", "std_dev"): "s",
         ("dataset_mode", "summary"): "S",
+        ("dataset_mode", "export"): "E",
+        ("dataset_mode", "copy_snippet"): "C",
         ("window_mode", "leader"): "w",
         ("window_mode", "focus_tree"): "t",
         ("window_mode", "focus_attributes"): "a",

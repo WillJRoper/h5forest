@@ -157,6 +157,8 @@ keymaps:
     mean: M
     std_dev: s
     summary: S
+    export: E
+    copy_snippet: C
 
   # Window mode - focus and pane sizes (press 'w' to enter)
   window_mode:

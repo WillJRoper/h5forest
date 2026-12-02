@@ -11,6 +11,8 @@ from prompt_toolkit.widgets import Label
 
 from h5forest.bindings.dataset_funcs import (
     close_values,
+    copy_snippet,
+    export_values,
     mean,
     minimum_maximum,
     show_values,
@@ -263,6 +265,14 @@ class H5KeyBindings:
         self.summary_key = self.config.get_keymap(
             "dataset_mode",
             "summary",
+        )
+        self.export_key = self.config.get_keymap(
+            "dataset_mode",
+            "export",
+        )
+        self.copy_snippet_key = self.config.get_keymap(
+            "dataset_mode",
+            "copy_snippet",
         )
 
         # Search mode keys
@@ -550,6 +560,12 @@ class H5KeyBindings:
         )
         self.summary_label = Label(
             f"{translate_key_label(self.summary_key)} → Get Summary"
+        )
+        self.export_label = Label(
+            f"{translate_key_label(self.export_key)} → Export Values"
+        )
+        self.copy_snippet_label = Label(
+            f"{translate_key_label(self.copy_snippet_key)} → Copy h5py Snippet"
         )
 
         # Search mode labels
@@ -1005,6 +1021,16 @@ class H5KeyBindings:
             summary,
             self.filter_dataset_mode,
         )
+        self.bind_function(
+            self.export_key,
+            export_values,
+            self.filter_dataset_mode,
+        )
+        self.bind_function(
+            self.copy_snippet_key,
+            copy_snippet,
+            self.filter_dataset_mode,
+        )
 
     def _init_search_bindings(self):
         """Initialize search mode keybindings."""
@@ -1322,6 +1348,8 @@ class H5KeyBindings:
             hotkeys.append(self.mean_label)
             hotkeys.append(self.std_label)
             hotkeys.append(self.summary_label)
+            hotkeys.append(self.export_label)
+            hotkeys.append(self.copy_snippet_label)
 
         # Show the search mode keys if in search mode
         if self.filter_search_mode():
@@ -1446,6 +1474,8 @@ class H5KeyBindings:
                 self.mean_label,
                 self.std_label,
                 self.summary_label,
+                self.export_label,
+                self.copy_snippet_label,
             ],
             "Window": [
                 self.focus_tree_label,
