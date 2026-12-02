@@ -27,6 +27,7 @@ Well, `h5forest` brings interactivity and new functionality not available in its
 - Memory efficiency with lazy loading.
 - Peeking inside Datasets.
 - On-the-fly statistics.
+- Scatter plots, density maps and histograms drawn right in the terminal (or in `matplotlib` windows if you prefer), saved to file with `matplotlib`.
 - Fuzzy search with real-time filtering to quickly find datasets and groups.
 - A fully terminal-based interface with optional vim-style navigation (configurable in `~/.h5forest/config.yaml`).
 

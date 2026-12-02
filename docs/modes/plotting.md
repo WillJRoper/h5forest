@@ -1,6 +1,6 @@
 # Plotting Mode
 
-Plotting Mode enables creation of scatter plots to visualize relationships between datasets. This mode provides tools for selecting data sources, configuring plot parameters, and generating `matplotlib` visualizations.
+Plotting Mode enables creation of scatter plots and density maps to visualize relationships between datasets. This mode provides tools for selecting data sources, configuring plot parameters, and drawing plots in the terminal or with `matplotlib`.
 
 ## Purpose
 
@@ -38,11 +38,11 @@ name (labelled `/path["mass"]`). Non-numeric data is refused.
 
 ### Plot Generation
 
-| Key     | Action        | Description                                    |
-| ------- | ------------- | ---------------------------------------------- |
-| **`p`** | Plot          | Generate and display the scatter plot          |
-| **`P`** | Plot and Save | Generate the scatter plot and save to file     |
-| **`D`** | Show Density  | Generate and display a 2D density map of x, y  |
+| Key     | Action        | Description                                                  |
+| ------- | ------------- | ------------------------------------------------------------ |
+| **`p`** | Plot          | Generate and display the scatter plot                        |
+| **`P`** | Plot and Save | Save the scatter plot (or density map after **`D`**) to file |
+| **`D`** | Show Density  | Generate and display a 2D density map of x, y                |
 
 ### Mode Control
 
@@ -59,6 +59,20 @@ name (labelled `/path["mass"]`). Non-numeric data is refused.
 5. Press `y` to select y-axis dataset
 6. Press `p` to generate scatter plot
 
+## Terminal Plots
+
+By default (`plotting.backend: terminal`, see the
+[configuration](../configuration.md#2-plotting)) **`p`** draws the scatter
+plot inside h5forest, filling the screen. Points are drawn with braille
+characters in your terminal's own colours, using the axis labels and scales
+from the plot configuration, with the dataset paths as the title. The plot is
+redrawn to fit whenever the terminal is resized.
+
+While the plot is open other keys are ignored; press **`q`** or **`Esc`** to
+close it and return to where you were. Set `plotting.backend: matplotlib` to
+open a `matplotlib` window instead. Saving (**`P`**) always draws the plot
+with `matplotlib`, straight to the file without opening a window.
+
 ## Configuration
 
 **Plot Configuration:**
@@ -66,7 +80,7 @@ name (labelled `/path["mass"]`). Non-numeric data is refused.
 - `e` - Edit plot configuration (when both axes selected)
 - `r` - Reset configuration to defaults
 - `Enter` - Edit selected parameter (when in config mode)
-- `P` - Generate plot and save to file
+- `P` - Generate the plot (or density map after `D`) and save to file
 
 **Available Parameters:**
 
@@ -84,12 +98,16 @@ be set in the [`plotting` configuration section](../configuration.md#2-plotting)
 
 **Show Density** (**`D`**)
 
-- With x and y selected, bins the points into a 2D histogram and shows it as
-  a colour map with a "Count" colourbar, instead of a scatter plot. This
-  stays readable (and fast to draw) for any number of points
+- With x and y selected, bins the points into a 2D histogram and shows it
+  instead of a scatter plot. This stays readable (and fast to draw) for any
+  number of points
+- In the terminal (the default) each character is shaded by the count of
+  the bin under it, from `.` (fewest) to `@` (most); press **`q`** or
+  **`Esc`** to close it. With `plotting.backend: matplotlib` it is a colour
+  map with a "Count" colourbar
 - The bins span the x and y data ranges, `density bins:` per axis, and are
   log-spaced on a log-scaled axis
-- Colours are on a log scale by default (empty bins are left blank); set
+- Shading is on a log scale by default (empty bins are left blank); set
   `plotting.density.log_color: false` for a linear scale and
   `plotting.density.colormap` to change the colormap (see
   [Configuration](../configuration.md#2-plotting))
@@ -97,8 +115,8 @@ be set in the [`plotting` configuration section](../configuration.md#2-plotting)
   so memory use stays bounded
 - Data with no finite range (e.g. empty datasets) cannot be binned and is
   refused with a message
-- **`P`** still saves the scatter plot; save a density map from the
-  Matplotlib window
+- **`P`** saves whichever you drew last: the density map after **`D`**, the
+  scatter plot after **`p`** (and after a reset)
 
 ## Scale Toggling
 

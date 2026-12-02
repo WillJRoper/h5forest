@@ -51,6 +51,8 @@ histograms and density maps, as well as saved figure output:
 
 ```yaml
 plotting:
+  backend: terminal       # terminal or matplotlib
+
   figure:
     width: 3.5
     height: 3.5
@@ -88,6 +90,15 @@ plotting:
     dpi: 100
     bbox_inches: tight
 ```
+
+`backend` chooses where scatter plots and density maps (`p` and `D` in
+Plotting Mode) and histograms (`h` in Histogram Mode) are shown: `terminal`
+(the default) draws them inside h5forest in your terminal's own colours,
+while `matplotlib` opens a `matplotlib` window. Saved plots are always
+drawn with `matplotlib`, straight to the file without opening a window. The
+`figure`, `scatter` and `histogram` appearance options and
+`density.colormap` apply to `matplotlib` plots only (the terminal backend
+uses the bin counts and `density.log_color`).
 
 Colors and line/marker styles accept values understood by `matplotlib`. A
 `null` value leaves that setting at the `matplotlib` default. Setting

@@ -7,6 +7,7 @@ from unittest.mock import Mock, patch
 
 import h5py
 import numpy as np
+import plotext
 import pytest
 
 from h5forest.plotting import (
@@ -125,7 +126,7 @@ class TestPlotter:
 
         assert plotter.worker is None
 
-    @patch("h5forest.plotting.plt.figure")
+    @patch("h5forest.plotting.Figure")
     def test_configured_figure(self, mock_figure):
         """Test shared figure appearance settings."""
         mock_ax = Mock()
@@ -258,7 +259,7 @@ class TestPlotter:
     @patch("h5forest.plotting.plt.show")
     def test_plot_and_show(self, mock_show):
         """Data is prepared in the worker, drawn and shown on the UI side."""
-        plotter = Plotter()
+        plotter = Plotter({"backend": "matplotlib"})
         plotter._prepare = Mock(return_value="data")
         plotter._draw = Mock(return_value=True)
 
@@ -272,7 +273,7 @@ class TestPlotter:
     @patch("h5forest.plotting.plt.show")
     def test_plot_and_show_skips_incomplete_plot(self, mock_show):
         """Validation failures never open an empty figure."""
-        plotter = Plotter()
+        plotter = Plotter({"backend": "matplotlib"})
         plotter._prepare = Mock(return_value=None)
         plotter._draw = Mock(return_value=True)
         with inline_background():
@@ -288,7 +289,7 @@ class TestPlotter:
     @patch("h5forest.plotting.plt.show")
     def test_plot_and_show_catches_worker_error(self, mock_show):
         """Errors in the worker are reported, not raised."""
-        plotter = Plotter()
+        plotter = Plotter({"backend": "matplotlib"})
         plotter._prepare = Mock(side_effect=ValueError("worker failed"))
 
         with inline_background() as forest:
@@ -303,7 +304,7 @@ class TestPlotter:
         import threading
 
         release = threading.Event()
-        plotter = Plotter()
+        plotter = Plotter({"backend": "matplotlib"})
         plotter._prepare = Mock(side_effect=lambda *a: release.wait(5))
         plotter._draw = Mock(return_value=False)
 
@@ -550,7 +551,7 @@ class TestScatterPlotter:
         assert plotter.y_min is None and plotter.y_max is None
         assert plotter.plot_params == {}
 
-    @patch("h5forest.plotting.plt.figure")
+    @patch("h5forest.plotting.Figure")
     @patch("h5forest.plotting.h5py.File")
     def test_plot_non_chunked_data(self, mock_h5py_file, mock_figure):
         """Test _plot with non-chunked data."""
@@ -643,7 +644,7 @@ class TestScatterPlotter:
         mock_ax.set_xscale.assert_called_once_with("linear")
         mock_ax.set_yscale.assert_called_once_with("linear")
 
-    @patch("h5forest.plotting.plt.figure")
+    @patch("h5forest.plotting.Figure")
     @patch("h5forest.plotting.h5py.File")
     @patch("h5forest.plotting.ProgressBar")
     def test_plot_chunked_data(
@@ -744,7 +745,7 @@ class TestScatterPlotter:
         # Shape (10,) with chunks (5,) is two chunks, one scatter call each
         assert mock_ax.scatter.call_count == 2
 
-    @patch("h5forest.plotting.plt.figure")
+    @patch("h5forest.plotting.Figure")
     @patch("h5forest.plotting.h5py.File")
     def test_plot_with_log_scale(self, mock_h5py_file, mock_figure):
         """Test _plot with logarithmic scale."""
@@ -806,7 +807,7 @@ class TestScatterPlotter:
         mock_ax.set_xscale.assert_called_once_with("log")
         mock_ax.set_yscale.assert_called_once_with("log")
 
-    @patch("h5forest.plotting.plt.figure")
+    @patch("h5forest.plotting.Figure")
     @patch("h5forest.plotting.h5py.File")
     def test_plot_with_different_markers(self, mock_h5py_file, mock_figure):
         """Test _plot with different marker styles."""
@@ -873,7 +874,7 @@ class TestScatterPlotterErrorHandling:
     """Test error handling in ScatterPlotter."""
 
     @patch("h5forest.h5_forest.H5Forest")
-    @patch("h5forest.plotting.plt.figure")
+    @patch("h5forest.plotting.Figure")
     def test_plot_with_negative_x_values_log_scale(
         self, mock_figure, mock_forest_class
     ):
@@ -926,7 +927,7 @@ class TestScatterPlotterErrorHandling:
         mock_ax.set_xscale.assert_not_called()
 
     @patch("h5forest.h5_forest.H5Forest")
-    @patch("h5forest.plotting.plt.figure")
+    @patch("h5forest.plotting.Figure")
     def test_plot_with_zero_x_values_log_scale(
         self, mock_figure, mock_forest_class
     ):
@@ -976,7 +977,7 @@ class TestScatterPlotterErrorHandling:
         assert "zero" in error_msg
 
     @patch("h5forest.h5_forest.H5Forest")
-    @patch("h5forest.plotting.plt.figure")
+    @patch("h5forest.plotting.Figure")
     def test_plot_with_negative_y_values_log_scale(
         self, mock_figure, mock_forest_class
     ):
@@ -1029,7 +1030,7 @@ class TestScatterPlotterErrorHandling:
         mock_ax.set_yscale.assert_not_called()
 
     @patch("h5forest.h5_forest.H5Forest")
-    @patch("h5forest.plotting.plt.figure")
+    @patch("h5forest.plotting.Figure")
     def test_plot_with_none_x_values(self, mock_figure, mock_forest_class):
         """Test that None x_min/x_max shows appropriate error."""
         mock_forest = Mock()
@@ -1077,7 +1078,7 @@ class TestScatterPlotterErrorHandling:
         assert "See error above for details" in error_msg
 
     @patch("h5forest.h5_forest.H5Forest")
-    @patch("h5forest.plotting.plt.figure")
+    @patch("h5forest.plotting.Figure")
     def test_plot_with_none_y_values(self, mock_figure, mock_forest_class):
         """Test that None y_min/y_max shows appropriate error."""
         mock_forest = Mock()
@@ -1126,7 +1127,7 @@ class TestScatterPlotterErrorHandling:
 
     @patch("h5forest.plotting.h5py.File")
     @patch("h5forest.h5_forest.H5Forest")
-    @patch("h5forest.plotting.plt.figure")
+    @patch("h5forest.plotting.Figure")
     def test_set_xscale_exception_handling(
         self, mock_figure, mock_forest_class, mock_h5py_file
     ):
@@ -1174,7 +1175,7 @@ class TestScatterPlotterErrorHandling:
 
     @patch("h5forest.plotting.h5py.File")
     @patch("h5forest.h5_forest.H5Forest")
-    @patch("h5forest.plotting.plt.figure")
+    @patch("h5forest.plotting.Figure")
     def test_set_yscale_exception_handling(
         self, mock_figure, mock_forest_class, mock_h5py_file
     ):
@@ -1289,7 +1290,7 @@ class TestHistogramPlotterErrorHandling:
         assert plotter.compute_hist_thread is None
 
     @patch("h5forest.h5_forest.H5Forest")
-    @patch("h5forest.plotting.plt.figure")
+    @patch("h5forest.plotting.Figure")
     def test_plot_hist_with_zero_counts_log_yscale(
         self, mock_figure, mock_forest_class
     ):
@@ -1329,7 +1330,7 @@ class TestHistogramPlotterErrorHandling:
         mock_ax.set_yscale.assert_called_once_with("log")
 
     @patch("h5forest.h5_forest.H5Forest")
-    @patch("h5forest.plotting.plt.figure")
+    @patch("h5forest.plotting.Figure")
     def test_plot_empty_hist_with_log_yscale(
         self, mock_figure, mock_forest_class
     ):
@@ -1393,7 +1394,7 @@ class TestHistogramPlotterErrorHandling:
         assert plotter.compute_hist_thread is None
 
     @patch("h5forest.h5_forest.H5Forest")
-    @patch("h5forest.plotting.plt.figure")
+    @patch("h5forest.plotting.Figure")
     def test_set_xscale_exception_handling(
         self, mock_figure, mock_forest_class
     ):
@@ -1436,7 +1437,7 @@ class TestHistogramPlotterErrorHandling:
         assert "Invalid scale" in error_msg
 
     @patch("h5forest.h5_forest.H5Forest")
-    @patch("h5forest.plotting.plt.figure")
+    @patch("h5forest.plotting.Figure")
     def test_set_yscale_exception_handling(
         self, mock_figure, mock_forest_class
     ):
@@ -1479,7 +1480,7 @@ class TestHistogramPlotterErrorHandling:
         assert "Invalid scale" in error_msg
 
     @patch("h5forest.h5_forest.H5Forest")
-    @patch("h5forest.plotting.plt.figure")
+    @patch("h5forest.plotting.Figure")
     def test_plot_with_failed_histogram_computation(
         self, mock_figure, mock_forest_class
     ):
@@ -1773,7 +1774,7 @@ class TestHistogramPlotter:
         assert plotter.hist is not None
         assert len(plotter.hist) == 5
 
-    @patch("h5forest.plotting.plt.figure")
+    @patch("h5forest.plotting.Figure")
     def test_plot_histogram(self, mock_figure):
         """Test _plot method for histogram."""
         plotter = HistogramPlotter()
@@ -1830,7 +1831,7 @@ class TestHistogramPlotter:
         with pytest.raises(RuntimeError, match="has not been computed"):
             plotter._plot(plotter.plot_text)
 
-    @patch("h5forest.plotting.plt.figure")
+    @patch("h5forest.plotting.Figure")
     def test_plot_stepfilled_histogram(self, mock_figure):
         """Test configured step-filled histogram rendering."""
         plotter = HistogramPlotter(
@@ -1870,7 +1871,7 @@ class TestHistogramPlotter:
             alpha=0.5,
         )
 
-    @patch("h5forest.plotting.plt.figure")
+    @patch("h5forest.plotting.Figure")
     def test_plot_histogram_with_log_scale(self, mock_figure):
         """Test _plot method for histogram with log scale."""
         plotter = HistogramPlotter()
@@ -1964,8 +1965,8 @@ class TestPlotterIntegration:
         # Mock terminal size
         mock_window_size.return_value = (24, 80)
 
-        # Create plotter
-        plotter = ScatterPlotter()
+        # Create plotter (the matplotlib backend still opens a window)
+        plotter = ScatterPlotter({"backend": "matplotlib"})
 
         # Create mock nodes instead of real ones to avoid ProgressBar issues
         x_node = Mock()
@@ -2021,7 +2022,7 @@ class TestPlotterIntegration:
         mock_window_size.return_value = (24, 80)
 
         # Create plotter
-        plotter = HistogramPlotter()
+        plotter = HistogramPlotter({"backend": "matplotlib"})
 
         # Create mock node to avoid ProgressBar issues
         node = Mock()
@@ -2344,18 +2345,50 @@ class TestPlottingRegressions:
 
         plt.close("all")
         plotter = HistogramPlotter()
+        plotter.for_window = True
         plotter._create_figure()
         plotter._create_figure()
         assert len(plt.get_fignums()) == 1
         plotter.reset()
         assert plt.get_fignums() == []
 
+    def test_reset_returns_to_scatter(self):
+        """After a reset P saves a scatter plot again, not a density map."""
+        plotter = ScatterPlotter()
+        plotter.density = True
+        plotter.reset()
+        assert plotter.density is False
+
+    def test_saved_figures_bypass_pyplot(self, tmp_path):
+        """A figure only being saved never registers with pyplot (so no
+        GUI window can appear) and still saves; showing in a Matplotlib
+        window goes through pyplot."""
+        import matplotlib.pyplot as plt
+
+        plt.close("all")
+        plotter = HistogramPlotter({"backend": "matplotlib"})
+        plotter._prepare = Mock(return_value=None)
+        with inline_background():
+            plotter.plot_and_show("text")
+        assert plotter.for_window
+
+        with inline_background():
+            plotter.plot_and_save("text")
+        assert not plotter.for_window
+        plotter._create_figure()
+        assert plt.get_fignums() == []
+        plotter.ax.plot([1, 2], [3, 4])
+        plotter.fig.savefig(tmp_path / "plot.png")
+        assert (tmp_path / "plot.png").stat().st_size > 0
+        plotter.close()
+        assert plotter.fig is None
+
 
 class TestBackgroundPlotGuards:
     """Second review: one plot at a time, stale results dropped."""
 
     def test_busy_while_preparing_and_cleared_after(self):
-        plotter = Plotter()
+        plotter = Plotter({"backend": "matplotlib"})
         seen = {}
         plotter._prepare = Mock(
             side_effect=lambda *a: seen.setdefault("busy", plotter.busy)
@@ -2367,7 +2400,7 @@ class TestBackgroundPlotGuards:
         assert plotter.busy is False
 
     def test_busy_cleared_when_prepare_fails(self):
-        plotter = Plotter()
+        plotter = Plotter({"backend": "matplotlib"})
         plotter._prepare = Mock(side_effect=ValueError("boom"))
         with inline_background():
             plotter.plot_and_show("text")
@@ -2409,6 +2442,219 @@ def test_base_plotter_prepare_and_draw_are_abstract():
         plotter._prepare("text", False)
     with pytest.raises(NotImplementedError):
         plotter._draw("text", None)
+
+
+class TestTerminalScatter:
+    """The terminal backend draws scatter plots with plotext."""
+
+    TEXT = (
+        "x-axis:      /mass\n"
+        "y-axis:      /sfr\n"
+        "x-label:     Mass\n"
+        "y-label:     SFR\n"
+        "x-scale:     {}\n"
+        "y-scale:     {}\n"
+        "marker:      .\n"
+    )
+
+    @staticmethod
+    def _kept(x_scale="linear", y_scale="linear"):
+        plotter = ScatterPlotter()
+        x = np.arange(1.0, 101.0)
+        plotter._keep(
+            TestTerminalScatter.TEXT.format(x_scale, y_scale),
+            [(x[:50], x[:50] ** 2), (x[50:], x[50:] ** 2)],
+        )
+        return plotter
+
+    def test_backend_defaults_to_terminal(self):
+        """Plotters built without config use the terminal backend."""
+        assert ScatterPlotter().backend == "terminal"
+
+    def test_plot_and_show_opens_the_plot_view(self):
+        """The terminal backend keeps the data and opens the view."""
+        plotter = ScatterPlotter()
+        prepared = [(np.array([1.0, 2.0]), np.array([3.0, 4.0]))]
+        plotter._prepare = Mock(return_value=prepared)
+        with (
+            patch("h5forest.plotting.plt.show") as mock_show,
+            inline_background() as forest,
+        ):
+            plotter.plot_and_show("text")
+        forest.open_plot_view.assert_called_once_with(plotter)
+        mock_show.assert_not_called()
+        assert plotter.fig is None
+        assert plotter.terminal_plot[0] == "text"
+        np.testing.assert_array_equal(plotter.terminal_plot[1], [1.0, 2.0])
+
+    def test_render_has_labels_and_no_colours(self):
+        """Labels and title are drawn in the terminal's own colours."""
+        import re
+
+        import plotext
+
+        ansi = self._kept().render(70, 20)
+        text = plotext.uncolorize(ansi)
+        lines = text.splitlines()
+        assert len(lines) == 20 and len(lines[0]) == 70
+        assert "/sfr vs /mass" in lines[0]
+        assert "Mass" in lines[-1] and "SFR" in lines[-1]
+        assert any(c in text for c in "⠁⠂⠄⡀⢀⣀")
+        # Only resets: no foreground or background colour at all
+        assert set(re.findall(r"\x1b\[[0-9;]*m", ansi)) == {"\x1b[0m"}
+
+    def test_render_follows_the_size(self):
+        """A new size rebuilds the plot, the same size reuses it."""
+        import plotext
+
+        plotter = self._kept()
+        first = plotter.render(70, 20)
+        assert plotter.render(70, 20) is first
+        lines = plotext.uncolorize(plotter.render(50, 12)).splitlines()
+        assert len(lines) == 12 and len(lines[0]) == 50
+
+    def test_render_log_scale(self):
+        """Log scales put decade ticks on the axes."""
+        import plotext
+
+        linear = plotext.uncolorize(self._kept().render(70, 20))
+        logged = plotext.uncolorize(self._kept("log", "log").render(70, 20))
+        # Decades up the y-axis, logarithmic steps along the x-axis
+        assert "1000┤" not in linear and " 1000┤" in logged
+        assert "46.4" not in linear and "46.4" in logged
+
+    def test_render_skips_infinite_points(self):
+        """Infinite values are left out rather than breaking the render."""
+        plotter = ScatterPlotter()
+        plotter._keep(
+            self.TEXT.format("linear", "linear"),
+            [(np.array([1.0, np.inf, 3.0]), np.array([1.0, 2.0, -np.inf]))],
+        )
+        np.testing.assert_array_equal(plotter.terminal_plot[1], [1.0])
+        assert plotter.render(40, 10)
+
+    def test_no_finite_points_is_reported(self):
+        """With nothing finite to draw the view is not opened."""
+        plotter = ScatterPlotter()
+        with patch("h5forest.h5_forest.H5Forest") as forest:
+            kept = plotter._keep("text", [(np.array([np.nan]), np.ones(1))])
+        assert kept is False and plotter.terminal_plot is None
+        assert "no finite" in forest.return_value.print.call_args[0][0]
+
+    @staticmethod
+    def _every_point(x, y, size, scales=("linear", "linear")):
+        """Draw every point with plotext directly, as uncoloured text."""
+        import plotext
+
+        fig = plotext.figure
+        fig.clear()
+        fig.plot_size(*size)
+        fig.theme("colorless")
+        fig.ruler("x").scale(scales[0])
+        fig.ruler("y").scale(scales[1])
+        fig.label("Mass", "x")
+        fig.label("SFR", "y")
+        fig.title("/sfr vs /mass")
+        fig.draw(fig.signal(x, y, marker="braille"))
+        return plotext.uncolorize(str(fig.build()))
+
+    @pytest.mark.parametrize(
+        "scales,size",
+        [
+            (("linear", "linear"), (70, 20)),
+            (("log", "linear"), (53, 17)),
+            (("linear", "log"), (100, 30)),
+        ],
+    )
+    def test_render_matches_drawing_every_point(self, scales, size):
+        """One point per braille dot draws exactly what all points do."""
+        import plotext
+
+        rng = np.random.default_rng(0)
+        x, y = rng.lognormal(0, 2, 20_000), rng.lognormal(0, 1, 20_000)
+        y[:10] = 5.0  # several points in one dot
+        plotter = ScatterPlotter()
+        plotter._keep(self.TEXT.format(*scales), [(x, y)])
+        signal = plotext.figure.signal
+        with patch.object(plotext.figure, "signal", wraps=signal) as spy:
+            thinned = plotext.uncolorize(plotter.render(*size))
+        # The extremes, then at most one point per dot of the canvas
+        assert len(spy.call_args_list[0][0][0]) == 4
+        assert len(spy.call_args_list[1][0][0]) < 8 * size[0] * size[1]
+        assert thinned == self._every_point(x, y, size, scales)
+
+    def test_render_single_valued_axis(self):
+        """Points sharing one y value are still drawn as plotext would."""
+        import plotext
+
+        plotter = ScatterPlotter()
+        x, y = np.array([1.0, 2.0, 3.0]), np.full(3, 2.0)
+        plotter._keep(self.TEXT.format("linear", "linear"), [(x, y)])
+        thinned = plotext.uncolorize(plotter.render(40, 10))
+        assert thinned == self._every_point(x, y, (40, 10))
+
+
+class TestTerminalHistogram:
+    """The terminal backend draws histograms with plotext bars."""
+
+    TEXT = (
+        "data:        /mass\n"
+        "nbins:       20\n"
+        "x-label:     Mass\n"
+        "x-scale:     {}\n"
+        "y-scale:     {}\n"
+    )
+
+    @staticmethod
+    def _kept(x_scale="linear", y_scale="linear"):
+        plotter = HistogramPlotter()
+        if x_scale == "log":
+            plotter.bin_edges = np.logspace(-2, 2, 21)
+        else:
+            plotter.bin_edges = np.linspace(0.0, 20.0, 21)
+        plotter.hist = np.array([0, 1, 10, 100, 1000] * 4)
+        plotter._keep(
+            TestTerminalHistogram.TEXT.format(x_scale, y_scale), True
+        )
+        return plotter
+
+    def test_plot_and_show_opens_the_plot_view(self):
+        """The terminal backend keeps the counts and opens the view."""
+        plotter = self._kept()
+        plotter._prepare = Mock(return_value=True)
+        with inline_background() as forest:
+            plotter.plot_and_show("text")
+        forest.open_plot_view.assert_called_once_with(plotter)
+        assert plotter.fig is None
+        assert plotter.terminal_plot[0] == "text"
+
+    def test_render_linear(self):
+        """Bars, title and labels, reused until the size changes."""
+        plotter = self._kept()
+        first = plotter.render(60, 15)
+        assert plotter.render(60, 15) is first
+        text = plotext.uncolorize(first)
+        assert "/mass" in text and "Mass" in text and "█" in text
+        assert (
+            len(plotext.uncolorize(plotter.render(40, 10)).splitlines()) == 10
+        )
+
+    def test_render_log_scales_label_decades(self):
+        """Log axes are labelled in the original units, by decade."""
+        text = plotext.uncolorize(self._kept("log", "log").render(70, 20))
+        lines = text.splitlines()
+        y_ticks = {line.split("┤")[0].strip() for line in lines if "┤" in line}
+        assert {"1", "10", "100", "1e+03"} <= y_ticks
+        x_ticks = lines[-2].split()
+        assert {"0.01", "0.1", "1", "10", "100"} <= set(x_ticks)
+
+    def test_log_ticks_fall_back_inside_one_decade(self):
+        """With under two decades in range, three even ticks are used."""
+        from h5forest.plotting import _log_ticks
+
+        positions, labels = _log_ticks(0.1, 0.5, offset=0.1)
+        np.testing.assert_allclose(positions, [0.0, 0.2, 0.4])
+        assert labels == ["1.26", "2", "3.16"]
 
 
 class TestWeightedHistogram:
@@ -2714,3 +2960,102 @@ class TestDensityPlot:
         assert isinstance(mesh.norm, LogNorm) is log_color
         assert mesh.get_cmap().name == "magma"
         plotter.close()
+
+
+class TestTerminalDensity:
+    """The terminal backend shades density maps with characters."""
+
+    TEXT = TestTerminalScatter.TEXT
+
+    @staticmethod
+    def _kept(scale="linear", log_color=True):
+        from h5forest.plotting import _bin_edges
+
+        plotter = ScatterPlotter({"density": {"log_color": log_color}})
+        plotter.density = True
+        rng = np.random.default_rng(1)
+        x = np.exp(rng.normal(size=20000))
+        y = x * np.exp(rng.normal(size=20000) * 0.3)
+        x_edges = _bin_edges(x.min(), x.max(), 50, scale)
+        y_edges = _bin_edges(y.min(), y.max(), 50, scale)
+        counts = np.histogram2d(x, y, (x_edges, y_edges))[0]
+        assert plotter._keep(
+            TestTerminalDensity.TEXT.format(scale, scale),
+            (counts, x_edges, y_edges),
+        )
+        return plotter, counts
+
+    def test_keeps_counts_and_edges(self):
+        """The map is kept as its counts and bin edges."""
+        plotter, counts = self._kept()
+        assert plotter.terminal_density
+        np.testing.assert_array_equal(plotter.terminal_plot[1], counts)
+        assert plotter.terminal_plot[2].size == counts.shape[0] + 1
+
+    @pytest.mark.parametrize("scale", ["linear", "log"])
+    @pytest.mark.parametrize("log_color", [True, False])
+    def test_render_shades_by_density(self, scale, log_color):
+        """Titled, densest cells darkest, reused until resized."""
+        from h5forest.plotting import DENSITY_RAMP
+
+        plotter, _ = self._kept(scale, log_color)
+        first = plotter.render(70, 20)
+        assert plotter.render(70, 20) is first
+        text = plotext.uncolorize(first)
+        assert "/sfr vs /mass (density)" in text
+        assert DENSITY_RAMP[-1] in text and DENSITY_RAMP[0] in text
+
+    @pytest.mark.parametrize("scale", ["linear", "log"])
+    def test_full_map_has_no_stripes(self, scale):
+        """With fewer bins than character cells every cell is still shaded
+        (spreading bins over cells used to leave blank columns)."""
+        plotter = ScatterPlotter()
+        plotter.density = True
+        edges = np.logspace(0, 2, 51) if scale == "log" else np.arange(51.0)
+        counts = np.add.outer(np.arange(50.0), np.arange(50.0)) + 1
+        plotter._keep(self.TEXT.format(scale, scale), (counts, edges, edges))
+        lines = plotext.uncolorize(plotter.render(90, 30)).splitlines()
+        # The canvas sits between the left axis (│ or ┤) and right border
+        canvas = [
+            line[line.find("┤" if "┤" in line else "│") + 1 : line.rfind("│")]
+            for line in lines
+            if line.rstrip().endswith("│")
+        ]
+        assert canvas and all(" " not in row for row in canvas)
+
+    def test_empty_map_refused(self):
+        """A map with no points in range is not opened."""
+        plotter = ScatterPlotter()
+        plotter.density = True
+        edges = np.linspace(0.0, 1.0, 4)
+        with patch("h5forest.h5_forest.H5Forest") as forest:
+            kept = plotter._keep(
+                self.TEXT.format("linear", "linear"),
+                (np.zeros((3, 3)), edges, edges),
+            )
+        assert kept is False and plotter.terminal_plot is None
+        forest.return_value.print.assert_called_once_with(
+            "Cannot plot density: no points in range"
+        )
+
+    @pytest.mark.parametrize("size", [(70, 20), (200, 50)])
+    def test_bins_coarser_or_finer_than_cells(self, size):
+        """A 3x3 map fills its whole canvas, a single fine bin may fall
+        between cell centres and leave it empty, without failing."""
+        plotter = ScatterPlotter()
+        plotter.density = True
+        edges = np.linspace(0.0, 1.0, 4)
+        counts = np.arange(1.0, 10.0).reshape(3, 3)
+        plotter._keep(
+            self.TEXT.format("linear", "linear"), (counts, edges, edges)
+        )
+        text = plotext.uncolorize(plotter.render(*size))
+        assert "@" in text and "." in text
+
+        fine = np.zeros((1000, 1000))
+        fine[1, 1] = 5
+        edges = np.linspace(0.0, 1.0, 1001)
+        plotter._keep(
+            self.TEXT.format("linear", "linear"), (fine, edges, edges)
+        )
+        assert "(density)" in plotext.uncolorize(plotter.render(*size))

@@ -12,7 +12,9 @@ from pathlib import Path
 import h5py
 import matplotlib.pyplot as plt
 import numpy as np
+import plotext
 from matplotlib.colors import LogNorm
+from matplotlib.figure import Figure
 
 from h5forest.errors import error_handler
 from h5forest.node import chunk_slices, selection_label
@@ -37,6 +39,62 @@ def _bin_edges(vmin, vmax, nbins, scale):
     if vmin == vmax:
         vmin, vmax = vmin - 0.5, vmax + 0.5
     return np.linspace(vmin, vmax, nbins + 1)
+
+
+def _fraction(values, scale, flip=False):
+    """Place values along a plotext 6 axis: 0 at its start, 1 at its end.
+
+    The limits are the data extremes and the y-axis runs downwards.
+    """
+    if scale == "log":
+        values = np.log10(values)
+    lo, hi = values.min(), values.max()
+    if flip:
+        lo, hi = hi, lo
+    return (values - lo) / ((hi - lo) or 1)
+
+
+def _dots(fraction, cells, per_cell):
+    """Number the braille dot plotext lights for each axis fraction.
+
+    plotext 6 maps the axis to half a character, plus a hair, inside each
+    end of the canvas (its ``rescale_element``) and lights the dot at
+    ``floor(position * per_cell)``.
+    """
+    left, right = 0.5016585662, 0.501516152
+    position = left + (cells - left - right) * fraction
+    return (position * per_cell).astype(np.intp)  # truncation is floor here
+
+
+# Characters shading a terminal density map, sparsest to densest
+DENSITY_RAMP = ".:-=+*#%@"
+
+
+def _terminal_figure(width, height):
+    """Return plotext's figure, cleared and sized for a terminal plot.
+
+    The panel, not the terminal, bounds the plot. The colorless theme emits
+    no colour codes at all, so the terminal's own foreground and background
+    show through.
+    """
+    plotext.terminal.limit(False, False)
+    fig = plotext.figure
+    fig.clear()
+    fig.plot_size(width, height)
+    fig.theme("colorless")
+    return fig
+
+
+def _log_ticks(lo, hi, offset=0):
+    """Tick a log10 axis drawn linearly: the decades in [lo, hi], or three
+    evenly spaced ticks when fewer than two decades fit.
+
+    Returns the tick positions (shifted by -offset) and their labels.
+    """
+    ticks = np.arange(np.ceil(lo), np.floor(hi) + 1)
+    if ticks.size < 2:
+        ticks = np.linspace(lo, hi, 3)
+    return list(ticks - offset), [f"{10**t:.3g}" for t in ticks]
 
 
 class PlotThread(threading.Thread):
@@ -127,6 +185,16 @@ class Plotter:
             "bbox_inches": save_config.get("bbox_inches", "tight"),
         }
 
+        # Show plots in the terminal or in a Matplotlib window
+        self.backend = plotting_config.get("backend", "terminal")
+
+        # Whether the next figure is for a Matplotlib window (only then is
+        # it built through pyplot, see _create_figure)
+        self.for_window = False
+
+        # The data shown in the terminal plot view while it is open
+        self.terminal_plot = None
+
         # Container for the plot parameters
         self.plot_params = {}
 
@@ -180,7 +248,10 @@ class Plotter:
         figure_kwargs = self._without_none(
             {"facecolor": self.figure_config["face_color"]}
         )
-        self.fig = plt.figure(
+        # Figures only being saved bypass pyplot: they never touch a GUI
+        # backend, so no window, dock icon or event loop appears
+        new_figure = plt.figure if self.for_window else Figure
+        self.fig = new_figure(
             figsize=(
                 self.figure_config["width"],
                 self.figure_config["height"],
@@ -296,8 +367,10 @@ class Plotter:
         prepared = self._prepare(text, use_chunks)
         return prepared is not None and self._draw(text, prepared)
 
-    def _plot_in_background(self, text, use_chunks, then):
+    def _plot_in_background(self, text, use_chunks, then, draw=None):
         """Read data in a worker, then draw and call ``then`` on the UI thread.
+
+        ``draw`` replaces ``_draw`` (which builds the Matplotlib figure).
 
         Reading (possibly chunk by chunk) can take a long time, so it must
         not block the event loop: that would freeze the TUI and stop the
@@ -320,7 +393,9 @@ class Plotter:
             # Drop the result if the plotter was reset or re-pointed at new
             # data meanwhile. Validation failures return False with a
             # message already shown; then there is no figure to show/save.
-            if generation == self.generation and self._draw(text, prepared):
+            if generation == self.generation and (draw or self._draw)(
+                text, prepared
+            ):
                 then()
 
         @error_handler
@@ -346,7 +421,9 @@ class Plotter:
 
     def plot_and_show(self, text, use_chunks=False):
         """
-        Plot the data (in the background) and show the plot.
+        Plot in the background, then show it in the terminal plot view.
+
+        With the matplotlib backend a Matplotlib window opens instead.
 
         Args:
             text (str):
@@ -354,7 +431,18 @@ class Plotter:
             use_chunks (bool):
                 Whether to use chunked processing.
         """
-        self._plot_in_background(text, use_chunks, self.show)
+        from h5forest.h5_forest import H5Forest
+
+        if self.backend == "matplotlib":
+            self.for_window = True
+            self._plot_in_background(text, use_chunks, self.show)
+            return
+        self._plot_in_background(
+            text,
+            use_chunks,
+            lambda: H5Forest().open_plot_view(self),
+            draw=self._keep,
+        )
 
     def plot_and_save(self, text, use_chunks=False):
         """
@@ -366,6 +454,7 @@ class Plotter:
             use_chunks (bool):
                 Whether to use chunked processing.
         """
+        self.for_window = False
         self._plot_in_background(text, use_chunks, self.save)
 
 
@@ -538,11 +627,151 @@ class ScatterPlotter(Plotter):
         """Set the y-axis dataset (see ``_set_axis``)."""
         return self._set_axis("y", node, select)
 
+    def _keep(self, text, prepared):
+        """Keep the prepared data for the terminal plot view (UI thread).
+
+        A density map keeps its counts and bin edges.
+        """
+        from h5forest.h5_forest import H5Forest
+
+        self._rendered = (None, "")
+        self._fractions = None
+        if self.density:
+            if not prepared[0].any():
+                H5Forest().print("Cannot plot density: no points in range")
+                return False
+            self.terminal_plot = (text, *prepared)
+            self.terminal_density = True
+            return True
+
+        x = np.concatenate([x for x, _ in prepared])
+        y = np.concatenate([y for _, y in prepared])
+        # plotext cannot place non-finite points (it raises mid-render)
+        finite = np.isfinite(x) & np.isfinite(y)
+        if not finite.any():
+            H5Forest().print("Cannot plot: no finite (x, y) points")
+            return False
+        self.terminal_plot = (text, x[finite], y[finite])
+        self.terminal_density = False
+        return True
+
+    def _terminal_axes(self, width, height, suffix=""):
+        """Return a sized figure with the panel's labels, title and scales."""
+        text = self.terminal_plot[0]
+        rows = [row.split(": ")[1].strip() for row in text.split("\n")[:6]]
+        x_key, y_key, x_label, y_label, x_scale, y_scale = rows
+        fig = _terminal_figure(width, height)
+        fig.ruler("x").scale(x_scale)
+        fig.ruler("y").scale(y_scale)
+        fig.label(x_label, "x")
+        fig.label(y_label, "y")
+        fig.title(f"{y_key} vs {x_key}{suffix}")
+        return fig, x_scale, y_scale
+
+    def render(self, width, height):
+        """Return the kept scatter plot as ANSI text of the given size.
+
+        Called on every render of the plot view (UI thread only: plotext's
+        figure is shared state). The result is reused until the size
+        changes.
+        """
+        if self._rendered[0] == (width, height):
+            return self._rendered[1]
+        if self.terminal_density:
+            self._rendered = (
+                (width, height),
+                self._render_density(width, height),
+            )
+            return self._rendered[1]
+
+        _, x, y = self.terminal_plot
+        fig, x_scale, y_scale = self._terminal_axes(width, height)
+
+        # plotext takes ~10s per million points, so it only gets one point
+        # per braille dot it would light. The extreme points alone fix the
+        # limits, ticks and so the canvas size: build once to learn it
+        if self._fractions is None:
+            fx, fy = _fraction(x, x_scale), _fraction(y, y_scale, flip=True)
+            ends = [fx.argmin(), fx.argmax(), fy.argmin(), fy.argmax()]
+            self._fractions = (fx, fy, ends)
+        fx, fy, ends = self._fractions
+        fig.draw(fig.signal(x[ends], y[ends], marker="braille"))
+        fig.build()
+        cols, lines = fig._parts.canvas.size()
+        dots = _dots(fx, cols, 2) * 4 * lines + _dots(fy, lines, 4)
+        point = np.full(8 * cols * lines, -1)
+        point[dots] = np.arange(dots.size)  # any point in a dot will do
+        point = point[point >= 0]
+        fig.draw(fig.signal(x[point], y[point], marker="braille"))
+        self._rendered = ((width, height), str(fig.build()))
+        return self._rendered[1]
+
+    def _render_density(self, width, height):
+        """Shade each character cell by the density bin under its centre.
+
+        Sampling the bin under each cell (rather than spreading bins over
+        cells) leaves no blank stripes whether the bins are finer or coarser
+        than the cells. Darker characters mean more points, in the
+        terminal's own colours.
+        """
+        _, counts, x_edges, y_edges = self.terminal_plot
+        fig, x_scale, y_scale = self._terminal_axes(
+            width, height, " (density)"
+        )
+
+        # Invisible points at the outer edges fix the limits to the map,
+        # and so the canvas size: build once to learn it
+        fig.draw(fig.signal(x_edges[[0, -1]], y_edges[[0, -1]], marker=" "))
+        fig.build()
+        cols, lines = fig._parts.canvas.size()
+
+        # Fractions along each axis of the cell centres (the inverse of
+        # _dots: plotext keeps about half a cell clear at each end). The
+        # bins are even in (log) axis units, so a fraction picks its bin
+        left, right = 0.5016585662, 0.501516152
+        fx = (np.arange(cols) + 0.5 - left) / (cols - left - right)
+        fy = 1 - (np.arange(lines) + 0.5 - left) / (lines - left - right)
+        fx, fy = np.clip(fx, 0, 1), np.clip(fy, 0, 1)
+        nx, ny = counts.shape
+        cell = counts[
+            np.minimum((fx * nx).astype(int), nx - 1)[:, None],
+            np.minimum((fy * ny).astype(int), ny - 1)[None, :],
+        ]
+
+        def place(fraction, edges, scale):
+            """Map axis fractions back to data values."""
+            if scale == "log":
+                lo, hi = np.log10(edges[[0, -1]])
+                return 10 ** (lo + fraction * (hi - lo))
+            return edges[0] + fraction * (edges[-1] - edges[0])
+
+        x, y = np.meshgrid(
+            place(fx, x_edges, x_scale),
+            place(fy, y_edges, y_scale),
+            indexing="ij",
+        )
+        filled = cell > 0
+        if not filled.any():  # every filled bin fell between cell centres
+            return str(fig.build())
+        x, y, value = x[filled], y[filled], cell[filled]
+        if self.density_config["log_color"]:
+            value = np.log10(value)
+        span = (value.max() - value.min()) or 1
+        level = (
+            (value - value.min()) / span * (len(DENSITY_RAMP) - 1)
+        ).round()
+        for i, char in enumerate(DENSITY_RAMP):
+            at = level == i
+            if at.any():
+                fig.draw(fig.signal(x[at], y[at], marker=char))
+        return str(fig.build())
+
     def reset(self):
         """Reset the plotting text."""
         self.generation += 1
         self.plot_text = self.default_plot_text
         self.x_min = self.x_max = self.y_min = self.y_max = None
+        self.density = False
         self.close()
         self.plot_params = {}
         return self.plot_text
@@ -1185,6 +1414,53 @@ class HistogramPlotter(Plotter):
             return False
 
         return True
+
+    def _keep(self, text, prepared):
+        """Keep the histogram for the terminal plot view (UI thread)."""
+        self.terminal_plot = (text, self.hist.copy(), self.bin_edges.copy())
+        self._rendered = (None, "")
+        return True
+
+    def render(self, width, height):
+        """Return the kept histogram as ANSI text of the given size.
+
+        UI thread only, like ``ScatterPlotter.render``. The result is reused
+        until the size changes.
+        """
+        if self._rendered[0] == (width, height):
+            return self._rendered[1]
+
+        text, hist, edges = self.terminal_plot
+        rows = [row.split(": ")[1].strip() for row in text.split("\n")[:5]]
+        key, _, x_label, x_scale, y_scale = rows
+
+        fig = _terminal_figure(width, height)
+        fig.label(x_label, "x")
+        fig.label("N", "y")
+        fig.title(key)
+
+        # plotext bars are drawn on linear axes (its log axes would size
+        # them wrongly and cannot place their zero base), so log scales are
+        # drawn as log10 values with ticks labelled in the original units.
+        # Drawing bars resets the ticks, so they are set afterwards
+        ticks = {}
+        if x_scale == "log":
+            edges = np.log10(edges)
+            ticks["x"] = _log_ticks(edges[0], edges[-1])
+        if y_scale == "log":
+            logged = np.log10(
+                hist, where=hist > 0, out=np.full(hist.shape, np.nan)
+            )
+            # Rest the bars just below the smallest count so it still shows
+            base = np.nanmin(logged) - 0.3
+            hist = np.nan_to_num(logged - base)
+            ticks["y"] = _log_ticks(base, np.nanmax(logged), base)
+
+        fig.draw(fig.bar((edges[1:] + edges[:-1]) / 2, hist, width=1))
+        for axis, (positions, labels) in ticks.items():
+            fig.ruler(axis).ticks(positions, labels)
+        self._rendered = ((width, height), str(fig.build()))
+        return self._rendered[1]
 
     def reset(self):
         """Reset the histogram."""

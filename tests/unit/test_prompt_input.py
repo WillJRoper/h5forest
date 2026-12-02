@@ -146,6 +146,7 @@ def test_scatter_reads_off_ui_thread_and_draws_on_it(tmp_path):
 
     def start(app):
         plotter = app.scatter_plotter
+        plotter.backend = "matplotlib"
         nodes = {n.name: n for n in app.tree.root.children}
         plotter.set_x_key(nodes["x"])
         plotter.set_y_key(nodes["y"])
@@ -899,6 +900,77 @@ def test_help_page_mentions_vim_motions(temp_h5_file):
     assert "↑/↓/←/→ → Move (or k/j/h/l)" in app.bindings.get_help_text()
 
 
+def _when(app, cond, then):
+    """Call then(app) once cond(app) holds, polling the event loop."""
+
+    def poll():
+        if cond(app):
+            then(app)
+        else:
+            app.app.loop.call_later(0.02, poll)
+
+    poll()
+
+
+@pytest.mark.parametrize("close_key", ["q", "\x1b"])
+def test_terminal_scatter_opens_and_closes_plot_view(tmp_path, close_key):
+    """'pp' draws the scatter in the plot view; q/Esc close it again."""
+    import h5py
+    import numpy as np
+
+    path = tmp_path / "scatter.h5"
+    with h5py.File(path, "w") as hdf:
+        hdf.create_dataset("x", data=np.arange(1.0, 101.0))
+        hdf.create_dataset("y", data=np.arange(1.0, 101.0) ** 2)
+
+    seen = []
+
+    def opened(app):
+        plotter = app.scatter_plotter
+        seen.append(
+            (
+                app.app.layout.has_focus(app.plot_view_content),
+                [x.text for x in app.bindings.get_current_hotkeys().labels],
+                "y vs /" in plotter.render(60, 15),
+            )
+        )
+        # "r" would reset the plot if the view did not block it
+        app.app.input.send_text("r" + close_key)
+        _when(app, lambda a: not a.flag_plot_view_visible, closed)
+
+    def closed(app):
+        plotter = app.scatter_plotter
+        seen.append(
+            (
+                app.tree_has_focus,
+                plotter.terminal_plot,
+                plotter.data_assigned,
+                app.flag_plotting_mode,
+            )
+        )
+        app.app.exit()
+
+    def start(app):
+        nodes = {n.name: n for n in app.tree.root.children}
+        app.scatter_plotter.set_x_key(nodes["x"])
+        app.plot_content.text = app.scatter_plotter.set_y_key(nodes["y"])
+        app.app.loop.call_later(
+            4, lambda: app.app.future.done() or app.app.exit()
+        )
+        _when(app, lambda a: a.flag_plot_view_visible, opened)
+
+    with patch.object(
+        ConfigManager, "get_plotting_backend", return_value="terminal"
+    ):
+        app = _run(str(path), start, "pp")
+    assert app.scatter_plotter.backend == "terminal"
+    assert app.scatter_plotter.fig is None
+    assert seen == [
+        (True, ["q/ESC → Close Plot"], True),
+        (True, None, True, True),
+    ]
+
+
 def test_select_data_then_weights_by_key(tmp_path):
     """In histogram mode w picks weights: data first, lengths must match,
     a 2D dataset asks for its column."""
@@ -955,7 +1027,12 @@ def test_density_key_plots_binned_counts(tmp_path):
         show.side_effect = app.app.exit
 
     down = "\x1b[B"
-    with patch("h5forest.plotting.plt.show") as show:
+    with (
+        patch("h5forest.plotting.plt.show") as show,
+        patch.object(
+            ConfigManager, "get_plotting_backend", return_value="matplotlib"
+        ),
+    ):
         app = _run(str(path), start, f"p{down}x{down}yD")
 
     show.assert_called_once()
@@ -976,6 +1053,7 @@ def test_help_page_lists_every_hotkey(temp_h5_file):
     # Context-only labels (prompts, toggles back, the help page itself)
     skip = {
         "close_help_label",
+        "close_plot_view_label",
         "prompt_answer_label",
         "letter_answer_label",
         "shrink_attrs_label",

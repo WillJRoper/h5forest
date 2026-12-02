@@ -215,14 +215,14 @@ def test_plot_hist_with_nothing_selected_asks_for_column(tmp_path):
             app.tree.tree_text,
             sum(len(t) + 1 for t in app.tree.tree_text_split[:row]),
         )
-        app.histogram_plotter.show = lambda: (
-            shown.append(True),
+        app.open_plot_view = lambda plotter: (
+            shown.append(plotter),
             app.app.exit(),
         )
         plot_hist(None)
 
     app = _run(_file(tmp_path), start, "1\r")
-    assert shown == [True]
+    assert shown == [app.histogram_plotter]
     assert app.histogram_plotter.plot_params["data"][1] == 1
     assert app.histogram_plotter.hist.sum() == 20
 
