@@ -154,10 +154,12 @@ class ConfigManager:
           2. Load the user config and the packaged template as round-trip docs.
           3. Recursively add any keys missing from the user config using the
              template as reference (preserving comments).
-          4. If ``version`` differs, update it and mark the document as
+          4. Drop keymap actions h5forest no longer has (their keys would
+             otherwise be validated, and warned about, on every start).
+          5. If ``version`` differs, update it and mark the document as
              changed.
-          5. If changed, write the updated doc back to disk.
-          6. Cache a plain-dict mirror for fast lookups and validation.
+          6. If changed, write the updated doc back to disk.
+          7. Cache a plain-dict mirror for fast lookups and validation.
 
         On YAML parse errors, the broken file is moved to ``config.yaml.bak``,
         a warning is emitted and a fresh default config is written.
@@ -209,6 +211,7 @@ class ConfigManager:
 
         # Merge missing keys from default into user config.
         changed = self._add_missing_keys(user_doc, default_doc)
+        changed |= self._drop_obsolete_keymaps(user_doc, default_doc)
 
         # Update version if it differs and flag that the config has changed.
         if str(user_doc.get("version")) != str(default_doc.get("version")):
@@ -232,6 +235,36 @@ class ConfigManager:
         # Validate after load/merge.
         self._validate_config()
         self._validate_cursor_style()
+
+    @staticmethod
+    def _drop_obsolete_keymaps(target: Any, reference: Any) -> bool:
+        """Remove keymap modes/actions that are not in ``reference``.
+
+        Only the ``keymaps`` section is pruned: other unknown keys are left
+        alone.
+
+        Returns:
+            bool: True if ``target`` was modified; False otherwise.
+        """
+        user_maps = target.get("keymaps")
+        default_maps = reference.get("keymaps", {})
+        if not isinstance(user_maps, dict):
+            return False
+
+        changed = False
+        for mode in list(user_maps):
+            if mode not in default_maps:
+                del user_maps[mode]
+                changed = True
+                continue
+            actions = user_maps[mode]
+            if not isinstance(actions, dict):
+                continue
+            for action in list(actions):
+                if action not in default_maps[mode]:
+                    del actions[action]
+                    changed = True
+        return changed
 
     @staticmethod
     def _add_missing_keys(target: Any, reference: Any) -> bool:

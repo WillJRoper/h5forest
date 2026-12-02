@@ -801,6 +801,46 @@ class TestConfigErrorHandling:
         # Unknown keys are preserved
         assert config.get("configuration.unknown_option") == "value"
 
+    def test_obsolete_keymaps_are_dropped(self, mock_home_dir):
+        """Keymap actions/modes h5forest no longer has are removed from the
+        file, so they can't trigger vim_mode warnings on every start."""
+        config_path = mock_home_dir / ".h5forest" / "config.yaml"
+        config_path.parent.mkdir(parents=True, exist_ok=True)
+        with open(config_path, "w") as f:
+            yaml.dump(
+                {
+                    "version": __version__,
+                    "configuration": {"vim_mode": True},
+                    "keymaps": {
+                        "window_mode": {"leader": "w", "focus_hist": "h"},
+                        "old_mode": {"thing": "x"},
+                        "normal_mode": "not a mapping",
+                    },
+                },
+                f,
+            )
+
+        with warnings.catch_warnings(record=True) as w:
+            warnings.simplefilter("always")
+            ConfigManager()
+        assert not any("vim_mode" in str(x.message) for x in w)
+
+        with open(config_path) as f:
+            saved = yaml.safe_load(f)
+        assert "focus_hist" not in saved["keymaps"]["window_mode"]
+        assert saved["keymaps"]["window_mode"]["leader"] == "w"
+        assert "old_mode" not in saved["keymaps"]
+
+    def test_non_mapping_keymaps_left_alone(self):
+        """Pruning skips keymaps (or a mode) that are not mappings."""
+        assert not ConfigManager._drop_obsolete_keymaps(
+            {"keymaps": "oops"}, {"keymaps": {}}
+        )
+        assert not ConfigManager._drop_obsolete_keymaps(
+            {"keymaps": {"normal_mode": "oops"}},
+            {"keymaps": {"normal_mode": {"quit": "q"}}},
+        )
+
 
 class TestConfigReloadMethod:
     """Test the reload() method thoroughly."""
