@@ -1,3 +1,5 @@
+"""The prompt_toolkit style used by the h5forest interface."""
+
 from prompt_toolkit.styles import Style
 
 

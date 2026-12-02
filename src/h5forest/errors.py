@@ -62,7 +62,8 @@ def error_handler(func):
     return wrapper
 
 
-class PluginError(Exception): ...
+class PluginError(Exception):
+    """A dataset needs an HDF5 compression filter that is not installed."""
 
 
 def handle_plugins(func):
@@ -79,6 +80,7 @@ def handle_plugins(func):
     """
 
     def wrapper(*args, **kwargs):
+        """Call ``func``, turning a missing filter OSError into PluginError."""
         # If hdf5plugin exists, don't convert any errors.
         if find_spec("hdf5plugin"):
             return func(*args, **kwargs)

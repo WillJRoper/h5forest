@@ -84,6 +84,7 @@ def edit_bins(event):
 
 
 def _toggle(label, row, check_log):
+    """Toggle a histogram axis scale once the data range is known."""
     app = _app()
     toggle_scale(
         app,
@@ -150,6 +151,7 @@ def _plot_hist(save):
     def run(use_chunks):
         # The chunking prompt can call this after the key handler returned,
         # so it needs its own error boundary. Both steps run in background.
+        """Compute the histogram, then show or save it (in the background)."""
         app.hist_content.text = plotter.compute_hist(
             app.hist_content.text, use_chunks=use_chunks
         )

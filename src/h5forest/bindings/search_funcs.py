@@ -55,6 +55,7 @@ def search_leader_mode(event):
         # If user has already typed a query, trigger search update
         def update_search():
             # The user may have accepted or cancelled while indexing
+            """Re-run the typed query once the search index is ready."""
             if not app._flag_search_mode:
                 return
 

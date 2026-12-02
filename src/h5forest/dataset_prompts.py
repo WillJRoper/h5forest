@@ -41,16 +41,19 @@ def _ask_chunking(app, nodes, on_choice, return_to_normal):
     chunked = [node for node in nodes if node.is_chunked]
 
     def choose(use_chunks):
+        """Refocus the tree and run the operation with or without chunks."""
         app.default_focus()
         on_choice(use_chunks)
 
     def abort():
+        """Refocus the tree and report that the operation was aborted."""
         app.default_focus()
         app.print("Operation aborted.")
         if return_to_normal:
             app.return_to_normal_mode()
 
     def ask_load_all():
+        """Offer to load an unchunked dataset in full, or abort."""
         app.prompt_yn(
             "Should we load all at once? (If not, we will abort) [y/n]:",
             lambda: choose(False),
@@ -126,12 +129,14 @@ def prompt_for_dataset_operation(
             return
 
         def abort():
+            """Refocus the tree and report that the operation was aborted."""
             app.default_focus()
             app.print("Operation aborted.")
             if return_to_normal:
                 app.return_to_normal_mode()
 
         def proceed():
+            """Refocus the tree and run the operation on the whole dataset."""
             app.default_focus()
             operation_callback(use_chunks=False)
 
@@ -147,6 +152,7 @@ def prompt_for_dataset_operation(
         return
 
     def on_choice(use_chunks):
+        """Run the operation chunk by chunk, or check before loading it all."""
         if use_chunks:
             operation_callback(use_chunks=True)
         else:

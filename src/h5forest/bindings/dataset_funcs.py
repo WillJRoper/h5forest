@@ -172,6 +172,7 @@ def _run_statistic(compute, describe):
 
         @error_handler
         def run_in_thread():
+            """Compute the statistic off the UI thread and report it."""
             result = compute(node, use_chunks, select)
 
             # Leave dataset mode and report (both are routed to the UI

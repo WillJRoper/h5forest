@@ -474,6 +474,7 @@ def parse_index(text, shape):
         )
 
     def to_int(bit):
+        """Parse one index, with a readable error if it is not an integer."""
         try:
             return int(bit)
         except ValueError:
