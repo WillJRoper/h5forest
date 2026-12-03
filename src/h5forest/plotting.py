@@ -193,6 +193,14 @@ class Plotter:
             "bbox_inches": save_config.get("bbox_inches", "tight"),
         }
 
+        kitty_config = plotting_config.get("kitty", {})
+        if not isinstance(kitty_config, dict):
+            kitty_config = {}
+        self.kitty_config = {
+            "scale": kitty_config.get("scale", 2),
+            "tight_layout": kitty_config.get("tight_layout", True),
+        }
+
         # Show plots in the terminal (as text, or as an image with the kitty
         # graphics protocol) or in a Matplotlib window
         self.backend = plotting_config.get("backend", "terminal")
@@ -240,12 +248,23 @@ class Plotter:
             # Matplotlib redraws the whole figure at the new size; like the
             # matplotlib backend this happens here on the UI thread
             cell_width, cell_height = kitty_graphics.cell_pixels()
+
+            # Size the figure's text against the terminal's on any display:
+            # at a scale of 1 Matplotlib's default 10 point text is about as
+            # tall as the terminal's (0.7 of a cell)
+            dpi = 5 * cell_height * self.kitty_config["scale"]
             self.fig.set_size_inches(
-                cols * cell_width / self.fig.dpi,
-                rows * cell_height / self.fig.dpi,
+                cols * cell_width / dpi, rows * cell_height / dpi
             )
+            # Fit the axes and labels to the pane instead of the margins
+            # Matplotlib leaves around a figure of its default size
+            # (a pane too small to hold the labels keeps its margins)
+            if self.kitty_config["tight_layout"]:
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore")
+                    self.fig.tight_layout()
             png = io.BytesIO()
-            self.fig.savefig(png, format="png")
+            self.fig.savefig(png, format="png", dpi=dpi)
 
             # Each size gets a new image id: terminals keep an id's first
             # placement, so a reused id shows the new image in the old box

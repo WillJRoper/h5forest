@@ -3080,9 +3080,9 @@ class TestKittyBackend:
     """The kitty backend shows the Matplotlib figure as a terminal image."""
 
     @staticmethod
-    def _drawn(cls=ScatterPlotter):
+    def _drawn(cls=ScatterPlotter, **kitty):
         """Return a kitty plotter holding a figure, and the app's output."""
-        plotter = cls({"backend": "kitty"})
+        plotter = cls({"backend": "kitty", "kitty": kitty})
         plotter._create_figure()
         plotter.ax.plot([1, 2], [3, 4])
         forest = Mock()
@@ -3131,6 +3131,52 @@ class TestKittyBackend:
         assert png.startswith(b"\x89PNG")
         assert struct.unpack(">II", png[16:24]) == (320, 160)
         assert text == kitty_graphics.placeholders(image_id, 40, 10)
+
+    @pytest.mark.parametrize(
+        "cell, scale, dpi",
+        [((10, 20), 2, 200), ((16, 34), 2, 340), ((16, 34), 1, 170)],
+    )
+    def test_view_scales_text_with_the_cell_height(self, cell, scale, dpi):
+        """Text grows with the cell height and the configured scale."""
+        plotter, forest, write_raw = self._drawn(scale=scale)
+        with (
+            patch("h5forest.h5_forest.H5Forest", return_value=forest),
+            patch(
+                "h5forest.plotting.kitty_graphics.cell_pixels",
+                return_value=cell,
+            ),
+            patch.object(
+                plotter.fig, "savefig", wraps=plotter.fig.savefig
+            ) as savefig,
+        ):
+            plotter.view(40, 10)
+
+        assert savefig.call_args.kwargs["dpi"] == dpi
+        sent = write_raw.call_args.args[0]
+        png = base64.standard_b64decode(
+            "".join(re.findall(r";([^\x1b]*)\x1b", sent))
+        )
+        assert struct.unpack(">II", png[16:24]) == (40 * cell[0], 10 * cell[1])
+
+    def test_scale_defaults_to_two(self):
+        """Without config (or with a malformed section) the scale is 2."""
+        for config in ({"backend": "kitty"}, {"kitty": "big"}):
+            assert Plotter(config).kitty_config == {
+                "scale": 2,
+                "tight_layout": True,
+            }
+
+    @pytest.mark.parametrize("tight", [True, False])
+    def test_tight_layout_is_optional(self, tight):
+        """The margins are only trimmed when the config asks for it."""
+        plotter, forest, _ = self._drawn(tight_layout=tight)
+        with (
+            patch("h5forest.h5_forest.H5Forest", return_value=forest),
+            patch.object(plotter.fig, "tight_layout") as tight_layout,
+        ):
+            plotter.view(40, 10)
+
+        assert tight_layout.called is tight
 
     def test_view_reuses_the_image_until_the_size_changes(self):
         """Redrawing at the same size sends nothing more."""

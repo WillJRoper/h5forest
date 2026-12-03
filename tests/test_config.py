@@ -870,6 +870,31 @@ class TestConfigErrorHandling:
             options = ConfigManager().get_plotting_options("histogram")
         assert options["terminal_outline"] is expected
 
+    @pytest.mark.parametrize(
+        "configured, expected",
+        [
+            ({}, {"scale": 2, "tight_layout": True}),
+            (
+                {"scale": 1.5, "tight_layout": False},
+                {"scale": 1.5, "tight_layout": False},
+            ),
+            (
+                {"scale": 0, "tight_layout": "no"},
+                {"scale": 2, "tight_layout": True},
+            ),
+            ({"scale": True}, {"scale": 2, "tight_layout": True}),
+        ],
+    )
+    def test_kitty_options(self, mock_home_dir, configured, expected):
+        """Kitty image options are kept when valid, else the defaults."""
+        config_path = mock_home_dir / ".h5forest" / "config.yaml"
+        with open(config_path, "w") as f:
+            yaml.dump({"plotting": {"kitty": configured}}, f)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            options = ConfigManager().get_plotting_options("kitty")
+        assert options == expected
+
     def test_non_mapping_keymaps_left_alone(self):
         """Pruning skips keymaps (or a mode) that are not mappings."""
         assert not ConfigManager._drop_obsolete_keymaps(

@@ -263,6 +263,7 @@ class H5Forest:
                 "histogram",
                 "density",
                 "save",
+                "kitty",
             )
         }
         plotting_config["backend"] = self.config.get_plotting_backend()

@@ -520,6 +520,7 @@ class ConfigManager:
             ("figure", "width"),
             ("figure", "height"),
             ("save", "dpi"),
+            ("kitty", "scale"),
         }
 
         # A width of zero is meaningful here: it lets someone turn an edge or
@@ -564,6 +565,7 @@ class ConfigManager:
             ("figure", "grid"),
             ("density", "log_color"),
             ("histogram", "terminal_outline"),
+            ("kitty", "tight_layout"),
         }:
             return isinstance(value, bool)
 
@@ -617,7 +619,7 @@ class ConfigManager:
 
         Args:
             section: One of ``figure``, ``scatter``, ``histogram``,
-                ``density`` or ``save``.
+                ``density``, ``save`` or ``kitty``.
 
         Returns:
             Dict[str, Any]: Validated options for the requested section.

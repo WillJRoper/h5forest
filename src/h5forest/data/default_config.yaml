@@ -88,6 +88,15 @@ plotting:
     dpi: 100
     bbox_inches: tight
 
+  # Plots drawn as images inside h5forest (backend: kitty). These fill the
+  # plot view, so the figure width and height above do not apply.
+  kitty:
+    # Size of the plot's text, markers and lines next to the terminal's
+    # text: at 1 the tick labels are about as tall as terminal text
+    scale: 2
+    # Shrink the margins so the axes and labels fill the plot view
+    tight_layout: true
+
 # Key mappings for different modes
 # If you enable vim_mode above, you cannot remap h, j, k, l, g, G
 keymaps:
