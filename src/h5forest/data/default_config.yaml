@@ -91,9 +91,9 @@ plotting:
   # Plots drawn as images inside h5forest (backend: kitty). These fill the
   # plot view, so the figure width and height above do not apply.
   kitty:
-    # Size of the plot's text, markers and lines next to the terminal's
-    # text: at 1 the tick labels are about as tall as terminal text
-    scale: 2
+    # Size of the plot's text next to the terminal's: at 1 the tick labels
+    # are about as tall as terminal text. Markers and lines are not scaled.
+    text_scale: 2
     # Shrink the margins so the axes and labels fill the plot view
     tight_layout: true
 

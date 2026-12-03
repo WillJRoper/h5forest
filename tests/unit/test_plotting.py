@@ -3132,13 +3132,10 @@ class TestKittyBackend:
         assert struct.unpack(">II", png[16:24]) == (320, 160)
         assert text == kitty_graphics.placeholders(image_id, 40, 10)
 
-    @pytest.mark.parametrize(
-        "cell, scale, dpi",
-        [((10, 20), 2, 200), ((16, 34), 2, 340), ((16, 34), 1, 170)],
-    )
-    def test_view_scales_text_with_the_cell_height(self, cell, scale, dpi):
-        """Text grows with the cell height and the configured scale."""
-        plotter, forest, write_raw = self._drawn(scale=scale)
+    @pytest.mark.parametrize("cell, dpi", [((10, 20), 100), ((16, 34), 170)])
+    def test_view_draws_at_the_display_density(self, cell, dpi):
+        """Taller cells (denser displays) get proportionally more dpi."""
+        plotter, forest, write_raw = self._drawn()
         with (
             patch("h5forest.h5_forest.H5Forest", return_value=forest),
             patch(
@@ -3158,13 +3155,48 @@ class TestKittyBackend:
         )
         assert struct.unpack(">II", png[16:24]) == (40 * cell[0], 10 * cell[1])
 
-    def test_scale_defaults_to_two(self):
-        """Without config (or with a malformed section) the scale is 2."""
+    def test_text_scale_defaults_to_two(self):
+        """Without config (or with a malformed section) text is doubled."""
         for config in ({"backend": "kitty"}, {"kitty": "big"}):
             assert Plotter(config).kitty_config == {
-                "scale": 2,
+                "text_scale": 2,
                 "tight_layout": True,
             }
+
+    def test_only_text_is_scaled(self):
+        """Text is sized while drawing and rendering; nothing else is."""
+        import matplotlib
+
+        base = matplotlib.rcParams["font.size"]
+        sizes = []
+
+        def draw(text, prepared):
+            sizes.append(matplotlib.rcParams["font.size"])
+            plotter._create_figure()
+            plotter.ax.plot([1, 2], [3, 4], marker="o")
+            plotter.ax.set_xlabel("x")
+            return True
+
+        plotter = Plotter({"backend": "kitty", "kitty": {"text_scale": 3}})
+        plotter._prepare = Mock(return_value="prepared")
+        plotter._draw = draw
+        with inline_background() as forest:
+            plotter.plot_and_show("text")
+            (line,) = plotter.ax.lines
+            marker_size, line_width = line.get_markersize(), line.get_lw()
+            plotter.view(40, 10)
+
+        forest.open_plot_view.assert_called_once_with(plotter)
+        assert sizes == [3 * base]
+        assert plotter.ax.xaxis.label.get_fontsize() == 3 * base
+        (tick, *_) = plotter.ax.get_xticklabels()
+        assert tick.get_fontsize() == 3 * base
+        assert (line.get_markersize(), line.get_lw()) == (
+            marker_size,
+            line_width,
+        )
+        assert matplotlib.rcParams["font.size"] == base
+        assert matplotlib.rcParams["lines.markersize"] == marker_size
 
     @pytest.mark.parametrize("tight", [True, False])
     def test_tight_layout_is_optional(self, tight):

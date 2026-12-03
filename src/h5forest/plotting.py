@@ -12,6 +12,7 @@ import warnings
 from pathlib import Path
 
 import h5py
+import matplotlib
 import matplotlib.pyplot as plt
 import numpy as np
 import plotext
@@ -197,7 +198,7 @@ class Plotter:
         if not isinstance(kitty_config, dict):
             kitty_config = {}
         self.kitty_config = {
-            "scale": kitty_config.get("scale", 2),
+            "text_scale": kitty_config.get("text_scale", 2),
             "tight_layout": kitty_config.get("tight_layout", True),
         }
 
@@ -249,22 +250,24 @@ class Plotter:
             # matplotlib backend this happens here on the UI thread
             cell_width, cell_height = kitty_graphics.cell_pixels()
 
-            # Size the figure's text against the terminal's on any display:
-            # at a scale of 1 Matplotlib's default 10 point text is about as
-            # tall as the terminal's (0.7 of a cell)
-            dpi = 5 * cell_height * self.kitty_config["scale"]
+            # Draw at the display's density, so markers, lines and text
+            # keep their size against the terminal's text on any display:
+            # Matplotlib's default 10 point text is then about as tall as
+            # the terminal's (0.7 of a cell)
+            dpi = 5 * cell_height
             self.fig.set_size_inches(
                 cols * cell_width / dpi, rows * cell_height / dpi
             )
-            # Fit the axes and labels to the pane instead of the margins
-            # Matplotlib leaves around a figure of its default size
-            # (a pane too small to hold the labels keeps its margins)
-            if self.kitty_config["tight_layout"]:
-                with warnings.catch_warnings():
-                    warnings.simplefilter("ignore")
-                    self.fig.tight_layout()
             png = io.BytesIO()
-            self.fig.savefig(png, format="png", dpi=dpi)
+            with self._kitty_text():
+                # Fit the axes and labels to the pane instead of the
+                # margins Matplotlib leaves around a figure of its default
+                # size (a pane too small for the labels keeps its margins)
+                if self.kitty_config["tight_layout"]:
+                    with warnings.catch_warnings():
+                        warnings.simplefilter("ignore")
+                        self.fig.tight_layout()
+                self.fig.savefig(png, format="png", dpi=dpi)
 
             # Each size gets a new image id: terminals keep an id's first
             # placement, so a reused id shows the new image in the old box
@@ -275,6 +278,23 @@ class Plotter:
             )
             self._kitty_image = ((cols, rows), image_id)
         return kitty_graphics.placeholders(self._kitty_image[1], cols, rows)
+
+    def _kitty_text(self):
+        """Return a context in which Matplotlib text has the kitty size.
+
+        Only text is scaled, not markers or lines. Text takes its size when
+        it is created, and tick labels are only created when the figure is
+        first rendered, so both drawing and rendering happen in here.
+        """
+        size = matplotlib.rcParams["font.size"]
+        return matplotlib.rc_context(
+            {"font.size": size * self.kitty_config["text_scale"]}
+        )
+
+    def _draw_for_kitty(self, text, prepared):
+        """Build the figure with text sized for the kitty plot view."""
+        with self._kitty_text():
+            return self._draw(text, prepared)
 
     def _delete_kitty_image(self):
         """Forget the image on show, returning the escape that deletes it."""
@@ -530,7 +550,9 @@ class Plotter:
             text,
             use_chunks,
             lambda: H5Forest().open_plot_view(self),
-            draw=None if self.backend == "kitty" else self._keep,
+            draw=(
+                self._draw_for_kitty if self.backend == "kitty" else self._keep
+            ),
         )
 
     def plot_and_save(self, text, use_chunks=False):

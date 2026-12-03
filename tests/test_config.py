@@ -873,16 +873,16 @@ class TestConfigErrorHandling:
     @pytest.mark.parametrize(
         "configured, expected",
         [
-            ({}, {"scale": 2, "tight_layout": True}),
+            ({}, {"text_scale": 2, "tight_layout": True}),
             (
-                {"scale": 1.5, "tight_layout": False},
-                {"scale": 1.5, "tight_layout": False},
+                {"text_scale": 1.5, "tight_layout": False},
+                {"text_scale": 1.5, "tight_layout": False},
             ),
             (
-                {"scale": 0, "tight_layout": "no"},
-                {"scale": 2, "tight_layout": True},
+                {"text_scale": 0, "tight_layout": "no"},
+                {"text_scale": 2, "tight_layout": True},
             ),
-            ({"scale": True}, {"scale": 2, "tight_layout": True}),
+            ({"text_scale": True}, {"text_scale": 2, "tight_layout": True}),
         ],
     )
     def test_kitty_options(self, mock_home_dir, configured, expected):

@@ -520,7 +520,7 @@ class ConfigManager:
             ("figure", "width"),
             ("figure", "height"),
             ("save", "dpi"),
-            ("kitty", "scale"),
+            ("kitty", "text_scale"),
         }
 
         # A width of zero is meaningful here: it lets someone turn an edge or
