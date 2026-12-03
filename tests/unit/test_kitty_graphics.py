@@ -70,6 +70,41 @@ class TestDelete:
         assert kitty_graphics.delete(9) == "\x1b_Ga=d,d=I,i=9,q=2;\x1b\\"
 
 
+class TestTmux:
+    """Test passing the escapes through tmux."""
+
+    @pytest.fixture(autouse=True)
+    def inside_tmux(self, monkeypatch):
+        """Pretend to run inside tmux."""
+        monkeypatch.setenv("TMUX", "/tmp/tmux-501/default,123,0")
+
+    def test_delete_is_wrapped_for_passthrough(self):
+        """The escape is wrapped and the escapes inside it are doubled."""
+        assert kitty_graphics.delete(9) == (
+            "\x1bPtmux;\x1b\x1b_Ga=d,d=I,i=9,q=2;\x1b\x1b\\\x1b\\"
+        )
+
+    def test_every_chunk_is_wrapped_on_its_own(self):
+        """tmux needs each escape of a chunked image wrapped separately."""
+        png = bytes(range(256)) * 40
+
+        out = kitty_graphics.transmit(png, 1, 2, 3)
+
+        wrapped = re.findall(r"\x1bPtmux;(.*?)\x1b\\(?=\x1bPtmux;|$)", out)
+        assert len(wrapped) == 4
+        assert "".join(f"\x1bPtmux;{w}\x1b\\" for w in wrapped) == out
+        commands = COMMAND.findall(
+            "".join(wrapped).replace("\x1b\x1b", "\x1b")
+        )
+        assert [keys for keys, _ in commands][1:] == ["m=1", "m=1", "m=0"]
+        payload = "".join(data for _, data in commands)
+        assert base64.standard_b64decode(payload) == png
+
+    def test_placeholders_are_not_wrapped(self):
+        """The cells are ordinary text, which tmux already handles."""
+        assert "tmux" not in kitty_graphics.placeholders(1, 2, 2)
+
+
 class TestPlaceholders:
     """Test the text cells that show an image."""
 

@@ -101,6 +101,16 @@ def temp_h5_file():
         os.unlink(filepath)
 
 
+@pytest.fixture(autouse=True)
+def outside_tmux(monkeypatch):
+    """Run every test as if outside tmux, wherever pytest was started.
+
+    Inside tmux the kitty graphics escapes are wrapped for passthrough,
+    which would change what the tests see.
+    """
+    monkeypatch.delenv("TMUX", raising=False)
+
+
 @pytest.fixture(autouse=True, scope="function")
 def mock_prompt_toolkit_io():
     """

@@ -6,10 +6,15 @@ whose foreground colour names the image and whose combining marks give the
 row and column each cell shows. prompt_toolkit can lay those cells out like
 any other text.
 
+Inside tmux the escapes are wrapped so that tmux passes them through to the
+terminal (which needs ``set -g allow-passthrough on`` in tmux); the
+placeholder cells are plain text to tmux and need nothing special.
+
 See https://sw.kovidgoyal.net/kitty/graphics-protocol/.
 """
 
 import base64
+import os
 import struct
 import sys
 
@@ -58,8 +63,13 @@ DEFAULT_CELL_PIXELS = (10, 20)
 
 
 def _command(keys, payload=""):
-    """Return one graphics escape sequence."""
-    return f"\x1b_G{keys};{payload}\x1b\\"
+    """Return one graphics escape sequence, wrapped if inside tmux."""
+    escape = f"\x1b_G{keys};{payload}\x1b\\"
+    if os.environ.get("TMUX"):
+        # tmux's passthrough sequence, with the escapes inside it doubled
+        escape = escape.replace("\x1b", "\x1b\x1b")
+        return f"\x1bPtmux;{escape}\x1b\\"
+    return escape
 
 
 def transmit(png, image_id, cols, rows):
