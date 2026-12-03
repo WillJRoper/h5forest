@@ -13,8 +13,11 @@ from prompt_toolkit.output import DummyOutput
 from h5forest.config import ConfigManager
 
 
-def _run(temp_h5_file, start, keys, vim_mode=False):
-    """Run the app headless, call start(app) then feed keys."""
+def _run(temp_h5_file, start, keys, vim_mode=False, timeout=2):
+    """Run the app headless, call start(app) then feed keys.
+
+    The app is stopped after ``timeout`` seconds if it has not exited.
+    """
     from h5forest.h5_forest import H5Forest
 
     with (
@@ -34,7 +37,7 @@ def _run(temp_h5_file, start, keys, vim_mode=False):
         def begin():
             # Safety net so a regression fails the test instead of hanging
             app.app.loop.call_later(
-                2, lambda: app.app.future.done() or app.app.exit()
+                timeout, lambda: app.app.future.done() or app.app.exit()
             )
             start(app)
             inp.send_text(keys)
@@ -1103,9 +1106,6 @@ def test_kitty_scatter_shows_an_image_and_deletes_it_on_close(tmp_path):
         nodes = {n.name: n for n in app.tree.root.children}
         app.scatter_plotter.set_x_key(nodes["x"])
         app.plot_content.text = app.scatter_plotter.set_y_key(nodes["y"])
-        app.app.loop.call_later(
-            4, lambda: app.app.future.done() or app.app.exit()
-        )
         # The image goes out with the first draw of the open view
         _when(app, lambda a: a.scatter_plotter._kitty_image, shown)
 
@@ -1117,7 +1117,9 @@ def test_kitty_scatter_shows_an_image_and_deletes_it_on_close(tmp_path):
             DummyOutput, "write_raw", lambda self, data: sent.append(data)
         ),
     ):
-        app = _run(str(path), start, "pp")
+        # Matplotlib's first render in a process can take seconds on a slow
+        # machine (it builds its font cache), so allow far more than usual
+        app = _run(str(path), start, "pp", timeout=60)
     assert app.app.color_depth == ColorDepth.TRUE_COLOR
     assert app.scatter_plotter.fig is None
     assert seen == [(True, True, 1, False), (True, True)]
