@@ -1117,12 +1117,33 @@ def test_kitty_scatter_shows_an_image_and_deletes_it_on_close(tmp_path):
             DummyOutput, "write_raw", lambda self, data: sent.append(data)
         ),
     ):
-        # Matplotlib's first render in a process can take seconds on a slow
-        # machine (it builds its font cache), so allow far more than usual
-        app = _run(str(path), start, "pp", timeout=60)
+        # Matplotlib's first render in a process can be slow
+        app = _run(str(path), start, "pp", timeout=10)
     assert app.app.color_depth == ColorDepth.TRUE_COLOR
     assert app.scatter_plotter.fig is None
     assert seen == [(True, True, 1, False), (True, True)]
+
+
+def test_opening_the_plot_view_redraws_the_screen(temp_h5_file):
+    """The view is drawn as soon as it opens, without waiting for a key.
+
+    It is opened from a background plot's hand-off, which nothing else
+    follows with a redraw.
+    """
+    plotter = Mock()
+    plotter.view.return_value = "plot"
+
+    def start(app):
+        def open_view():
+            app.open_plot_view(plotter)
+            _when(app, lambda a: plotter.view.called, lambda a: a.app.exit())
+
+        # Wait until the app is idle so no pending redraw can help
+        app.app.loop.call_later(0.3, open_view)
+
+    _run(temp_h5_file, start, "")
+
+    plotter.view.assert_called()
 
 
 def test_run_frees_an_image_left_showing(temp_h5_file):

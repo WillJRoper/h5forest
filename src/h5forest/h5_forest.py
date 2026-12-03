@@ -1268,6 +1268,9 @@ class H5Forest:
         self._focus_before_plot_view = self.app.layout.current_window
         self.flag_plot_view_visible = True
         self.shift_focus(self.plot_view_content)
+        # This runs from a background plot's hand-off, not a key press, so
+        # nothing else asks for the redraw that shows the view
+        self.app.invalidate()
 
     def close_plot_view(self):
         """Close the plot view, dropping its data and restoring focus."""
