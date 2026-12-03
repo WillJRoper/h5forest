@@ -162,6 +162,27 @@ backend you use. Terminal plots look best with a font that has braille
 characters (most modern terminal fonts do). For millions of points a density
 map (**`D`** in Plotting Mode) is usually clearer than a scatter plot.
 
+### Q: Can I see real `matplotlib` plots inside the terminal?
+
+**A:** Yes, in terminals with the kitty graphics protocol and Unicode
+placeholders, such as kitty and Ghostty. Set `backend: kitty` under
+`plotting` in `~/.h5forest/config.yaml` and plots and histograms are shown as
+images in the plot view. This also works over SSH with no X forwarding. See
+[Image plots](configuration.md#image-plots-kitty) for the supported
+terminals and the options.
+
+### Q: The plot view is empty (or full of odd characters) with `backend: kitty`
+
+**A:** The terminal did not draw the image:
+
+1. **Terminal support:** your terminal needs the kitty graphics protocol with
+   Unicode placeholders (kitty, Ghostty). In any other terminal set
+   `backend: terminal` again.
+2. **tmux:** add `set -g allow-passthrough on` to `~/.tmux.conf` and restart
+   tmux (or run `tmux set -g allow-passthrough on` in a running session).
+3. **mosh or GNU screen:** these drop the image data; use plain SSH or the
+   `terminal` backend.
+
 ### Q: Can't save plots or histograms
 
 **A:** Check save functionality:

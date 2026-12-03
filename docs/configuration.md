@@ -68,7 +68,7 @@ histograms and density maps, as well as saved figure output:
 
 ```yaml
 plotting:
-  backend: terminal       # terminal or matplotlib
+  backend: terminal       # terminal, kitty, or matplotlib
 
   figure:
     width: 3.5
@@ -78,6 +78,7 @@ plotting:
     grid_alpha: null      # null uses the matplotlib default
     face_color: null
     axes_face_color: null
+    style: null           # a matplotlib style sheet, e.g. dark_background
 
   scatter:
     marker: "."
@@ -107,16 +108,33 @@ plotting:
   save:
     dpi: 100
     bbox_inches: tight
+
+  kitty:
+    text_scale: 2         # 1 makes plot text as tall as terminal text
+    tight_layout: true    # false keeps the matplotlib default margins
 ```
 
 `backend` chooses where scatter plots and density maps (`p` and `D` in
-Plotting Mode) and histograms (`h` in Histogram Mode) are shown: `terminal`
-(the default) draws them inside h5forest in your terminal's own colours,
-while `matplotlib` opens a `matplotlib` window. Saved plots are always
-drawn with `matplotlib`, straight to the file without opening a window. The
-`figure`, `scatter` and `histogram` appearance options and
-`density.colormap` apply to `matplotlib` plots only (the terminal backend
-uses the bin counts and `density.log_color`).
+Plotting Mode) and histograms (`h` in Histogram Mode) are shown:
+
+- `terminal` (the default) draws them inside h5forest as text, in your
+  terminal's own colours.
+- `kitty` draws them inside h5forest as real `matplotlib` images, in
+  terminals that support it (see [Image plots](#image-plots-kitty) below).
+- `matplotlib` opens a `matplotlib` window.
+
+Saved plots are always drawn with `matplotlib`, straight to the file without
+opening a window. The `figure`, `scatter` and `histogram` appearance options
+and `density.colormap` apply to `kitty` and `matplotlib` plots only (the
+terminal backend uses the bin counts and `density.log_color`).
+
+`figure.style` names a `matplotlib`
+[style sheet](https://matplotlib.org/stable/gallery/style_sheets/style_sheets_reference.html)
+applied to every figure. `dark_background` gives light text and axes on a
+black figure, which suits a dark terminal; you may then want a lower
+`grid_alpha` (the style draws the grid in solid white) and a `density.colormap`
+such as `plasma`, whose lowest counts stay visible on black. A name
+`matplotlib` does not know is ignored with a warning.
 
 Colors and line/marker styles accept values understood by `matplotlib`. A
 `null` value leaves that setting at the `matplotlib` default. Setting
@@ -129,6 +147,36 @@ keeps the default markers-only rendering. The `density` options style the
 h5forest validates plotting option types and ranges when it starts. Invalid
 values produce a warning and fall back to the packaged default; matplotlib
 performs final validation of color, marker, and linestyle names.
+
+#### Image plots (kitty)
+
+With `backend: kitty` the plot view shows the same `matplotlib` figure you
+would save, sent to the terminal with the
+[kitty graphics protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/).
+The image fills the plot view and is redrawn to fit when the terminal is
+resized, so `figure.width` and `figure.height` are not used. `kitty.text_scale`
+sets the size of the plot's text against your terminal's text (markers and
+lines are not scaled), and `kitty.tight_layout: false` keeps the default
+`matplotlib` margins instead of filling the view.
+
+This backend is opt-in because h5forest does not detect whether your terminal
+supports it:
+
+- **Terminals:** it needs the kitty graphics protocol *with Unicode
+  placeholders*, as in [kitty](https://sw.kovidgoyal.net/kitty/) and
+  [Ghostty](https://ghostty.org). Terminals without placeholder support show
+  nothing useful and may misbehave (WezTerm does), so leave the backend at
+  `terminal` there.
+- **SSH:** the image travels in the same stream as the text, so it works over
+  SSH with no X forwarding. Only the terminal you are sitting at needs to
+  support it; nothing is needed on the remote machine beyond h5forest.
+- **tmux:** add `set -g allow-passthrough on` to `~/.tmux.conf` (tmux 3.3 or
+  later). Without it the plot view stays empty.
+- **mosh and GNU screen** drop the image data and are not supported.
+
+The plot can span at most 297 columns or rows of the terminal (a limit of the
+protocol); a larger plot view is filled up to that size. While this backend is
+on, h5forest uses 24-bit colour for the whole interface.
 
 If the config file cannot be parsed at all, h5forest moves it to
 `~/.h5forest/config.yaml.bak`, writes a fresh default config and shows a
