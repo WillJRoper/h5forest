@@ -186,6 +186,16 @@ class Plotter:
             "axes_face_color": figure_config.get("axes_face_color"),
         }
 
+        # A style sheet changes Matplotlib's defaults for every figure made
+        # from here on (both plotters share it), so it is applied once here
+        # rather than around each of the places a figure is built or drawn
+        style = figure_config.get("style")
+        if style is not None:
+            try:
+                plt.style.use(style)
+            except (OSError, TypeError, ValueError):
+                warnings.warn(f"Unknown plotting.figure.style {style!r}")
+
         save_config = plotting_config.get("save", {})
         if not isinstance(save_config, dict):
             save_config = {}

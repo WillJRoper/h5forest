@@ -3290,3 +3290,37 @@ class TestKittyBackend:
         plotter.render.assert_called_once_with(40, 10)
         assert plotter.terminal_plot is None
         forest.app.output.write_raw.assert_not_called()
+
+
+class TestFigureStyle:
+    """A Matplotlib style sheet can restyle every figure."""
+
+    def test_dark_background_gives_black_figures_with_light_text(self):
+        """The style's colours reach the figure, its axes and its text."""
+        import matplotlib
+        from matplotlib.colors import to_rgb
+
+        with matplotlib.rc_context():
+            plotter = Plotter({"figure": {"style": "dark_background"}})
+            plotter._create_figure()
+            plotter.ax.set_xlabel("x")
+
+            assert to_rgb(plotter.fig.get_facecolor()) == (0, 0, 0)
+            assert to_rgb(plotter.ax.get_facecolor()) == (0, 0, 0)
+            assert to_rgb(plotter.ax.xaxis.label.get_color()) == (1, 1, 1)
+        assert matplotlib.rcParams["figure.facecolor"] != "black"
+
+    def test_no_style_leaves_matplotlib_alone(self):
+        """Without the option nothing global is changed."""
+        with patch("h5forest.plotting.plt.style.use") as use:
+            Plotter()
+            Plotter({"figure": {"style": None}})
+
+        use.assert_not_called()
+
+    def test_unknown_style_warns_instead_of_failing(self):
+        """A bad name (only possible without ConfigManager) is reported."""
+        with pytest.warns(UserWarning, match="no_such_style"):
+            plotter = Plotter({"figure": {"style": "no_such_style"}})
+
+        assert plotter.figure_config["grid"] is True

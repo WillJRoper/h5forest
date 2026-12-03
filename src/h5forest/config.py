@@ -605,6 +605,16 @@ class ConfigManager:
         if key in {("save", "bbox_inches"), ("density", "colormap")}:
             return value is None or isinstance(value, str)
 
+        # A style sheet must be one Matplotlib can find, or every later plot
+        # would fail. Imported here so that reading a config stays cheap.
+        if key == ("figure", "style"):
+            from matplotlib import style
+
+            return value is None or (
+                isinstance(value, str)
+                and value in ("default", *style.available)
+            )
+
         # Unknown options are unsafe by default. See the docstring above for
         # why this is preferable to accepting an unchecked value here.
         return False

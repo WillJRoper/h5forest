@@ -895,6 +895,26 @@ class TestConfigErrorHandling:
             options = ConfigManager().get_plotting_options("kitty")
         assert options == expected
 
+    @pytest.mark.parametrize(
+        "value, expected",
+        [
+            (None, None),
+            ("dark_background", "dark_background"),
+            ("default", "default"),
+            ("no_such_style", None),
+            (["dark_background"], None),
+        ],
+    )
+    def test_figure_style(self, mock_home_dir, value, expected):
+        """Only a style sheet Matplotlib knows is passed on."""
+        config_path = mock_home_dir / ".h5forest" / "config.yaml"
+        with open(config_path, "w") as f:
+            yaml.dump({"plotting": {"figure": {"style": value}}}, f)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            options = ConfigManager().get_plotting_options("figure")
+        assert options["style"] == expected
+
     def test_non_mapping_keymaps_left_alone(self):
         """Pruning skips keymaps (or a mode) that are not mappings."""
         assert not ConfigManager._drop_obsolete_keymaps(
