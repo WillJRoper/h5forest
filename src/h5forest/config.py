@@ -520,6 +520,7 @@ class ConfigManager:
             ("figure", "width"),
             ("figure", "height"),
             ("save", "dpi"),
+            ("kitty", "text_scale"),
         }
 
         # A width of zero is meaningful here: it lets someone turn an edge or
@@ -564,6 +565,7 @@ class ConfigManager:
             ("figure", "grid"),
             ("density", "log_color"),
             ("histogram", "terminal_outline"),
+            ("kitty", "tight_layout"),
         }:
             return isinstance(value, bool)
 
@@ -603,6 +605,16 @@ class ConfigManager:
         if key in {("save", "bbox_inches"), ("density", "colormap")}:
             return value is None or isinstance(value, str)
 
+        # A style sheet must be one Matplotlib can find, or every later plot
+        # would fail. Imported here so that reading a config stays cheap.
+        if key == ("figure", "style"):
+            from matplotlib import style
+
+            return value is None or (
+                isinstance(value, str)
+                and value in ("default", *style.available)
+            )
+
         # Unknown options are unsafe by default. See the docstring above for
         # why this is preferable to accepting an unchecked value here.
         return False
@@ -617,7 +629,7 @@ class ConfigManager:
 
         Args:
             section: One of ``figure``, ``scatter``, ``histogram``,
-                ``density`` or ``save``.
+                ``density``, ``save`` or ``kitty``.
 
         Returns:
             Dict[str, Any]: Validated options for the requested section.
@@ -663,13 +675,15 @@ class ConfigManager:
         return options
 
     def get_plotting_backend(self) -> str:
-        """Return where plots are shown: ``terminal`` or ``matplotlib``.
+        """Return where plots are shown.
 
-        An invalid value falls back to ``terminal`` with a warning, like the
+        One of ``terminal`` (drawn as text), ``kitty`` (drawn as an image
+        with the kitty graphics protocol) or ``matplotlib`` (a window). An
+        invalid value falls back to ``terminal`` with a warning, like the
         other plotting options.
         """
         value = self.get("plotting.backend", "terminal")
-        if value not in ("terminal", "matplotlib"):
+        if value not in ("terminal", "kitty", "matplotlib"):
             warnings.warn(
                 f"Invalid plotting.backend value {value!r}; "
                 "using default 'terminal'."

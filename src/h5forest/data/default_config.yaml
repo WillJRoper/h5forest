@@ -33,8 +33,10 @@ configuration:
 
 # Plot appearance and output settings
 plotting:
-  # Where plots are shown: "terminal" draws them inside h5forest, while
-  # "matplotlib" opens a Matplotlib window
+  # Where plots are shown: "terminal" draws them inside h5forest as text,
+  # "kitty" draws them inside h5forest as images (only in terminals with
+  # the kitty graphics protocol and Unicode placeholders, such as kitty and
+  # Ghostty) and "matplotlib" opens a Matplotlib window
   backend: terminal
 
   figure:
@@ -47,6 +49,10 @@ plotting:
     grid_alpha: null
     face_color: null
     axes_face_color: null
+    # A Matplotlib style sheet name, for example "dark_background" for
+    # light text and axes on black; null uses the Matplotlib default.
+    # Not used by plots drawn as text (backend: terminal).
+    style: null
 
   scatter:
     marker: "."
@@ -85,6 +91,15 @@ plotting:
   save:
     dpi: 100
     bbox_inches: tight
+
+  # Plots drawn as images inside h5forest (backend: kitty). These fill the
+  # plot view, so the figure width and height above do not apply.
+  kitty:
+    # Size of the plot's text next to the terminal's: at 1 the tick labels
+    # are about as tall as terminal text. Markers and lines are not scaled.
+    text_scale: 2
+    # Shrink the margins so the axes and labels fill the plot view
+    tight_layout: true
 
 # Key mappings for different modes
 # If you enable vim_mode above, you cannot remap h, j, k, l, g, G

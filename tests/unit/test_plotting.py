@@ -1,6 +1,9 @@
 """Comprehensive unit tests for h5forest.plotting module."""
 
+import base64
 import contextlib
+import re
+import struct
 import tempfile
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -10,6 +13,7 @@ import numpy as np
 import plotext
 import pytest
 
+from h5forest import kitty_graphics
 from h5forest.plotting import (
     HistogramPlotter,
     Plotter,
@@ -3070,3 +3074,253 @@ class TestTerminalDensity:
             self.TEXT.format("linear", "linear"), (fine, edges, edges)
         )
         assert "(density)" in plotext.uncolorize(plotter.render(*size))
+
+
+class TestKittyBackend:
+    """The kitty backend shows the Matplotlib figure as a terminal image."""
+
+    @staticmethod
+    def _drawn(cls=ScatterPlotter, **kitty):
+        """Return a kitty plotter holding a figure, and the app's output."""
+        plotter = cls({"backend": "kitty", "kitty": kitty})
+        plotter._create_figure()
+        plotter.ax.plot([1, 2], [3, 4])
+        forest = Mock()
+        return plotter, forest, forest.app.output.write_raw
+
+    @staticmethod
+    def _image_ids(write_raw):
+        """Return the ids of the images sent, in order."""
+        sent = "".join(call.args[0] for call in write_raw.call_args_list)
+        return [int(i) for i in re.findall(r"a=T,U=1,f=100,i=(\d+)", sent)]
+
+    def test_plot_and_show_draws_the_figure_and_opens_the_view(self):
+        """The Matplotlib figure is built (not kept as data) and shown."""
+        plotter = Plotter({"backend": "kitty"})
+        plotter._prepare = Mock(return_value="prepared")
+        plotter._draw = Mock(return_value=True)
+        with (
+            patch("h5forest.plotting.plt.show") as mock_show,
+            inline_background() as forest,
+        ):
+            plotter.plot_and_show("text")
+
+        plotter._draw.assert_called_once_with("text", "prepared")
+        forest.open_plot_view.assert_called_once_with(plotter)
+        mock_show.assert_not_called()
+
+    def test_view_sends_a_png_sized_to_the_pane(self):
+        """The figure fills the pane's pixels and its cells are returned."""
+        plotter, forest, write_raw = self._drawn()
+        with (
+            patch("h5forest.h5_forest.H5Forest", return_value=forest),
+            patch(
+                "h5forest.plotting.kitty_graphics.cell_pixels",
+                return_value=(8, 16),
+            ),
+        ):
+            text = plotter.view(40, 10)
+
+        write_raw.assert_called_once()
+        sent = write_raw.call_args.args[0]
+        (image_id,) = self._image_ids(write_raw)
+        assert sent.startswith(f"\x1b_Ga=T,U=1,f=100,i={image_id},c=40,r=10,")
+        png = base64.standard_b64decode(
+            "".join(re.findall(r";([^\x1b]*)\x1b", sent))
+        )
+        assert png.startswith(b"\x89PNG")
+        assert struct.unpack(">II", png[16:24]) == (320, 160)
+        assert text == kitty_graphics.placeholders(image_id, 40, 10)
+
+    @pytest.mark.parametrize("cell, dpi", [((10, 20), 100), ((16, 34), 170)])
+    def test_view_draws_at_the_display_density(self, cell, dpi):
+        """Taller cells (denser displays) get proportionally more dpi."""
+        plotter, forest, write_raw = self._drawn()
+        with (
+            patch("h5forest.h5_forest.H5Forest", return_value=forest),
+            patch(
+                "h5forest.plotting.kitty_graphics.cell_pixels",
+                return_value=cell,
+            ),
+            patch.object(
+                plotter.fig, "savefig", wraps=plotter.fig.savefig
+            ) as savefig,
+        ):
+            plotter.view(40, 10)
+
+        assert savefig.call_args.kwargs["dpi"] == dpi
+        sent = write_raw.call_args.args[0]
+        png = base64.standard_b64decode(
+            "".join(re.findall(r";([^\x1b]*)\x1b", sent))
+        )
+        assert struct.unpack(">II", png[16:24]) == (40 * cell[0], 10 * cell[1])
+
+    def test_text_scale_defaults_to_two(self):
+        """Without config (or with a malformed section) text is doubled."""
+        for config in ({"backend": "kitty"}, {"kitty": "big"}):
+            assert Plotter(config).kitty_config == {
+                "text_scale": 2,
+                "tight_layout": True,
+            }
+
+    def test_only_text_is_scaled(self):
+        """Text is sized while drawing and rendering; nothing else is."""
+        import matplotlib
+
+        base = matplotlib.rcParams["font.size"]
+        sizes = []
+
+        def draw(text, prepared):
+            sizes.append(matplotlib.rcParams["font.size"])
+            plotter._create_figure()
+            plotter.ax.plot([1, 2], [3, 4], marker="o")
+            plotter.ax.set_xlabel("x")
+            return True
+
+        plotter = Plotter({"backend": "kitty", "kitty": {"text_scale": 3}})
+        plotter._prepare = Mock(return_value="prepared")
+        plotter._draw = draw
+        with inline_background() as forest:
+            plotter.plot_and_show("text")
+            (line,) = plotter.ax.lines
+            marker_size, line_width = line.get_markersize(), line.get_lw()
+            plotter.view(40, 10)
+
+        forest.open_plot_view.assert_called_once_with(plotter)
+        assert sizes == [3 * base]
+        assert plotter.ax.xaxis.label.get_fontsize() == 3 * base
+        (tick, *_) = plotter.ax.get_xticklabels()
+        assert tick.get_fontsize() == 3 * base
+        assert (line.get_markersize(), line.get_lw()) == (
+            marker_size,
+            line_width,
+        )
+        assert matplotlib.rcParams["font.size"] == base
+        assert matplotlib.rcParams["lines.markersize"] == marker_size
+
+    @pytest.mark.parametrize("tight", [True, False])
+    def test_tight_layout_is_optional(self, tight):
+        """The margins are only trimmed when the config asks for it."""
+        plotter, forest, _ = self._drawn(tight_layout=tight)
+        with (
+            patch("h5forest.h5_forest.H5Forest", return_value=forest),
+            patch.object(plotter.fig, "tight_layout") as tight_layout,
+        ):
+            plotter.view(40, 10)
+
+        assert tight_layout.called is tight
+
+    def test_view_reuses_the_image_until_the_size_changes(self):
+        """Redrawing at the same size sends nothing more."""
+        plotter, forest, write_raw = self._drawn()
+        with patch("h5forest.h5_forest.H5Forest", return_value=forest):
+            first = plotter.view(40, 10)
+            again = plotter.view(40, 10)
+
+        assert first == again
+        write_raw.assert_called_once()
+
+    def test_resize_replaces_the_image_under_a_new_id(self):
+        """A new size deletes the old image and sends one with a new id."""
+        plotter, forest, write_raw = self._drawn()
+        with patch("h5forest.h5_forest.H5Forest", return_value=forest):
+            plotter.view(40, 10)
+            text = plotter.view(30, 12)
+
+        old, new = self._image_ids(write_raw)
+        assert old != new
+        resend = write_raw.call_args_list[1].args[0]
+        assert resend.startswith(kitty_graphics.delete(old))
+        assert text == kitty_graphics.placeholders(new, 30, 12)
+
+    def test_view_is_capped_at_the_protocol_limit(self):
+        """A pane beyond the numbering limit gets the largest image."""
+        plotter, forest, write_raw = self._drawn()
+        limit = kitty_graphics.MAX_CELLS
+        with patch("h5forest.h5_forest.H5Forest", return_value=forest):
+            text = plotter.view(limit + 50, 5)
+
+        assert f"c={limit},r=5," in write_raw.call_args.args[0]
+        assert text.split("\n")[0].count(kitty_graphics.PLACEHOLDER) == limit
+
+    def test_view_of_an_empty_pane_sends_nothing(self):
+        """A pane with no room draws nothing (and does not fail)."""
+        plotter, forest, write_raw = self._drawn()
+        with patch("h5forest.h5_forest.H5Forest", return_value=forest):
+            assert plotter.view(0, 10) == ""
+            assert plotter.view(10, 0) == ""
+
+        write_raw.assert_not_called()
+
+    def test_plotters_never_share_an_image_id(self):
+        """Scatter and histogram images cannot replace each other."""
+        scatter, forest, write_raw = self._drawn(ScatterPlotter)
+        hist = HistogramPlotter({"backend": "kitty"})
+        hist._create_figure()
+        with patch("h5forest.h5_forest.H5Forest", return_value=forest):
+            scatter.view(20, 5)
+            hist.view(20, 5)
+
+        first, second = self._image_ids(write_raw)
+        assert first != second
+        assert 1 <= first <= kitty_graphics.MAX_IMAGE_ID
+
+    def test_end_view_deletes_the_image_and_closes_the_figure(self):
+        """Closing the view frees the terminal's image and the figure."""
+        plotter, forest, write_raw = self._drawn()
+        with patch("h5forest.h5_forest.H5Forest", return_value=forest):
+            plotter.view(40, 10)
+            (image_id,) = self._image_ids(write_raw)
+            plotter.end_view()
+
+        write_raw.assert_called_with(kitty_graphics.delete(image_id))
+        assert plotter.fig is None
+        assert plotter._kitty_image is None
+
+    def test_view_and_end_view_leave_the_terminal_backend_alone(self):
+        """The text backend still renders with plotext and sends nothing."""
+        plotter = ScatterPlotter()
+        plotter.render = Mock(return_value="text plot")
+        plotter.terminal_plot = ("text",)
+        forest = Mock()
+        with patch("h5forest.h5_forest.H5Forest", return_value=forest):
+            assert plotter.view(40, 10) == "text plot"
+            plotter.end_view()
+
+        plotter.render.assert_called_once_with(40, 10)
+        assert plotter.terminal_plot is None
+        forest.app.output.write_raw.assert_not_called()
+
+
+class TestFigureStyle:
+    """A Matplotlib style sheet can restyle every figure."""
+
+    def test_dark_background_gives_black_figures_with_light_text(self):
+        """The style's colours reach the figure, its axes and its text."""
+        import matplotlib
+        from matplotlib.colors import to_rgb
+
+        with matplotlib.rc_context():
+            plotter = Plotter({"figure": {"style": "dark_background"}})
+            plotter._create_figure()
+            plotter.ax.set_xlabel("x")
+
+            assert to_rgb(plotter.fig.get_facecolor()) == (0, 0, 0)
+            assert to_rgb(plotter.ax.get_facecolor()) == (0, 0, 0)
+            assert to_rgb(plotter.ax.xaxis.label.get_color()) == (1, 1, 1)
+        assert matplotlib.rcParams["figure.facecolor"] != "black"
+
+    def test_no_style_leaves_matplotlib_alone(self):
+        """Without the option nothing global is changed."""
+        with patch("h5forest.plotting.plt.style.use") as use:
+            Plotter()
+            Plotter({"figure": {"style": None}})
+
+        use.assert_not_called()
+
+    def test_unknown_style_warns_instead_of_failing(self):
+        """A bad name (only possible without ConfigManager) is reported."""
+        with pytest.warns(UserWarning, match="no_such_style"):
+            plotter = Plotter({"figure": {"style": "no_such_style"}})
+
+        assert plotter.figure_config["grid"] is True

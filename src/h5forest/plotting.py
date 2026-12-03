@@ -4,18 +4,22 @@ This is only ever called from the h5forest module and is not intended to be
 used directly by the user.
 """
 
+import io
+import itertools
 import os
 import threading
 import warnings
 from pathlib import Path
 
 import h5py
+import matplotlib
 import matplotlib.pyplot as plt
 import numpy as np
 import plotext
 from matplotlib.colors import LogNorm
 from matplotlib.figure import Figure
 
+from h5forest import kitty_graphics
 from h5forest.errors import error_handler
 from h5forest.node import chunk_slices, selection_label
 from h5forest.progress import ProgressBar
@@ -146,6 +150,11 @@ class Plotter:
     # Shown while the data is read in the background
     wait_message = "Generating plot..."
 
+    # Image ids for the kitty backend, shared by every plotter. Starting from
+    # the process id keeps instances in one terminal (e.g. in tmux panes)
+    # from replacing each other's images.
+    _image_ids = itertools.count(os.getpid() << 8)
+
     def __init__(self, plotting_config=None):
         """Initialise the plotter.
 
@@ -177,6 +186,16 @@ class Plotter:
             "axes_face_color": figure_config.get("axes_face_color"),
         }
 
+        # A style sheet changes Matplotlib's defaults for every figure made
+        # from here on (both plotters share it), so it is applied once here
+        # rather than around each of the places a figure is built or drawn
+        style = figure_config.get("style")
+        if style is not None:
+            try:
+                plt.style.use(style)
+            except (OSError, TypeError, ValueError):
+                warnings.warn(f"Unknown plotting.figure.style {style!r}")
+
         save_config = plotting_config.get("save", {})
         if not isinstance(save_config, dict):
             save_config = {}
@@ -185,7 +204,16 @@ class Plotter:
             "bbox_inches": save_config.get("bbox_inches", "tight"),
         }
 
-        # Show plots in the terminal or in a Matplotlib window
+        kitty_config = plotting_config.get("kitty", {})
+        if not isinstance(kitty_config, dict):
+            kitty_config = {}
+        self.kitty_config = {
+            "text_scale": kitty_config.get("text_scale", 2),
+            "tight_layout": kitty_config.get("tight_layout", True),
+        }
+
+        # Show plots in the terminal (as text, or as an image with the kitty
+        # graphics protocol) or in a Matplotlib window
         self.backend = plotting_config.get("backend", "terminal")
 
         # Whether the next figure is for a Matplotlib window (only then is
@@ -194,6 +222,9 @@ class Plotter:
 
         # The data shown in the terminal plot view while it is open
         self.terminal_plot = None
+
+        # The image the kitty plot view is showing: ((cols, rows), image id)
+        self._kitty_image = None
 
         # Container for the plot parameters
         self.plot_params = {}
@@ -207,6 +238,90 @@ class Plotter:
         # stale background result is dropped instead of drawn
         self.busy = False
         self.generation = 0
+
+    def view(self, width, height):
+        """Return the plot view's ANSI text at this size (UI thread only).
+
+        The terminal backend draws the plot as text. The kitty backend
+        sends the Matplotlib figure to the terminal as an image whenever
+        the size changes and returns the cells that show it.
+        """
+        if self.backend != "kitty":
+            return self.render(width, height)
+
+        from h5forest.h5_forest import H5Forest
+
+        cols = min(width, kitty_graphics.MAX_CELLS)
+        rows = min(height, kitty_graphics.MAX_CELLS)
+        if cols < 1 or rows < 1:
+            return ""
+        if self._kitty_image is None or self._kitty_image[0] != (cols, rows):
+            # Matplotlib redraws the whole figure at the new size; like the
+            # matplotlib backend this happens here on the UI thread
+            cell_width, cell_height = kitty_graphics.cell_pixels()
+
+            # Draw at the display's density, so markers, lines and text
+            # keep their size against the terminal's text on any display:
+            # Matplotlib's default 10 point text is then about as tall as
+            # the terminal's (0.7 of a cell)
+            dpi = 5 * cell_height
+            self.fig.set_size_inches(
+                cols * cell_width / dpi, rows * cell_height / dpi
+            )
+            png = io.BytesIO()
+            with self._kitty_text():
+                # Fit the axes and labels to the pane instead of the
+                # margins Matplotlib leaves around a figure of its default
+                # size (a pane too small for the labels keeps its margins)
+                if self.kitty_config["tight_layout"]:
+                    with warnings.catch_warnings():
+                        warnings.simplefilter("ignore")
+                        self.fig.tight_layout()
+                self.fig.savefig(png, format="png", dpi=dpi)
+
+            # Each size gets a new image id: terminals keep an id's first
+            # placement, so a reused id shows the new image in the old box
+            image_id = next(self._image_ids) % kitty_graphics.MAX_IMAGE_ID + 1
+            H5Forest().app.output.write_raw(
+                self._delete_kitty_image()
+                + kitty_graphics.transmit(png.getvalue(), image_id, cols, rows)
+            )
+            self._kitty_image = ((cols, rows), image_id)
+        return kitty_graphics.placeholders(self._kitty_image[1], cols, rows)
+
+    def _kitty_text(self):
+        """Return a context in which Matplotlib text has the kitty size.
+
+        Only text is scaled, not markers or lines. Text takes its size when
+        it is created, and tick labels are only created when the figure is
+        first rendered, so both drawing and rendering happen in here.
+        """
+        size = matplotlib.rcParams["font.size"]
+        return matplotlib.rc_context(
+            {"font.size": size * self.kitty_config["text_scale"]}
+        )
+
+    def _draw_for_kitty(self, text, prepared):
+        """Build the figure with text sized for the kitty plot view."""
+        with self._kitty_text():
+            return self._draw(text, prepared)
+
+    def _delete_kitty_image(self):
+        """Forget the image on show, returning the escape that deletes it."""
+        if self._kitty_image is None:
+            return ""
+        image_id = self._kitty_image[1]
+        self._kitty_image = None
+        return kitty_graphics.delete(image_id)
+
+    def end_view(self):
+        """Free what the plot view was showing (UI thread only)."""
+        from h5forest.h5_forest import H5Forest
+
+        self.terminal_plot = None
+        if self.backend == "kitty":
+            H5Forest().app.output.write_raw(self._delete_kitty_image())
+            self.close()
 
     def _join_thread(self, name):
         """Join and clear a thread attribute, propagating worker failures."""
@@ -426,7 +541,8 @@ class Plotter:
         """
         Plot in the background, then show it in the terminal plot view.
 
-        With the matplotlib backend a Matplotlib window opens instead.
+        With the matplotlib backend a Matplotlib window opens instead. The
+        kitty backend shows the Matplotlib figure in the plot view.
 
         Args:
             text (str):
@@ -444,7 +560,9 @@ class Plotter:
             text,
             use_chunks,
             lambda: H5Forest().open_plot_view(self),
-            draw=self._keep,
+            draw=(
+                self._draw_for_kitty if self.backend == "kitty" else self._keep
+            ),
         )
 
     def plot_and_save(self, text, use_chunks=False):

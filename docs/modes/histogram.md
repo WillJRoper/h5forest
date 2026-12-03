@@ -91,8 +91,10 @@ From Normal Mode, press **`H`** to enter Histogram Mode.
   `plotting.histogram.terminal_outline: false` for solid bars). Log scales
   are labelled in the data's own units.
   Press **`q`** or **`Esc`** to close it (other keys are ignored meanwhile)
-- With `plotting.backend: matplotlib` it opens a `matplotlib` window instead
-  (see the [configuration](../configuration.md#2-plotting))
+- With `plotting.backend: matplotlib` it opens a `matplotlib` window instead,
+  and with `plotting.backend: kitty` the `matplotlib` figure is shown as an
+  image in the same view (see the
+  [configuration](../configuration.md#2-plotting))
 
 For example, the stellar mass function of galaxies from a [FLARES](https://flaresimulations.github.io) catalogue at redshift 5 (`00/010_z005p000/Galaxy`, masses in units of 10<sup>10</sup> M<sub>☉</sub>): `Mstar` selected with
 **`Enter`**, then `nbins` set to 20 and both scales to `log` in the histogram

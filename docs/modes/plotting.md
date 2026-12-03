@@ -70,7 +70,9 @@ redrawn to fit whenever the terminal is resized.
 
 While the plot is open other keys are ignored; press **`q`** or **`Esc`** to
 close it and return to where you were. Set `plotting.backend: matplotlib` to
-open a `matplotlib` window instead. Saving (**`P`**) always draws the plot
+open a `matplotlib` window instead, or `plotting.backend: kitty` to show the
+`matplotlib` figure as an image in the same view (in terminals that support
+it, see [Image plots](../configuration.md#image-plots-kitty)). Saving (**`P`**) always draws the plot
 with `matplotlib`, straight to the file without opening a window.
 
 ### Example
@@ -133,8 +135,8 @@ be set in the [`plotting` configuration section](../configuration.md#2-plotting)
   number of points
 - In the terminal (the default) each character is shaded by the count of
   the bin under it, from `.` (fewest) to `@` (most); press **`q`** or
-  **`Esc`** to close it. With `plotting.backend: matplotlib` it is a colour
-  map with a "Count" colourbar
+  **`Esc`** to close it. With `plotting.backend: matplotlib` or `kitty` it
+  is a colour map with a "Count" colourbar
 - The bins span the x and y data ranges, `density bins:` per axis, and are
   log-spaced on a log-scaled axis
 - Shading is on a log scale by default (empty bins are left blank); set

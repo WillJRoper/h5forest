@@ -264,11 +264,12 @@ class TestConfigLoading:
         assert options["color"] == "r"
 
     def test_plotting_backend(self, mock_home_dir):
-        """The backend defaults to terminal and accepts matplotlib."""
+        """The backend defaults to terminal; kitty and matplotlib are valid."""
         config = ConfigManager()
         assert config.get_plotting_backend() == "terminal"
-        config._config["plotting"]["backend"] = "matplotlib"
-        assert config.get_plotting_backend() == "matplotlib"
+        for backend in ("kitty", "matplotlib"):
+            config._config["plotting"]["backend"] = backend
+            assert config.get_plotting_backend() == backend
 
     @pytest.mark.parametrize("value", ["window", ["terminal"], None])
     def test_invalid_plotting_backend_uses_terminal(
@@ -868,6 +869,51 @@ class TestConfigErrorHandling:
             warnings.simplefilter("ignore")
             options = ConfigManager().get_plotting_options("histogram")
         assert options["terminal_outline"] is expected
+
+    @pytest.mark.parametrize(
+        "configured, expected",
+        [
+            ({}, {"text_scale": 2, "tight_layout": True}),
+            (
+                {"text_scale": 1.5, "tight_layout": False},
+                {"text_scale": 1.5, "tight_layout": False},
+            ),
+            (
+                {"text_scale": 0, "tight_layout": "no"},
+                {"text_scale": 2, "tight_layout": True},
+            ),
+            ({"text_scale": True}, {"text_scale": 2, "tight_layout": True}),
+        ],
+    )
+    def test_kitty_options(self, mock_home_dir, configured, expected):
+        """Kitty image options are kept when valid, else the defaults."""
+        config_path = mock_home_dir / ".h5forest" / "config.yaml"
+        with open(config_path, "w") as f:
+            yaml.dump({"plotting": {"kitty": configured}}, f)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            options = ConfigManager().get_plotting_options("kitty")
+        assert options == expected
+
+    @pytest.mark.parametrize(
+        "value, expected",
+        [
+            (None, None),
+            ("dark_background", "dark_background"),
+            ("default", "default"),
+            ("no_such_style", None),
+            (["dark_background"], None),
+        ],
+    )
+    def test_figure_style(self, mock_home_dir, value, expected):
+        """Only a style sheet Matplotlib knows is passed on."""
+        config_path = mock_home_dir / ".h5forest" / "config.yaml"
+        with open(config_path, "w") as f:
+            yaml.dump({"plotting": {"figure": {"style": value}}}, f)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            options = ConfigManager().get_plotting_options("figure")
+        assert options["style"] == expected
 
     def test_non_mapping_keymaps_left_alone(self):
         """Pruning skips keymaps (or a mode) that are not mappings."""
