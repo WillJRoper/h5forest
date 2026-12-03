@@ -1,6 +1,7 @@
 """End-to-end tests for typing into prompts via real key presses."""
 
-from unittest.mock import patch
+import re
+from unittest.mock import Mock, patch
 
 import pytest
 from prompt_toolkit.application import create_app_session
@@ -1065,6 +1066,77 @@ def test_terminal_scatter_opens_and_closes_plot_view(tmp_path, close_key):
         (True, ["q/ESC → Close Plot"], True),
         (True, None, True, True),
     ]
+
+
+def test_kitty_scatter_shows_an_image_and_deletes_it_on_close(tmp_path):
+    """With the kitty backend 'pp' sends an image; closing deletes it."""
+    import h5py
+    import numpy as np
+    from prompt_toolkit.output import ColorDepth
+
+    path = tmp_path / "scatter.h5"
+    with h5py.File(path, "w") as hdf:
+        hdf.create_dataset("x", data=np.arange(1.0, 101.0))
+        hdf.create_dataset("y", data=np.arange(1.0, 101.0) ** 2)
+
+    sent = []
+    seen = []
+
+    def shown(app):
+        seen.append(
+            (
+                app.app.layout.has_focus(app.plot_view_content),
+                app.scatter_plotter.fig is not None,
+                "".join(sent).count("a=T,U=1,f=100"),
+                "a=d" in "".join(sent),
+            )
+        )
+        app.app.input.send_text("q")
+        _when(app, lambda a: not a.flag_plot_view_visible, closed)
+
+    def closed(app):
+        image_id = re.search(r"a=T,U=1,f=100,i=(\d+)", "".join(sent))[1]
+        seen.append((app.tree_has_focus, f"a=d,d=I,i={image_id}," in sent[-1]))
+        app.app.exit()
+
+    def start(app):
+        nodes = {n.name: n for n in app.tree.root.children}
+        app.scatter_plotter.set_x_key(nodes["x"])
+        app.plot_content.text = app.scatter_plotter.set_y_key(nodes["y"])
+        app.app.loop.call_later(
+            4, lambda: app.app.future.done() or app.app.exit()
+        )
+        # The image goes out with the first draw of the open view
+        _when(app, lambda a: a.scatter_plotter._kitty_image, shown)
+
+    with (
+        patch.object(
+            ConfigManager, "get_plotting_backend", return_value="kitty"
+        ),
+        patch.object(
+            DummyOutput, "write_raw", lambda self, data: sent.append(data)
+        ),
+    ):
+        app = _run(str(path), start, "pp")
+    assert app.app.color_depth == ColorDepth.TRUE_COLOR
+    assert app.scatter_plotter.fig is None
+    assert seen == [(True, True, 1, False), (True, True)]
+
+
+def test_run_frees_an_image_left_showing(temp_h5_file):
+    """Leaving with the plot view open still deletes the terminal's image."""
+    app = _run(temp_h5_file, lambda app: None, "q")
+    app.plot_view_plotter = Mock()
+
+    with patch.object(app.app, "run"):
+        app.run()
+    app.plot_view_plotter.end_view.assert_not_called()
+
+    app.flag_plot_view_visible = True
+    with patch.object(app.app, "run", side_effect=KeyboardInterrupt):
+        with pytest.raises(KeyboardInterrupt):
+            app.run()
+    app.plot_view_plotter.end_view.assert_called_once_with()
 
 
 def test_plot_view_panel_shows_only_close_key(tmp_path):

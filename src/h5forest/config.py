@@ -663,13 +663,15 @@ class ConfigManager:
         return options
 
     def get_plotting_backend(self) -> str:
-        """Return where plots are shown: ``terminal`` or ``matplotlib``.
+        """Return where plots are shown.
 
-        An invalid value falls back to ``terminal`` with a warning, like the
+        One of ``terminal`` (drawn as text), ``kitty`` (drawn as an image
+        with the kitty graphics protocol) or ``matplotlib`` (a window). An
+        invalid value falls back to ``terminal`` with a warning, like the
         other plotting options.
         """
         value = self.get("plotting.backend", "terminal")
-        if value not in ("terminal", "matplotlib"):
+        if value not in ("terminal", "kitty", "matplotlib"):
             warnings.warn(
                 f"Invalid plotting.backend value {value!r}; "
                 "using default 'terminal'."

@@ -35,6 +35,7 @@ from prompt_toolkit.layout.controls import (
 from prompt_toolkit.layout.dimension import Dimension
 from prompt_toolkit.layout.layout import Layout
 from prompt_toolkit.mouse_events import MouseEventType
+from prompt_toolkit.output import ColorDepth
 from prompt_toolkit.widgets import Frame, TextArea
 
 from h5forest._version import __version__
@@ -317,6 +318,13 @@ class H5Forest:
             before_render=lambda app: self.refresh(app),
             refresh_interval=None,
             style=make_style(self.config.cursor_style()),
+            # A kitty image is named by the exact colour of its cells, which
+            # fewer colours would round to another image's
+            color_depth=(
+                ColorDepth.TRUE_COLOR
+                if self.scatter_plotter.backend == "kitty"
+                else None
+            ),
         )
         # prompt_toolkit waits 0.5s to tell a lone Esc from an Alt sequence,
         # then 1s more because its default bindings use Esc as a prefix, so
@@ -350,6 +358,10 @@ class H5Forest:
             )
         finally:
             self.stop_loaders()
+            # Do not leave an image behind in the terminal's memory
+            if self.flag_plot_view_visible:
+                self.plot_view_plotter.end_view()
+                self.app.output.flush()
 
     def stop_loaders(self):
         """Stop background loads and indexing and wait for them to finish.
@@ -744,7 +756,7 @@ class H5Forest:
 
         # The terminal plot view, drawn to fit whatever size it is given
         self.plot_view_content = Window(
-            PlotControl(lambda w, h: self.plot_view_plotter.render(w, h))
+            PlotControl(lambda w, h: self.plot_view_plotter.view(w, h))
         )
 
     def set_cursor_position(self, text, new_cursor_pos):
@@ -1259,7 +1271,7 @@ class H5Forest:
     def close_plot_view(self):
         """Close the plot view, dropping its data and restoring focus."""
         self.flag_plot_view_visible = False
-        self.plot_view_plotter.terminal_plot = None
+        self.plot_view_plotter.end_view()
         self.shift_focus(self._focus_before_plot_view)
 
     def default_focus(self):

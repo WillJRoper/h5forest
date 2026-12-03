@@ -33,8 +33,10 @@ configuration:
 
 # Plot appearance and output settings
 plotting:
-  # Where plots are shown: "terminal" draws them inside h5forest, while
-  # "matplotlib" opens a Matplotlib window
+  # Where plots are shown: "terminal" draws them inside h5forest as text,
+  # "kitty" draws them inside h5forest as images (only in terminals with
+  # the kitty graphics protocol and Unicode placeholders, such as kitty and
+  # Ghostty) and "matplotlib" opens a Matplotlib window
   backend: terminal
 
   figure:

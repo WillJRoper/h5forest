@@ -264,11 +264,12 @@ class TestConfigLoading:
         assert options["color"] == "r"
 
     def test_plotting_backend(self, mock_home_dir):
-        """The backend defaults to terminal and accepts matplotlib."""
+        """The backend defaults to terminal; kitty and matplotlib are valid."""
         config = ConfigManager()
         assert config.get_plotting_backend() == "terminal"
-        config._config["plotting"]["backend"] = "matplotlib"
-        assert config.get_plotting_backend() == "matplotlib"
+        for backend in ("kitty", "matplotlib"):
+            config._config["plotting"]["backend"] = backend
+            assert config.get_plotting_backend() == backend
 
     @pytest.mark.parametrize("value", ["window", ["terminal"], None])
     def test_invalid_plotting_backend_uses_terminal(
