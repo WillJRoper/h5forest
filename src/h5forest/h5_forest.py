@@ -205,11 +205,33 @@ class H5Forest:
             use_default_config (bool):
                 Whether to use the default configuration or load the users.
         """
-        # Load configuration, keeping any warnings to show in the TUI (stderr
-        # is hidden behind the full screen interface)
+        # Load configuration and the plotting options it validates, keeping
+        # any warnings to show in the TUI (stderr is hidden behind the full
+        # screen interface)
         with warnings.catch_warnings(record=True) as config_warnings:
             warnings.simplefilter("always")
             self.config = ConfigManager(use_default=use_default_config)
+
+            # Pull every plotting section through ConfigManager's validation
+            # before constructing either plotter. Both plotters receive the
+            # same mapping because figure and save options are shared, while
+            # each subclass picks out its own scatter or histogram section.
+            # Keeping this plumbing here also means plotting.py never needs to
+            # know where config files live.
+            plotting_config = {
+                section: self.config.get_plotting_options(section)
+                for section in (
+                    "figure",
+                    "scatter",
+                    "histogram",
+                    "density",
+                    "save",
+                    "kitty",
+                )
+            }
+            plotting_config["backend"] = self.config.get_plotting_backend()
+            self.scatter_plotter = ScatterPlotter(plotting_config)
+            self.histogram_plotter = HistogramPlotter(plotting_config)
 
         # We do, set up the Tree with the file
         # This will parse the root of the HDF5 file ready to populate the
@@ -255,26 +277,6 @@ class H5Forest:
         # Attributes for dynamic titles
         self.value_title = DynamicTitle("Values")
         self.mode_title = DynamicTitle("Normal Mode")
-
-        # Pull every plotting section through ConfigManager's validation before
-        # constructing either plotter. Both plotters receive the same mapping
-        # because figure and save options are shared, while each subclass picks
-        # out its own scatter or histogram section. Keeping this plumbing here
-        # also means plotting.py never needs to know where config files live.
-        plotting_config = {
-            section: self.config.get_plotting_options(section)
-            for section in (
-                "figure",
-                "scatter",
-                "histogram",
-                "density",
-                "save",
-                "kitty",
-            )
-        }
-        plotting_config["backend"] = self.config.get_plotting_backend()
-        self.scatter_plotter = ScatterPlotter(plotting_config)
-        self.histogram_plotter = HistogramPlotter(plotting_config)
 
         # Set up the text areas that will populate the layout
         self.tree_buffer = None
@@ -1164,8 +1166,10 @@ class H5Forest:
             # Read the text from the mini_buffer_content TextArea
             self.user_input = self.mini_buffer_content.text
 
-            # Clear buffers_content TextArea after processing
+            # Clear the prompt and the typed text, which would otherwise
+            # linger in the message box looking like a message
             self.input_buffer_content.text = ""
+            self.mini_buffer_content.text = ""
             remove_bindings()
 
             # Run the callback, reporting any error rather than letting it
@@ -1184,8 +1188,9 @@ class H5Forest:
 
         def on_esc(event):
             """Return to normal mode."""
-            # Clear buffers_content TextArea after processing
+            # Clear the prompt and the abandoned text
             self.input_buffer_content.text = ""
+            self.mini_buffer_content.text = ""
             remove_bindings()
             self.return_to_normal_mode()
             self.shift_focus(current_focus)
