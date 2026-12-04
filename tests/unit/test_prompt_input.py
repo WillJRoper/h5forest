@@ -1323,3 +1323,10 @@ def test_help_page_lists_every_hotkey(temp_h5_file):
         and label.text not in help_text
     ]
     assert missing == []
+
+
+def test_search_with_no_matches_below_the_first_row(temp_h5_file):
+    """A search that empties the tree must not crash the cursor update."""
+    app = _press(temp_h5_file, "\x1b[Bszzz")
+    assert app.tree.height == 0
+    assert app.metadata_content.text == ""

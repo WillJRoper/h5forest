@@ -284,7 +284,15 @@ class Node:
                 self._attrs = {}
             else:
                 with h5py.File(self.filepath, "r") as hdf:
-                    self._attrs = dict(hdf[self.path].attrs.items())
+                    attrs = hdf[self.path].attrs
+                    self._attrs = {}
+                    # Read one at a time so a type h5py cannot convert
+                    # (e.g. an HDF5 time) does not hide the rest
+                    for key in attrs:
+                        try:
+                            self._attrs[key] = attrs[key]
+                        except Exception as e:
+                            self._attrs[key] = f"<unreadable: {e}>"
         return self._attrs
 
     @property

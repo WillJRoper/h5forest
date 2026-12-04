@@ -31,6 +31,7 @@ from importlib import resources as importlib_resources
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
 
+from prompt_toolkit.key_binding import KeyBindings
 from ruamel.yaml import YAML
 
 from h5forest import __version__
@@ -167,6 +168,18 @@ class ConfigManager:
         Raises:
             OSError: If reading or writing the config file fails.
         """
+        # The user's config file exists right? If it cannot be created (e.g.
+        # a read-only home) carry on with the defaults
+        if not self._use_default and not self._config_path.exists():
+            try:
+                self._create_default_config()
+            except OSError as exc:
+                warnings.warn(
+                    f"Cannot create config at '{self._config_path}': {exc}. "
+                    "Using default configuration."
+                )
+                self._use_default = True
+
         # If we're forcing default config load, skip the disk entirely and
         # just load the default template.
         if self._use_default:
@@ -175,10 +188,6 @@ class ConfigManager:
             self._config = self._to_plain(default_doc)
             self._defaults_plain = self._to_plain(default_doc)
             return
-
-        # The user's config file exists right?
-        if not self._config_path.exists():
-            self._create_default_config()
 
         # Load user config, recreating on parse errors.
         try:
@@ -237,6 +246,7 @@ class ConfigManager:
         self._validate_config()
         self._validate_cursor_style()
         self._validate_large_dataset_gb()
+        self._validate_keymaps()
 
     @staticmethod
     def _drop_obsolete_keymaps(target: Any, reference: Any) -> bool:
@@ -359,6 +369,34 @@ class ConfigManager:
                 + ", ".join(sorted(self.VIM_RESERVED_KEYS))
                 + "\nTo use these keys for other actions, disable vim mode "
                 "by setting\n  configuration.vim_mode: false\n"
+            )
+
+    def _validate_keymaps(self) -> None:
+        """Reset keys prompt_toolkit cannot bind to the default with a warning.
+
+        A blank entry is left alone, get_keymap falls back to the default.
+        """
+        defaults = self._defaults_plain.get("keymaps", {})
+        bad: List[str] = []
+        for mode, bindings in self._config.get("keymaps", {}).items():
+            for action, key in bindings.items():
+                if key is None:
+                    continue
+                try:
+                    if not isinstance(key, str):
+                        raise ValueError
+                    KeyBindings().add(key)(lambda event: None)
+                except ValueError:
+                    default = defaults.get(mode, {}).get(action)
+                    bad.append(
+                        f"{mode}.{action} = {key!r} (using {default!r})"
+                    )
+                    bindings[action] = default
+        if bad:
+            warnings.warn(
+                "Invalid keybindings reset to their defaults (keys are "
+                "prompt_toolkit names, e.g. 'c-q' or 'f1'):\n"
+                + "\n".join(f"  - {b}" for b in bad)
             )
 
     def _validate_cursor_style(self) -> None:

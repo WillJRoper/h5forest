@@ -1173,37 +1173,6 @@ class TestConfigManagerEdgeCases:
         # Valid keymap should still work
         assert config.get_keymap("tree_navigation", "move_up") == "up"
 
-    def test_get_keymap_with_non_string_value(self, mock_home_dir):
-        """Test get_keymap raises error when keymap value is not a string."""
-        config_path = mock_home_dir / ".h5forest" / "config.yaml"
-        config_path.parent.mkdir(parents=True, exist_ok=True)
-
-        # Create config with non-string keymap value
-        config_data = {
-            "version": __version__,
-            "configuration": {"vim_mode": False},
-            "keymaps": {"normal_mode": {"quit": 123}},  # Integer, not string
-        }
-
-        with open(config_path, "w") as f:
-            yaml.dump(config_data, f)
-
-        config = ConfigManager()
-
-        # Should raise ValueError for non-string keymap
-        # error_handler wraps it, may try to print via H5Forest
-        import warnings
-
-        with warnings.catch_warnings(record=True):
-            warnings.simplefilter("always")
-            try:
-                result = config.get_keymap("normal_mode", "quit")
-                # If we get here, check that error was handled
-                assert result is None or isinstance(result, str)
-            except (ValueError, TypeError):
-                # Expected - ValueError or TypeError from H5Forest
-                pass
-
 
 class TestConfigRegressions:
     """Regression tests for config loading edge cases."""
@@ -1293,3 +1262,32 @@ class TestConfigShapeRegressions:
             ConfigManager()
         assert path.with_suffix(".yaml.bak").read_text() == "first: ["
         assert path.with_suffix(".yaml.bak.1").read_text() == "second: ["
+
+
+@pytest.mark.parametrize("key", [1, ["q", "x"], "gg", "ctrl+q", "F1", ""])
+def test_unbindable_keymap_falls_back_with_warning(mock_home_dir, key):
+    """Keys prompt_toolkit cannot bind warn and use the default."""
+    config_path = mock_home_dir / ".h5forest" / "config.yaml"
+    config_path.write_text(
+        yaml.dump({"keymaps": {"normal_mode": {"quit": key}}})
+    )
+    with pytest.warns(UserWarning, match="normal_mode.quit"):
+        config = ConfigManager()
+    assert config.get_keymap("normal_mode", "quit") == "q"
+
+
+def test_read_only_home_uses_defaults(tmp_path):
+    """A home the config cannot be created in warns, not crashes."""
+    home = tmp_path / "home"
+    home.mkdir()
+    home.chmod(0o555)
+    try:
+        with (
+            patch("h5forest.config.Path.home", return_value=home),
+            pytest.warns(UserWarning, match="Cannot create config"),
+        ):
+            config = ConfigManager()
+        assert config.get_keymap("normal_mode", "quit") == "q"
+        assert not (home / ".h5forest").exists()
+    finally:
+        home.chmod(0o755)

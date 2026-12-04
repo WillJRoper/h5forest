@@ -1843,3 +1843,53 @@ def test_stacked_layout(temp_h5_file):
     with patch("h5forest.h5_forest.get_window_size", return_value=(24, 80)):
         assert type(top.get_container()).__name__ == "VSplit"
         assert type(info.get_container()).__name__ == "VSplit"
+
+
+def test_plot_render_error_is_shown_in_the_pane():
+    """A failing render is drawn as text, not raised into the event loop."""
+    from h5forest.h5_forest import PlotControl
+
+    def render(width, height):
+        raise TypeError("numpy boolean subtract")
+
+    content = PlotControl(render).create_content(40, 10)
+    text = "".join(t for _, t, *_ in content.get_line(0))
+    assert text == "Cannot draw this plot: numpy boolean subtract"
+
+
+@pytest.mark.parametrize(
+    "make, expected",
+    [
+        (lambda p: None, "no such file"),
+        (lambda p: p.mkdir(), "is a directory"),
+        (lambda p: p.write_text("hello"), "not an HDF5 file"),
+        (lambda p: p.write_bytes(b""), "not an HDF5 file"),
+    ],
+)
+def test_file_problem(tmp_path, make, expected):
+    """Files that cannot be opened get a one line reason."""
+    from h5forest.h5_forest import file_problem
+
+    path = tmp_path / "f.h5"
+    make(path)
+    assert file_problem(str(path)).endswith(expected)
+
+
+def test_file_problem_none_for_a_good_file(temp_h5_file):
+    """A readable HDF5 file has no problem."""
+    from h5forest.h5_forest import file_problem
+
+    assert file_problem(temp_h5_file) is None
+
+
+def test_main_exits_cleanly_on_a_bad_file(tmp_path, capsys):
+    """main() reports a bad path in one line and exits non-zero."""
+    from h5forest.h5_forest import main
+
+    with (
+        patch("sys.argv", ["h5forest", str(tmp_path / "nope.h5")]),
+        pytest.raises(SystemExit) as exit_info,
+    ):
+        main()
+    assert exit_info.value.code == 1
+    assert capsys.readouterr().err.startswith("h5forest: error: ")
