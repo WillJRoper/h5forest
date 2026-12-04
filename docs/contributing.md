@@ -79,6 +79,7 @@ We welcome contributions to `h5forest`! This guide will help you get started wit
    ruff check .
 
    # Try the application
+   python tests/fixtures/create_fixtures.py
    h5forest tests/fixtures/simple.h5
    ```
 

@@ -439,6 +439,8 @@ class Tree:
                                     name
                                 )
 
+                    # visititems skips the root itself ("" is its path here)
+                    visitor("", hdf)
                     hdf.visititems(visitor)
             finally:
                 with self.all_node_paths_lock:

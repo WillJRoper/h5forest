@@ -372,6 +372,7 @@ def test_accept_with_no_matches_cancels_search(temp_h5_file):
     original = app.tree.tree_text
     app._flag_search_mode = True
 
+    app.search_content.text = "zzzznotthere"
     app.tree.filter_tree("zzzznotthere")
     assert app.tree.nodes_by_row == []
 
@@ -470,3 +471,24 @@ def test_match_step_hotkey_only_with_search_results():
     )
     app.tree.original_tree_text = "tree"
     assert bindings.match_step_label in bindings.get_current_hotkeys().labels
+
+
+def test_accept_filters_text_typed_since_the_last_search(temp_h5_file):
+    """Enter before the debounced search runs uses the current text."""
+    from h5forest.bindings.search_funcs import accept_search_results
+    from h5forest.h5_forest import H5Forest
+
+    with patch("h5forest.h5_forest.get_window_size", return_value=(24, 80)):
+        app = H5Forest(temp_h5_file)
+    app.tree.get_all_paths()
+    app.tree.unpack_thread.join()
+    app._flag_search_mode = True
+
+    # The last search to run matched, then more was typed
+    app.tree.filter_tree("nested")
+    assert app.tree.nodes_by_row
+    app.search_content.text = "nestedzzz"
+
+    accept_search_results(MagicMock())
+
+    assert "No matches" in app.mini_buffer_content.text

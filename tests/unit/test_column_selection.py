@@ -272,3 +272,31 @@ def test_statistic_bad_column_is_refused(tmp_path):
     assert app.mini_buffer_content.text == (
         "Invalid column '3': expected an integer from 0 to 2"
     )
+
+
+def test_plot_selection_refuses_an_empty_dataset():
+    """A null dataspace dataset is called empty, not 0D."""
+    from unittest.mock import MagicMock
+
+    from h5forest.bindings.utils import select_dataset
+
+    app = MagicMock()
+    node = app.tree.get_current_node.return_value
+    node.is_group, node.shape, node.path = False, None, "/null"
+    assign = MagicMock()
+    select_dataset(app, assign, MagicMock())
+    app.print.assert_called_once_with("/null is empty (it has no dataspace)")
+    assign.assert_not_called()
+
+
+def test_dataset_with_an_unreadable_type_is_refused():
+    """A dataset h5py cannot convert is refused with a clear reason."""
+    from unittest.mock import MagicMock
+
+    from h5forest.bindings.utils import refuse_non_values
+
+    app, node = MagicMock(), MagicMock()
+    node.is_group, node.shape, node.path = False, (3,), "/t"
+    node.datatype = "unsupported HDF5 type"
+    assert refuse_non_values(app, node)
+    app.print.assert_called_once_with("/t has a datatype h5forest cannot read")

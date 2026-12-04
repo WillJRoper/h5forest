@@ -1330,3 +1330,28 @@ def test_search_with_no_matches_below_the_first_row(temp_h5_file):
     app = _press(temp_h5_file, "\x1b[Bszzz")
     assert app.tree.height == 0
     assert app.metadata_content.text == ""
+
+
+def test_moving_past_the_last_row_keeps_its_details(temp_h5_file):
+    """Down on the last row stays there with its metadata still shown."""
+    app = _press(temp_h5_file, "\x1b[B" * 10)
+    last = app.tree.nodes_by_row[-1]
+    assert app.current_row == app.tree.height - 1
+    assert app.tree_buffer.document.cursor_position_col == 0
+    assert last.path.split("/")[-1] in app.metadata_content.text
+
+
+def test_closing_values_from_the_values_pane_refocuses_the_tree(
+    temp_h5_file,
+):
+    """'c' with the values pane focused moves focus back to the tree."""
+    from h5forest.bindings.dataset_funcs import close_values
+
+    def setup(app):
+        _show_values(app)
+        app.app.layout.focus(app.values_content)
+        close_values(None)
+
+    app = _press(temp_h5_file, "", setup=setup)
+    assert not app.flag_values_visible
+    assert app.tree_has_focus

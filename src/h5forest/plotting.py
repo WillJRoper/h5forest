@@ -20,18 +20,13 @@ from matplotlib.colors import LogNorm
 from matplotlib.figure import Figure
 
 from h5forest import kitty_graphics
+from h5forest.config import MAX_DENSITY_BINS, MAX_HIST_BINS
 from h5forest.errors import error_handler
 from h5forest.node import chunk_slices, selection_label
 from h5forest.progress import ProgressBar
 
 # Supress warnings related to numpy
 warnings.filterwarnings("ignore")
-
-
-# Bin count caps: the density map holds bins x bins counts and the terminal
-# histogram draws every bar, so huge counts would eat memory or freeze the UI
-MAX_HIST_BINS = 10_000
-MAX_DENSITY_BINS = 2_000
 
 
 def _parse_bins(text, limit, what):
@@ -50,6 +45,8 @@ def _index(rows, select):
 
 def _bin_edges(vmin, vmax, nbins, scale):
     """Return ``nbins`` bin edges spanning a range (log-spaced if log)."""
+    # Small types (e.g. float16) would overflow working out the edges
+    vmin, vmax = float(vmin), float(vmax)
     # Constant data would give zero-width bins, so widen the range
     if scale == "log":
         if vmin == vmax:
@@ -65,6 +62,8 @@ def _fraction(values, scale, flip=False):
 
     The limits are the data extremes and the y-axis runs downwards.
     """
+    # Integers would wrap (or bools refuse) when subtracted in their own type
+    values = np.asarray(values, dtype=float)
     if scale == "log":
         values = np.log10(values)
     lo, hi = values.min(), values.max()
@@ -468,11 +467,16 @@ class Plotter:
             if not ext:
                 out_path += ".png"
 
-            self.fig.savefig(
-                out_path,
-                dpi=self.save_config["dpi"],
-                bbox_inches=self.save_config["bbox_inches"],
-            )
+            try:
+                self.fig.savefig(
+                    out_path,
+                    dpi=self.save_config["dpi"],
+                    bbox_inches=self.save_config["bbox_inches"],
+                )
+            except OSError as e:
+                raise ValueError(
+                    f"cannot save {out_path}: {e.strerror or e}"
+                ) from None
 
             H5Forest().print(f"Plot saved to {out_path}")
             H5Forest().default_focus()
@@ -993,7 +997,7 @@ class ScatterPlotter(Plotter):
                 "density bins",
             )
         except ValueError as e:
-            H5Forest().print(str(e))
+            H5Forest().print(f"Error: {e}")
             return None
         if not np.isfinite(
             [self.x_min, self.x_max, self.y_min, self.y_max]

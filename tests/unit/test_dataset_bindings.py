@@ -311,6 +311,7 @@ class TestDatasetBindings:
 def test_late_statistic_leaves_other_modes_alone():
     """A result arriving after the user moved on does not reset the mode."""
     app = MagicMock()
+    app._prompt_active.return_value = False
     app._flag_dataset_mode = False
     _leave_dataset_mode(app)
     app.return_to_normal_mode.assert_not_called()
@@ -318,3 +319,12 @@ def test_late_statistic_leaves_other_modes_alone():
     app._flag_dataset_mode = True
     _leave_dataset_mode(app)
     app.return_to_normal_mode.assert_called_once()
+
+
+def test_late_statistic_leaves_an_open_prompt_alone():
+    """A result arriving while another y/n prompt is open keeps it working."""
+    app = MagicMock()
+    app._flag_dataset_mode = True
+    app._prompt_active.return_value = True
+    _leave_dataset_mode(app)
+    app.return_to_normal_mode.assert_not_called()

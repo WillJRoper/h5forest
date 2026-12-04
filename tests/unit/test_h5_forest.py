@@ -1,5 +1,6 @@
 """Unit tests for h5forest.h5_forest module - H5Forest main application."""
 
+import os
 import time
 from unittest.mock import MagicMock, Mock, patch
 
@@ -543,12 +544,12 @@ class TestH5ForestCursorOperations:
             # Call cursor_moved_action
             app.cursor_moved_action(mock_event)
 
-            # Verify cursor was repositioned (should be called)
-            assert app.set_cursor_position.called
-
-            # Verify text was cleared
-            assert app.metadata_content.text == ""
-            assert app.attributes_content.text == ""
+            # The cursor goes to the start of the last row, whose move
+            # handler fills the panels (so they are not cleared here)
+            app.set_cursor_position.assert_called_once_with(
+                app.tree.tree_text, new_cursor_pos=12
+            )
+            assert app.metadata_content.text != ""
 
 
 class TestH5ForestLayout:
@@ -1351,12 +1352,28 @@ class TestH5ForestMain:
         """Test main function with valid file."""
         from h5forest.h5_forest import H5Forest, main
 
-        with patch("sys.argv", ["h5forest", temp_h5_file]):
+        with (
+            patch("sys.argv", ["h5forest", temp_h5_file]),
+            patch("sys.stdin.isatty", return_value=True),
+        ):
             with patch.object(H5Forest, "run") as mock_run:
                 main()
 
                 # Verify run was called
                 mock_run.assert_called_once()
+
+    def test_main_needs_a_terminal(self, temp_h5_file, capsys):
+        """Piped input gets a one line error, not a prompt_toolkit trace."""
+        from h5forest.h5_forest import main
+
+        with (
+            patch("sys.argv", ["h5forest", temp_h5_file]),
+            patch("sys.stdin.isatty", return_value=False),
+            pytest.raises(SystemExit) as exit_info,
+        ):
+            main()
+        assert exit_info.value.code == 1
+        assert "needs to run in a terminal" in capsys.readouterr().err
 
     def test_module_runs_main(self):
         """``python -m h5forest.h5_forest`` runs the command line entry."""
@@ -1902,6 +1919,16 @@ def test_file_problem_truncated(tmp_path, temp_h5_file):
     assert "cannot open" in file_problem(str(path))
 
 
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes")
+def test_file_problem_pipe(tmp_path):
+    """A named pipe is refused before HDF5 tries (and hangs) reading it."""
+    from h5forest.h5_forest import file_problem
+
+    path = tmp_path / "pipe.h5"
+    os.mkfifo(path)
+    assert file_problem(str(path)).endswith("not a regular file")
+
+
 def test_file_problem_none_for_a_good_file(temp_h5_file):
     """A readable HDF5 file has no problem."""
     from h5forest.h5_forest import file_problem
@@ -1920,3 +1947,25 @@ def test_main_exits_cleanly_on_a_bad_file(tmp_path, capsys):
         main()
     assert exit_info.value.code == 1
     assert capsys.readouterr().err.startswith("h5forest: error: ")
+
+
+def test_message_box_grows_for_wrapped_lines(temp_h5_file):
+    """A long one line message wraps, so the box counts wrapped lines."""
+    from h5forest.h5_forest import H5Forest
+
+    app = H5Forest(temp_h5_file)
+    with patch("h5forest.h5_forest.get_window_size", return_value=(40, 42)):
+        app.mini_buffer_content.text = "x" * 100 + "\nshort"
+        assert app._message_lines() == 4  # 40 wide: 3 lines, then 1
+
+
+def test_messages_held_while_typing_are_all_kept(temp_h5_file):
+    """Two messages arriving during a prompt are both shown after it."""
+    from h5forest.h5_forest import H5Forest
+
+    app = H5Forest(temp_h5_file)
+    with patch.object(app.app.layout, "has_focus", return_value=True):
+        app._show_message("Summary done")
+        app._show_message("Exported 3 values")
+    app._show_pending_message()
+    assert app.mini_buffer_content.text == "Summary done\nExported 3 values"

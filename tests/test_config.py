@@ -1288,10 +1288,42 @@ def test_read_only_home_uses_defaults(tmp_path):
     try:
         with (
             patch("h5forest.config.Path.home", return_value=home),
-            pytest.warns(UserWarning, match="Cannot create config"),
+            pytest.warns(UserWarning, match="Cannot use config"),
         ):
             config = ConfigManager()
         assert config.get_keymap("normal_mode", "quit") == "q"
         assert not (home / ".h5forest").exists()
     finally:
         home.chmod(0o755)
+
+
+@pytest.mark.parametrize(
+    "section, option, value",
+    [
+        ("histogram", "bins", 10_001),
+        ("density", "bins", 2_001),
+        ("figure", "width", float("inf")),
+        ("save", "dpi", float("nan")),
+    ],
+)
+def test_values_the_plots_would_refuse(section, option, value):
+    """Config values outside the plot limits are invalid at load."""
+    assert not ConfigManager._is_plotting_value_valid(section, option, value)
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="chmod cannot make a file unreadable"
+)
+def test_unreadable_config_is_left_alone(mock_home_dir):
+    """A config that cannot be read is not replaced or moved."""
+    config_path = mock_home_dir / ".h5forest" / "config.yaml"
+    config_path.write_text("configuration:\n  vim_mode: true\n")
+    config_path.chmod(0)
+    try:
+        with pytest.warns(UserWarning, match="Cannot use config"):
+            config = ConfigManager()
+    finally:
+        config_path.chmod(0o644)
+    assert config.get("configuration.vim_mode") is False
+    assert config_path.read_text() == "configuration:\n  vim_mode: true\n"
+    assert not list(config_path.parent.glob("*.bak*"))

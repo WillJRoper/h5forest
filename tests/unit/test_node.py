@@ -343,3 +343,44 @@ def test_unreadable_attribute_does_not_hide_the_rest(tmp_path):
     assert node.attrs["ok"] == 1
     assert node.attrs["t"].startswith("<unreadable:")
     assert "unreadable" in node.get_attr_text()
+
+
+def test_name_that_is_not_utf8_is_shown(tmp_path):
+    """h5py gives such names as bytes; they must not crash the tree."""
+    path = tmp_path / "bytes.h5"
+    with h5py.File(path, "w") as f:
+        f.create_group("g")
+        f.id.links.create_hard(b"caf\xe9", f.id, b"g")
+    with h5py.File(path, "r") as f:
+        root = Node("bytes", f, str(path))
+    names = [child.to_tree_text().strip() for child in root.children]
+    assert "▶ caf�" in names or "caf�" in names
+
+
+def test_dataset_with_an_unsupported_type_is_shown(tmp_path):
+    """An HDF5 time dataset (no NumPy equivalent) still gets a node."""
+    path = tmp_path / "time.h5"
+    with h5py.File(path, "w") as f:
+        h5py.h5d.create(
+            f.id,
+            b"t",
+            h5py.h5t.UNIX_D32LE,
+            h5py.h5s.create_simple((3,)),
+        )
+        f["ok"] = 1
+    with h5py.File(path, "r") as f:
+        root = Node("time", f, str(path))
+    node = {c.name: c for c in root.children}["t"]
+    assert node.datatype == "unsupported HDF5 type"
+    assert "unsupported HDF5 type" in node.get_meta_text()
+
+
+def test_control_characters_escaped_in_metadata(tmp_path):
+    """The metadata path shows a newline in a name as an escape."""
+    path = tmp_path / "names.h5"
+    with h5py.File(path, "w") as f:
+        f["b\nc"] = 1
+    with h5py.File(path, "r") as f:
+        root = Node("names", f, str(path))
+    node = root.children[0]
+    assert node.get_meta_text().splitlines()[0].endswith("b\\nc")

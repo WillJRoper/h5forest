@@ -136,8 +136,7 @@ def select_dataset(app, assign, content, then=None):
     has been assigned.
     """
     node = app.tree.get_current_node(app.current_row)
-    if node.is_group:
-        app.print(f"{node.path} is not a Dataset")
+    if refuse_non_values(app, node):
         return
     if node.ndim != 1 and (node.ndim != 2 or node.dtype.names):
         app.print(
@@ -162,6 +161,8 @@ def refuse_non_values(app, node):
         app.print(f"{node.path} is not a Dataset")
     elif node.shape is None:
         app.print(f"{node.path} is empty (it has no dataspace)")
+    elif node.datatype == "unsupported HDF5 type":
+        app.print(f"{node.path} has a datatype h5forest cannot read")
     else:
         return False
     return True
