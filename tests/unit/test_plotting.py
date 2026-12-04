@@ -221,7 +221,7 @@ class TestPlotter:
         plotter.fig.savefig.assert_called_once_with(
             "/tmp/test.png", dpi=100, bbox_inches="tight"
         )
-        mock_forest.print.assert_called_with("Plot saved!")
+        mock_forest.print.assert_called_with("Plot saved to /tmp/test.png")
         mock_forest.default_focus.assert_called_once()
         mock_forest.return_to_normal_mode.assert_called_once()
 
@@ -241,6 +241,45 @@ class TestPlotter:
         plotter.fig.savefig.assert_called_once_with(
             "/tmp/test.png", dpi=300, bbox_inches=None
         )
+
+    @pytest.mark.parametrize("typed", ["/tmp/", "", "/tmp/.png"])
+    @patch("h5forest.plotting.Path.cwd")
+    @patch("h5forest.h5_forest.H5Forest")
+    def test_save_without_a_file_name_asks_again(
+        self, mock_forest_class, mock_cwd, typed
+    ):
+        """Enter on the pre-filled directory must not write a hidden .png."""
+        mock_cwd.return_value = Mock(__str__=Mock(return_value="/tmp"))
+        mock_forest = Mock(user_input=typed)
+        mock_forest_class.return_value = mock_forest
+        plotter = Plotter()
+        plotter.fig = Mock()
+
+        plotter.save()
+        mock_forest.input.call_args[0][1]()
+
+        plotter.fig.savefig.assert_not_called()
+        prompt, _ = mock_forest.input.call_args[0]
+        assert "file name" in prompt
+        assert mock_forest.input.call_args[1]["mini_buffer_text"] == typed
+
+    @patch("h5forest.plotting.Path.cwd")
+    @patch("h5forest.h5_forest.H5Forest")
+    def test_save_without_extension_reports_png(
+        self, mock_forest_class, mock_cwd
+    ):
+        """Matplotlib adds .png, so the message names the real file."""
+        mock_cwd.return_value = Mock(__str__=Mock(return_value="/tmp"))
+        mock_forest = Mock(user_input="/tmp/plot")
+        mock_forest_class.return_value = mock_forest
+        plotter = Plotter()
+        plotter.fig = Mock()
+
+        plotter.save()
+        mock_forest.input.call_args[0][1]()
+
+        assert plotter.fig.savefig.call_args[0][0] == "/tmp/plot.png"
+        mock_forest.print.assert_called_with("Plot saved to /tmp/plot.png")
 
     @patch("h5forest.plotting.Path.cwd")
     @patch("h5forest.h5_forest.H5Forest")

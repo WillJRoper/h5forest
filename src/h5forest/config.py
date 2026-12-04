@@ -544,7 +544,15 @@ class ConfigManager:
         # Deal with the shared option families first, then handle the handful
         # of options whose rules are unique to one setting.
         if key in nullable_colors:
-            return value is None or isinstance(value, str)
+            from matplotlib.colors import is_color_like
+
+            return value is None or (
+                isinstance(value, str) and is_color_like(value)
+            )
+
+        # A huge DPI makes saving run out of memory
+        if key == ("save", "dpi"):
+            return cls._is_number(value) and 0 < value <= 1200
         if key in positive_numbers:
             return cls._is_number(value) and value > 0
 
@@ -574,11 +582,21 @@ class ConfigManager:
         # while a plot is being generated.
         if key == ("figure", "grid_axis"):
             return isinstance(value, str) and value in {"both", "x", "y"}
-        if key in {
-            ("scatter", "marker"),
-            ("scatter", "line_style"),
-        }:
+        if key == ("scatter", "marker"):
+            from matplotlib.markers import MarkerStyle
+
+            try:
+                MarkerStyle(value)
+            except (TypeError, ValueError):
+                return False
             return isinstance(value, str)
+        if key == ("scatter", "line_style"):
+            from matplotlib.lines import lineStyles
+
+            names = {"solid", "dashed", "dashdot", "dotted", "none"}
+            return isinstance(value, str) and (
+                value in lineStyles or value.lower() in names
+            )
 
         # Bin counts must be a real positive integer. The explicit bool
         # check matters because ``isinstance(True, int)`` is true in Python.
@@ -602,8 +620,14 @@ class ConfigManager:
         # ``None`` disables Matplotlib's bounding-box adjustment (or uses its
         # default colormap); strings such as "tight" or "viridis" are passed
         # through for Matplotlib to interpret.
-        if key in {("save", "bbox_inches"), ("density", "colormap")}:
-            return value is None or isinstance(value, str)
+        if key == ("save", "bbox_inches"):
+            return value is None or value == "tight"
+        if key == ("density", "colormap"):
+            from matplotlib import colormaps
+
+            return value is None or (
+                isinstance(value, str) and value in colormaps
+            )
 
         # A style sheet must be one Matplotlib can find, or every later plot
         # would fail. Imported here so that reading a config stays cheap.

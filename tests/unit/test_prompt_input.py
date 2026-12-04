@@ -380,6 +380,20 @@ def test_collapsing_mid_load_discards_late_batches(tmp_path):
     assert a.children == [] and not a.is_expanded
 
 
+@pytest.mark.parametrize("end", ["\r", "\x1b"])
+def test_typed_text_does_not_linger_after_a_prompt(temp_h5_file, end):
+    """Enter or Esc clears what was typed from the message box."""
+
+    def start(app):
+        app.input("Name:", lambda: None)
+        app.app.loop.call_later(
+            0.3, lambda: app.app.future.done() or app.app.exit()
+        )
+
+    app = _run(temp_h5_file, start, "Group2" + end)
+    assert app.mini_buffer_content.text == ""
+
+
 def _press(temp_h5_file, keys, setup=lambda app: None):
     """Run a fresh app, apply setup, press keys, then exit shortly after."""
     from h5forest.h5_forest import H5Forest
