@@ -7,6 +7,7 @@ repos:
       - id: check-merge-conflict # Check for files that contain merge conflict strings.
       - id: check-case-conflict # Ensure we don't have case clashes in the repository.
       - id: check-added-large-files # Prevent large files from being added to the repository.
+        exclude: ^docs/assets/demo\.gif$ # The README demo recording
 
   # Linting and formatting for Python.
   - repo: https://github.com/astral-sh/ruff-pre-commit
