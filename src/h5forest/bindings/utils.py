@@ -156,9 +156,21 @@ def select_dataset(app, assign, content, then=None):
     prompt_select(app, node, done)
 
 
+def refuse_non_values(app, node):
+    """Report and return True if ``node`` has no values to work with."""
+    if node.is_group:
+        app.print(f"{node.path} is not a Dataset")
+    elif node.shape is None:
+        app.print(f"{node.path} is empty (it has no dataspace)")
+    else:
+        return False
+    return True
+
+
 def _is_numeric(dtype):
     """Return whether values of ``dtype`` can be used in statistics/plots."""
-    return dtype.kind in "biufc"
+    # Not complex: statistics and plots would need to pick a part
+    return dtype.kind in "biuf"
 
 
 def prompt_select(app, node, done):
