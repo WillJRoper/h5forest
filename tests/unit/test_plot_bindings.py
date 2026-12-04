@@ -338,6 +338,31 @@ class TestPlotBindings:
         mock_app.shift_focus.assert_called_once_with(mock_app.plot_content)
 
     @patch("h5forest.h5_forest.H5Forest")
+    def test_edit_plot_entry_empty_answer_keeps_value(
+        self, mock_h5forest_class, mock_app, mock_event
+    ):
+        """Submitting an empty prompt leaves the entry as it was."""
+        mock_h5forest_class.return_value = mock_app
+        _init_plot_bindings(mock_app)
+        mock_app.plot_content.text = (
+            "title:       My Plot\nx-scale:     linear"
+        )
+        mock_app.plot_content.document.cursor_position_row = 0
+        mock_app.plot_content.document.cursor_position = 10
+        mock_app.scatter_plotter.get_row = MagicMock(
+            return_value="title:       My Plot"
+        )
+
+        bindings = [b for b in mock_app.kb.bindings if "c-m" in str(b.keys)]
+        bindings[0].handler(mock_event)
+        mock_app.user_input = "   "
+        mock_app.input.call_args[0][1]()
+
+        assert mock_app.plot_content.text.split("\n")[0] == (
+            "title:       My Plot"
+        )
+
+    @patch("h5forest.h5_forest.H5Forest")
     @patch("h5forest.bindings.plot_funcs.prompt_for_chunking_preference")
     def test_plot_scatter(
         self, mock_prompt, mock_h5forest_class, mock_app, mock_event
