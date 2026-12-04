@@ -1,5 +1,6 @@
 """Tests for the ConfigManager class."""
 
+import sys
 import warnings
 from unittest.mock import Mock, patch
 
@@ -1276,6 +1277,9 @@ def test_unbindable_keymap_falls_back_with_warning(mock_home_dir, key):
     assert config.get_keymap("normal_mode", "quit") == "q"
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="chmod cannot make a directory read-only"
+)
 def test_read_only_home_uses_defaults(tmp_path):
     """A home the config cannot be created in warns, not crashes."""
     home = tmp_path / "home"
