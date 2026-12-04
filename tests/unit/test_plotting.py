@@ -2663,6 +2663,18 @@ class TestTerminalHistogram:
         x_ticks = lines[-2].split()
         assert {"0.01", "0.1", "1", "10", "100"} <= set(x_ticks)
 
+    @pytest.mark.parametrize("x_scale", ["linear", "log"])
+    def test_filled_bars_keep_the_x_axis_with_log_counts(self, x_scale):
+        """Filling the bars on a log y-axis leaves the x-axis as it is with
+        outlines (plotext rescaled it when the y ticks were set)."""
+
+        def x_axis(outline):
+            plotter = self._kept(x_scale, "log")
+            plotter.histogram_config["terminal_outline"] = outline
+            return plotext.uncolorize(plotter.render(70, 20)).splitlines()[-2]
+
+        assert x_axis(False) == x_axis(True)
+
     def test_log_ticks_fall_back_inside_one_decade(self):
         """With under two decades in range, three even ticks are used."""
         from h5forest.plotting import _log_ticks

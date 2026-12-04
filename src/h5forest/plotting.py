@@ -1590,6 +1590,9 @@ class HistogramPlotter(Plotter):
         )
         for axis, (positions, labels) in ticks.items():
             fig.ruler(axis).ticks(positions, labels)
+        # Setting y ticks after filled bars makes plotext rescale the x-axis,
+        # so pin it to the bin edges
+        fig.ruler("x").lim(edges[0], edges[-1])
         self._rendered = ((width, height), str(fig.build()))
         return self._rendered[1]
 
