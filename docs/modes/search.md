@@ -42,6 +42,8 @@ The search uses intelligent fuzzy matching:
 
 - **Case-insensitive**: "mass" matches "Mass", "MASS", "MaSs"
 - **Subsequence matching**: All query characters must appear in order
+- **Space separated terms**: Each term must match on its own, in any
+  order, so "z005 R200" and "R200 z005" both find `.../010_z005p000/Galaxy/R200`
 - **Smart scoring**: Shorter paths with consecutive matches rank higher
 
 ### Searching Attributes
