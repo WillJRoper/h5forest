@@ -9,9 +9,11 @@ Example Usage:
 """
 
 import argparse
+import os
 import threading
 import warnings
 
+import h5py
 from prompt_toolkit import Application
 from prompt_toolkit.application import get_app
 from prompt_toolkit.buffer import Buffer
@@ -84,9 +86,13 @@ class PlotControl(UIControl):
 
     def create_content(self, width, height):
         """Render the ANSI text for this size into prompt_toolkit lines."""
-        lines = list(
-            split_lines(to_formatted_text(ANSI(self.render(width, height))))
-        )
+        # This runs on every redraw, so an error escaping here would crash
+        # the event loop again and again: show it in the pane instead
+        try:
+            text = self.render(width, height)
+        except Exception as e:
+            text = f"Cannot draw this plot: {e}"
+        lines = list(split_lines(to_formatted_text(ANSI(text))))
         return UIContent(get_line=lines.__getitem__, line_count=len(lines))
 
 
@@ -787,10 +793,15 @@ class H5Forest:
             self.attributes_content.text = node.get_attr_text()
 
         except IndexError:
+            # Past the last row: move to its start (or 0 if a search left
+            # the tree empty)
+            height = self.tree.height
             self.set_cursor_position(
                 self.tree.tree_text,
                 new_cursor_pos=self.tree.length
-                - len(self.tree.tree_text_split[self.tree.height - 1]),
+                - len(self.tree.tree_text_split[height - 1])
+                if height
+                else 0,
             )
             self.metadata_content.text = ""
             self.attributes_content.text = ""
@@ -1371,6 +1382,30 @@ class H5Forest:
         self.update_mode_title()
 
 
+def file_problem(path):
+    """Return why path cannot be opened as an HDF5 file, or None."""
+    if not os.path.exists(path):
+        return f"{path}: no such file"
+    if os.path.isdir(path):
+        return f"{path}: is a directory"
+    if not os.access(path, os.R_OK):
+        return f"{path}: permission denied"
+    try:
+        with h5py.File(path, "r"):
+            return None
+    except OSError as e:
+        if "unable to lock" in str(e):
+            return (
+                f"{path}: the file is locked, probably open for writing "
+                "elsewhere. Close that program, or if this is a file "
+                "system without locking (e.g. NFS), set "
+                "HDF5_USE_FILE_LOCKING=FALSE"
+            )
+        if not h5py.is_hdf5(path):
+            return f"{path}: not an HDF5 file"
+        return f"{path}: cannot open: {e}"
+
+
 def main():
     """Initialise and run the application."""
     parser = argparse.ArgumentParser(
@@ -1396,6 +1431,12 @@ def main():
         help="Use the default configuration, ignoring any user config file.",
     )
     args = parser.parse_args()
+
+    # Check the file opens before starting the full screen UI, so problems
+    # get a one line message rather than a traceback
+    problem = file_problem(args.filepath)
+    if problem:
+        parser.exit(1, f"h5forest: error: {problem}\n")
 
     # Set up the app
     app = H5Forest(args.filepath, use_default_config=args.use_default_config)

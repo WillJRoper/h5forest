@@ -299,3 +299,22 @@ class TestNodeDepthCalculation:
 
             if nested_dataset:
                 assert nested_dataset.depth == 2
+
+
+def test_unreadable_attribute_does_not_hide_the_rest(tmp_path):
+    """An attribute h5py cannot convert is shown as unreadable."""
+    path = tmp_path / "attrs.h5"
+    with h5py.File(path, "w") as f:
+        f.attrs["ok"] = 1
+        # HDF5 time types have no NumPy equivalent
+        h5py.h5a.create(
+            f.id,
+            b"t",
+            h5py.h5t.UNIX_D32LE,
+            h5py.h5s.create(h5py.h5s.SCALAR),
+        )
+    with h5py.File(path, "r") as f:
+        node = Node("attrs", f, str(path))
+    assert node.attrs["ok"] == 1
+    assert node.attrs["t"].startswith("<unreadable:")
+    assert "unreadable" in node.get_attr_text()
