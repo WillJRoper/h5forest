@@ -1875,6 +1875,33 @@ def test_file_problem(tmp_path, make, expected):
     assert file_problem(str(path)).endswith(expected)
 
 
+def test_file_problem_unreadable(temp_h5_file):
+    """A file without read permission says so."""
+    from h5forest.h5_forest import file_problem
+
+    with patch("h5forest.h5_forest.os.access", return_value=False):
+        assert file_problem(temp_h5_file).endswith("permission denied")
+
+
+def test_file_problem_locked(temp_h5_file):
+    """A file locked by another writer gets the locking hint."""
+    from h5forest.h5_forest import file_problem
+
+    error = OSError("Unable to open file (unable to lock file, errno = 35)")
+    with patch("h5forest.h5_forest.h5py.File", side_effect=error):
+        assert "HDF5_USE_FILE_LOCKING=FALSE" in file_problem(temp_h5_file)
+
+
+def test_file_problem_truncated(tmp_path, temp_h5_file):
+    """A damaged HDF5 file reports HDF5's own reason."""
+    from h5forest.h5_forest import file_problem
+
+    path = tmp_path / "cut.h5"
+    data = open(temp_h5_file, "rb").read()
+    path.write_bytes(data[: len(data) // 2])
+    assert "cannot open" in file_problem(str(path))
+
+
 def test_file_problem_none_for_a_good_file(temp_h5_file):
     """A readable HDF5 file has no problem."""
     from h5forest.h5_forest import file_problem
