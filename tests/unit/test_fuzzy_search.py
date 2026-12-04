@@ -126,6 +126,21 @@ class TestSearchPaths:
         # Should have at least one match
         assert len(results) >= 1
 
+    def test_spaces_separate_terms(self):
+        """Each space separated term must match, in any order."""
+        paths = [
+            "00/010_z005p000/Galaxy/R200",
+            "00/010_z005p000/Galaxy/Mstar",
+            "00/000_z015p000/Galaxy/R200",
+        ]
+        for query in ("z005 R200", "R200 z005", "  z005   R200 "):
+            results = search_paths(query, paths, limit=10)
+            assert [path for path, _ in results] == [paths[0]], query
+
+    def test_whitespace_only_query(self):
+        """A query of only spaces returns no results."""
+        assert search_paths("   ", ["Group1/Data"], limit=10) == []
+
 
 class TestTreeFiltering:
     """Test tree filtering functionality."""
