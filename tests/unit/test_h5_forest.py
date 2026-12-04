@@ -1764,6 +1764,23 @@ class TestBackgroundChildLoading:
         assert len(app.tree.root.children) == 30  # attached for restore
 
 
+def test_plotting_config_warnings_are_shown_in_message_box(temp_h5_file):
+    """Warnings from validating plotting options reach the user too."""
+    import warnings
+
+    from h5forest.config import ConfigManager
+    from h5forest.h5_forest import H5Forest
+
+    def warn_backend(self):
+        warnings.warn("bad plotting backend")
+        return "terminal"
+
+    with patch.object(ConfigManager, "get_plotting_backend", warn_backend):
+        app = H5Forest(temp_h5_file)
+
+    assert "bad plotting backend" in app.mini_buffer_content.text
+
+
 def test_config_warnings_are_shown_in_message_box(temp_h5_file):
     """Warnings from loading the config appear in the mini buffer."""
     import warnings

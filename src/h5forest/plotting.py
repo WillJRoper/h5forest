@@ -450,7 +450,23 @@ class Plotter:
         def save_callback():
             """Get the filepath and save the plot."""
             # Strip the user input
-            out_path = os.path.expanduser(H5Forest().user_input.strip())
+            typed = H5Forest().user_input.strip()
+            out_path = os.path.expanduser(typed)
+
+            # Without a file name (e.g. the pre-filled directory) Matplotlib
+            # would write a hidden ".png", so ask again
+            stem, ext = os.path.splitext(os.path.basename(out_path))
+            if not stem or (stem.startswith(".") and not ext):
+                H5Forest().input(
+                    "Enter a file name, e.g. plot.png: ",
+                    save_callback,
+                    mini_buffer_text=typed,
+                )
+                return
+
+            # Matplotlib adds its default format to a name with no extension
+            if not ext:
+                out_path += ".png"
 
             self.fig.savefig(
                 out_path,
@@ -458,7 +474,7 @@ class Plotter:
                 bbox_inches=self.save_config["bbox_inches"],
             )
 
-            H5Forest().print("Plot saved!")
+            H5Forest().print(f"Plot saved to {out_path}")
             H5Forest().default_focus()
             H5Forest().return_to_normal_mode()
 

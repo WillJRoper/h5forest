@@ -76,6 +76,41 @@ class TestConfigManagerSingleton:
         assert config2._config["test"] == "value"
 
 
+@pytest.mark.parametrize(
+    "section, option, value",
+    [
+        ("scatter", "marker", "zz"),
+        ("scatter", "line_style", "foo"),
+        ("scatter", "color", "nope"),
+        ("figure", "face_color", "nope"),
+        ("density", "colormap", "nope"),
+        ("save", "bbox_inches", "foo"),
+        ("save", "dpi", 100000),
+    ],
+)
+def test_matplotlib_values_are_checked(section, option, value):
+    """Values Matplotlib would reject are invalid, not passed through."""
+    assert not ConfigManager._is_plotting_value_valid(section, option, value)
+
+
+@pytest.mark.parametrize(
+    "section, option, value",
+    [
+        ("scatter", "marker", "."),
+        ("scatter", "line_style", "none"),
+        ("scatter", "line_style", "--"),
+        ("scatter", "color", "r"),
+        ("histogram", "color", "#ff000080"),
+        ("density", "colormap", "viridis"),
+        ("save", "bbox_inches", "tight"),
+        ("save", "dpi", 300),
+    ],
+)
+def test_matplotlib_values_that_are_fine(section, option, value):
+    """Ordinary Matplotlib values pass."""
+    assert ConfigManager._is_plotting_value_valid(section, option, value)
+
+
 class TestConfigFileCreation:
     """Test config file creation and default values."""
 
