@@ -162,7 +162,8 @@ Tests run automatically on:
 
 The CI workflow:
 
-- Tests against Python 3.10, 3.11, 3.12, 3.13, 3.14
+- Tests against Python 3.10, 3.11, 3.12, 3.13, 3.14 on Ubuntu, and the
+  newest Python on macOS and Windows
 - Runs linting checks with ruff
 - Executes full test suite
 - Generates coverage reports
