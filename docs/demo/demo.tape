@@ -1,26 +1,33 @@
-# Records docs/assets/demo.gif. From the repository root run:
-#   vhs docs/demo/demo.tape
-# Then shrink it with: gifsicle -O3 --colors 16 -b docs/assets/demo.gif
-# Needs vhs (https://github.com/charmbracelet/vhs), h5forest on PATH and
-# the FLARES catalogue test.hdf5 in the repository root.
-# Record from a tagged release so the welcome line shows a clean version:
+# Records the README demo. From the repository root, using a tagged release
+# so the welcome line shows a clean version:
 #   python -m venv /tmp/rel && /tmp/rel/bin/pip install h5forest==X.Y.Z
 #   PATH="/tmp/rel/bin:$PATH" vhs docs/demo/demo.tape
+#   docs/demo/composite.sh /tmp/h5forest-demo.gif wallpaper.jpg \
+#       docs/assets/demo.gif
+# Needs vhs (https://github.com/charmbracelet/vhs), ffmpeg, gifsicle, the
+# Hack Nerd Font Mono font and the FLARES catalogue test.hdf5 in the
+# repository root. The current GIF uses the Hubble Ultra Deep Field
+# (NASA, ESA, S. Beckwith (STScI) and the HUDF Team) as the wallpaper.
 
-Output docs/assets/demo.gif
+Output "/tmp/h5forest-demo.gif"
 
 Set Shell bash
-Set FontSize 13
-Set Width 1280
-Set Height 760
-Set Padding 20
+Set FontFamily "Hack Nerd Font Mono"
+Set FontSize 12
+Set Width 1600
+Set Height 960
+Set Padding 16
 Set Framerate 20
 Set TypingSpeed 60ms
 Set Theme "Catppuccin Mocha"
 
-# Fresh default config (no vim mode), but reuse matplotlib's font cache
+# Fresh default config (no vim mode) with filled histogram bars, reusing
+# matplotlib's font cache
 Hide
 Type 'export PYENV_ROOT="${PYENV_ROOT:-$HOME/.pyenv}" MPLCONFIGDIR="$(python -c "import matplotlib; print(matplotlib.get_cachedir())")" HOME="$(mktemp -d)"'
+Enter
+Sleep 2s
+Type "mkdir -p $HOME/.h5forest && echo 'plotting: {histogram: {terminal_outline: false}}' > $HOME/.h5forest/config.yaml"
 Enter
 Type "clear"
 Enter
@@ -91,7 +98,7 @@ Sleep 400ms
 Type "s"
 Sleep 300ms
 Type "z005p000/Galaxy/R200"
-Wait+Screen@15s /SFR_aperture/
+Wait+Screen@15s /200Myr/
 Sleep 600ms
 Enter
 Sleep 400ms
@@ -104,10 +111,6 @@ Sleep 400ms
 Type "e"
 Sleep 400ms
 Down@120ms 3
-Sleep 250ms
-Enter
-Sleep 300ms
-Down
 Sleep 250ms
 Enter
 Sleep 500ms

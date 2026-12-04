@@ -75,19 +75,26 @@ def search_paths(query, paths, limit=20):
             List of tuples (path, score) sorted by score descending.
             Returns empty list if query is empty.
     """
-    if not query or not paths:
+    # Whitespace separates terms, as in fzf, so "z005 R200" works
+    terms = query.split()
+    if not terms or not paths:
         return []
 
-    # Keep only paths containing every query character in order before
+    # Keep only paths containing every term's characters in order before
     # scoring, otherwise near-misses can crowd real matches out of the limit
     # Each "[^c]*c" step jumps straight to the next occurrence of c, so there
     # is only one way to match and no backtracking (a lazy ".*?" pattern
     # took seconds on names with many repeated characters, e.g. "000000")
-    in_order = re.compile(
-        "".join(f"[^{re.escape(c)}]*{re.escape(c)}" for c in query),
-        re.IGNORECASE,
-    )
-    candidates = [path for path in paths if in_order.match(path)]
+    in_order = [
+        re.compile(
+            "".join(f"[^{re.escape(c)}]*{re.escape(c)}" for c in term),
+            re.IGNORECASE,
+        )
+        for term in terms
+    ]
+    candidates = [
+        path for path in paths if all(rx.match(path) for rx in in_order)
+    ]
 
     # Rank the candidates with RapidFuzz's default scorer, case-insensitive
     results = process.extract(
