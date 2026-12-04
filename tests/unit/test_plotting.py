@@ -3392,3 +3392,32 @@ def test_complex_data_is_not_numeric():
 
     assert not _is_numeric(np.dtype("c16"))
     assert _is_numeric(np.dtype("f4"))
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        np.arange(1000, dtype=np.int16) * 60 - 30000,
+        np.arange(100, dtype=np.uint32),
+        np.array([True, False, True]),
+    ],
+)
+def test_fraction_handles_integer_and_bool_data(values):
+    """Placement is done in floats, so small types cannot wrap."""
+    from h5forest.plotting import _fraction
+
+    expected = (values.astype(float) - values.min()) / np.ptp(
+        values.astype(float)
+    )
+    np.testing.assert_allclose(_fraction(values, "linear"), expected)
+    np.testing.assert_allclose(
+        _fraction(values, "linear", flip=True), 1 - expected
+    )
+
+
+def test_bin_edges_for_float16_with_a_wide_range():
+    """The edge spacing must not overflow float16."""
+    from h5forest.plotting import _bin_edges
+
+    edges = _bin_edges(np.float16(-60000), np.float16(60000), 10, "linear")
+    assert np.all(np.diff(edges) > 0)

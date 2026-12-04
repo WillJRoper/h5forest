@@ -466,7 +466,10 @@ def parse_index(text, shape):
         text = f"{legacy[1]}:{legacy[2]}"
     text = text.strip()
     if text.startswith("[") and text.endswith("]"):
-        text = text[1:-1]
+        text = text[1:-1].strip()
+    # A scalar dataset has nothing to index, so nothing selects its value
+    if not shape and not text:
+        return ()
     parts = [part.strip() for part in text.split(",")]
     if len(parts) > len(shape):
         raise ValueError(
@@ -476,9 +479,13 @@ def parse_index(text, shape):
     def to_int(bit):
         """Parse one index, with a readable error if it is not an integer."""
         try:
-            return int(bit)
+            value = int(bit)
         except ValueError:
             raise ValueError(f"'{bit}' is not an integer") from None
+        # HDF5 selections are 64 bit
+        if not -(2**63) <= value < 2**63:
+            raise ValueError(f"{bit} is too large")
+        return value
 
     index = []
     for part, dim in zip(parts, shape):

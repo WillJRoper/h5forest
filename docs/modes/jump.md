@@ -102,7 +102,7 @@ Usage:
 4. Cursor moves to next item containing "coord" in its name
 
 !!! note "Search Scope"
-Search only covers currently loaded tree items. If groups are collapsed, their children won't be searched. If you want to search within collapsed groups, use the Search Mode (**`s`**) instead (see [Search Mode](search.md)).
+    Search only covers currently loaded tree items. If groups are collapsed, their children won't be searched. If you want to search within collapsed groups, use the Search Mode (**`s`**) instead (see [Search Mode](search.md)).
 
 ### Jump History
 

@@ -74,7 +74,6 @@ Traditional HDF5 tools work well for quick inspections, but `h5forest` excels wh
 
 - **Contribute:** See our [Contributing Guide](contributing.md) for development setup and guidelines
 - **Report Issues:** Submit bug reports and feature requests on [GitHub Issues](https://github.com/WillJRoper/h5forest/issues)
-- **Discussions:** Join conversations on [GitHub Discussions](https://github.com/WillJRoper/h5forest/discussions)
 - **Source Code:** Fork and star the project on [GitHub](https://github.com/WillJRoper/h5forest)
 
 ## License

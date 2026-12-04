@@ -138,6 +138,12 @@ def accept_search_results(event):
     # Access the application instance
     app = H5Forest()
 
+    # Filter on what is typed now: fast typing or a paste can press Enter
+    # before the debounced search has caught up
+    if app.search_timer is not None:
+        app.search_timer.cancel()
+    app._update_search_display(app.tree.filter_tree(app.search_content.text))
+
     # Accepting an empty result would leave a tree with no rows to act on,
     # so treat it as a cancel instead
     if not app.tree.nodes_by_row:

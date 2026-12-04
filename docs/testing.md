@@ -35,6 +35,9 @@ tests/
     └── test_basic_functionality.py  # Infrastructure tests
 ```
 
+The `.h5` fixture files are not kept in the repository; run
+`python tests/fixtures/create_fixtures.py` to create them.
+
 ## Running Tests
 
 ### Basic Commands

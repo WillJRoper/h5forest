@@ -150,9 +150,12 @@ keeps the default markers-only rendering. The `density` options style the
 [Plotting Mode](modes/plotting.md#density-maps); `colormap` accepts any
 `matplotlib` colormap name, such as `viridis` or `magma`.
 
-h5forest validates plotting option types and ranges when it starts. Invalid
-values produce a warning and fall back to the packaged default; matplotlib
-performs final validation of color, marker, and linestyle names.
+h5forest checks every plotting option when it starts, including that colors,
+markers, line styles, colormaps and style names are ones `matplotlib`
+accepts. Invalid values produce a warning and fall back to the packaged
+default. Numbers must be finite, and some have limits: `histogram.bins` is 1
+to 10,000, `density.bins` is 1 to 2,000, `save.dpi` is at most 1200 and
+`save.bbox_inches` is `tight` or `null`.
 
 #### Image plots (kitty)
 

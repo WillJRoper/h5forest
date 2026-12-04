@@ -478,6 +478,7 @@ class TestTreeAttributeSearch:
             dset.attrs["Units"] = b"Msun"
             dset.attrs["Big"] = np.arange(1000)
             f.create_dataset("Data/Plain", data=np.arange(3))
+            f.attrs["BoxSize"] = 100.0
         tree = Tree(str(path))
         tree.get_tree_text()
         tree.get_all_paths()
@@ -493,6 +494,11 @@ class TestTreeAttributeSearch:
         """@name matches every object carrying that attribute."""
         attr_tree.filter_tree("@redshft")
         assert self._matched_names(attr_tree) == {"Snap1", "Snap2"}
+
+    def test_root_attributes_are_searched(self, attr_tree):
+        """@name finds attributes on the file's root group too."""
+        attr_tree.filter_tree("@BoxSize")
+        assert attr_tree.filtered_node_rows == [0]
 
     def test_attribute_value_match(self, attr_tree):
         """@name=value also matches on the value's text."""

@@ -10,6 +10,7 @@ Example Usage:
 
 import argparse
 import os
+import sys
 import threading
 import warnings
 
@@ -350,7 +351,9 @@ class H5Forest:
 
         # Surface config problems where the user will actually see them
         if config_warnings:
-            self.print("\n".join(str(w.message) for w in config_warnings))
+            self.print(
+                "\n".join(str(w.message).strip() for w in config_warnings)
+            )
 
         # Update everything to start in a good state
         self.update_hotkeys_panel()
@@ -795,18 +798,20 @@ class H5Forest:
             self.attributes_content.text = node.get_attr_text()
 
         except IndexError:
-            # Past the last row: move to its start (or 0 if a search left
-            # the tree empty)
             height = self.tree.height
-            self.set_cursor_position(
-                self.tree.tree_text,
-                new_cursor_pos=self.tree.length
-                - len(self.tree.tree_text_split[height - 1])
-                if height
-                else 0,
-            )
-            self.metadata_content.text = ""
-            self.attributes_content.text = ""
+            if height:
+                # Past the last row: move to its start, which calls back here
+                # to show that node
+                lines = self.tree.tree_text_split[: height - 1]
+                self.set_cursor_position(
+                    self.tree.tree_text,
+                    new_cursor_pos=sum(len(line) + 1 for line in lines),
+                )
+            else:
+                # A search left the tree empty
+                self.set_cursor_position(self.tree.tree_text, new_cursor_pos=0)
+                self.metadata_content.text = ""
+                self.attributes_content.text = ""
 
         get_app().invalidate()
 
@@ -901,10 +906,9 @@ class H5Forest:
         self.mini_buffer = ConditionalContainer(
             Frame(
                 self.mini_buffer_content,
-                # Grow for multi-line messages, but never take over the screen
-                height=lambda: min(
-                    12, self.mini_buffer_content.text.count("\n") + 3
-                ),
+                # Grow for multi-line (and wrapped) messages, but never take
+                # over the screen
+                height=lambda: min(12, self._message_lines() + 2),
             ),
             filter=Condition(lambda: len(self.mini_buffer_content.text) > 0),
         )
@@ -1053,6 +1057,14 @@ class H5Forest:
             )
         )
 
+    def _message_lines(self):
+        """Return how many screen lines the message box text wraps to."""
+        width = max(1, get_window_size()[1] - 2)  # inside the frame border
+        return sum(
+            max(1, -(-len(line) // width))
+            for line in self.mini_buffer_content.text.split("\n")
+        )
+
     def print(self, *args):
         """Print a single line to the mini buffer.
 
@@ -1073,6 +1085,10 @@ class H5Forest:
         than overwriting what they typed.
         """
         if self.app.layout.has_focus(self.mini_buffer_content):
+            # Keep every held message, e.g. a result that finished while the
+            # user typed and then the prompt's own reply
+            if self._pending_message is not None:
+                text = f"{self._pending_message}\n{text}"
             self._pending_message = text
             return
         self.mini_buffer_content.text = text
@@ -1393,6 +1409,9 @@ def file_problem(path):
         return f"{path}: no such file"
     if os.path.isdir(path):
         return f"{path}: is a directory"
+    if not os.path.isfile(path):
+        # e.g. a pipe from <(zcat f.h5.gz), which HDF5 cannot seek in
+        return f"{path}: not a regular file"
     if not os.access(path, os.R_OK):
         return f"{path}: permission denied"
     try:
@@ -1442,6 +1461,8 @@ def main():
     problem = file_problem(args.filepath)
     if problem:
         parser.exit(1, f"h5forest: error: {problem}\n")
+    if not sys.stdin.isatty():
+        parser.exit(1, "h5forest: error: needs to run in a terminal\n")
 
     # Set up the app
     app = H5Forest(args.filepath, use_default_config=args.use_default_config)

@@ -1,6 +1,5 @@
 """Tests for h5forest.errors module."""
 
-import sys
 from unittest.mock import Mock, patch
 
 import pytest
@@ -170,51 +169,35 @@ class TestErrorHandler:
             mock_forest.print.assert_called_once()
             assert result is None
 
-    def test_handle_plugins_convert_without_hdf5plugin(self):
-        """Test that handle_plugins properly converts OSErrors."""
+    @pytest.mark.parametrize(
+        "installed, hint",
+        [(False, "pip install h5forest[hdf5plugin]"), (True, "plugin path")],
+    )
+    def test_handle_plugins_missing_filter(self, installed, hint):
+        """A missing filter suggests hdf5plugin, or the plugin path."""
 
         @handle_plugins
         def test_function():
-            raise OSError("test")
-
-        # handle_plugins check if hdf5plugin exists using
-        # importlib.util.find_spec. find_spec first checks in sys.modules,
-        # and returns the __spec__ of the module. If we just set it to False,
-        # Then it looks like the module is unavailable.
-        # Note that we can't set it to None,
-        # otherwise find_spec will throw a ValueError
-        mock_hdf5plugin = Mock()
-        mock_hdf5plugin.__spec__ = False
-        sys.modules["hdf5plugin"] = mock_hdf5plugin
-
-        try:
-            test_function()
-        except PluginError as e:
-            assert e.args == (
-                "Cannot open dataset, try `pip install h5forest[hdf5plugin]`. "
-                "HDF5 plugins may be missing or in a non-standard location.",
+            raise OSError(
+                "Can't read data (can't open directory (lib/plugin))"
             )
 
-    def test_handle_plugins_convert_with_hdf5plugin(self):
-        """Test that handle_plugins properly converts OSErrors."""
+        with (
+            patch("h5forest.errors.find_spec", return_value=installed),
+            pytest.raises(PluginError, match="compression filter") as info,
+        ):
+            test_function()
+        assert hint in str(info.value)
+
+    def test_handle_plugins_other_read_errors(self):
+        """Other HDF5 read errors are not blamed on a missing plugin."""
 
         @handle_plugins
         def test_function():
-            raise OSError("test")
+            raise OSError("no appropriate function for conversion path")
 
-        # handle_plugins check if hdf5plugin exists using
-        # importlib.util.find_spec. find_spec first checks in sys.modules,
-        # and returns the __spec__ of the module. If we just set it to True,
-        # Then it looks like the module is available.
-        # Note that hdf5plugin is never actually imported, so this works fine.
-        mock_hdf5plugin = Mock()
-        mock_hdf5plugin.__spec__ = True
-        sys.modules["hdf5plugin"] = mock_hdf5plugin
-
-        try:
+        with pytest.raises(ValueError, match="conversion path"):
             test_function()
-        except OSError as e:
-            assert e.args == ("test",)
 
     def test_handle_plugins_untouched(self):
         """Test that handle_plugins leaves non-OSError exceptions"""

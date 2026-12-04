@@ -26,6 +26,7 @@ Dependencies
 from __future__ import annotations
 
 import copy
+import math
 import warnings
 from importlib import resources as importlib_resources
 from pathlib import Path
@@ -37,6 +38,11 @@ from ruamel.yaml import YAML
 from h5forest import __version__
 from h5forest.errors import error_handler
 from h5forest.styles import make_style
+
+# Bin count caps: the density map holds bins x bins counts and the terminal
+# histogram draws every bar, so huge counts would eat memory or freeze the UI
+MAX_HIST_BINS = 10_000
+MAX_DENSITY_BINS = 2_000
 
 
 class ConfigManager:
@@ -147,6 +153,46 @@ class ConfigManager:
         with self._config_path.open("w", encoding="utf-8") as f:
             self._yaml.dump(tmpl, f)
 
+    def _read_user_config(self) -> Any:
+        """Return the user's config document, creating or replacing it.
+
+        A file that does not parse is moved to ``config.yaml.bak`` (keeping
+        any earlier backup) and replaced with the defaults, with a warning.
+
+        Raises:
+            OSError: If the file or its directory cannot be read or written.
+        """
+        if not self._config_path.exists():
+            self._create_default_config()
+        try:
+            with self._config_path.open("r", encoding="utf-8") as f:
+                user_doc = self._yaml.load(f) or {}
+            if not isinstance(user_doc, dict):
+                raise ValueError(
+                    "the top level must be a mapping of sections, not "
+                    f"{type(user_doc).__name__}"
+                )
+            return user_doc
+        except OSError:
+            # Unreadable is not broken: never replace the user's file
+            raise
+        except Exception as exc:
+            # Keep the user's broken file so their edits are not lost, without
+            # overwriting a backup kept from an earlier failure
+            backup = self._config_path.with_suffix(".yaml.bak")
+            n = 1
+            while backup.exists():
+                backup = self._config_path.with_suffix(f".yaml.bak.{n}")
+                n += 1
+            self._config_path.replace(backup)
+            warnings.warn(
+                f"Failed to read config at '{self._config_path}': {exc}. "
+                f"Moved it to '{backup}' and using default configuration."
+            )
+            self._create_default_config()
+            with self._config_path.open("r", encoding="utf-8") as f:
+                return self._yaml.load(f) or {}
+
     def _load_config(self) -> None:
         """Load configuration from disk, creating or migrating as needed.
 
@@ -168,14 +214,15 @@ class ConfigManager:
         Raises:
             OSError: If reading or writing the config file fails.
         """
-        # The user's config file exists right? If it cannot be created (e.g.
-        # a read-only home) carry on with the defaults
-        if not self._use_default and not self._config_path.exists():
+        # Read (creating if needed) the user's config. If the file or its
+        # directory cannot be used (e.g. a read-only or unreadable home) carry
+        # on with the defaults, leaving the user's file alone
+        if not self._use_default:
             try:
-                self._create_default_config()
+                user_doc = self._read_user_config()
             except OSError as exc:
                 warnings.warn(
-                    f"Cannot create config at '{self._config_path}': {exc}. "
+                    f"Cannot use config at '{self._config_path}': {exc}. "
                     "Using default configuration."
                 )
                 self._use_default = True
@@ -188,32 +235,6 @@ class ConfigManager:
             self._config = self._to_plain(default_doc)
             self._defaults_plain = self._to_plain(default_doc)
             return
-
-        # Load user config, recreating on parse errors.
-        try:
-            with self._config_path.open("r", encoding="utf-8") as f:
-                user_doc = self._yaml.load(f) or {}
-            if not isinstance(user_doc, dict):
-                raise ValueError(
-                    "the top level must be a mapping of sections, not "
-                    f"{type(user_doc).__name__}"
-                )
-        except Exception as exc:
-            # Keep the user's broken file so their edits are not lost, without
-            # overwriting a backup kept from an earlier failure
-            backup = self._config_path.with_suffix(".yaml.bak")
-            n = 1
-            while backup.exists():
-                backup = self._config_path.with_suffix(f".yaml.bak.{n}")
-                n += 1
-            self._config_path.replace(backup)
-            warnings.warn(
-                f"Failed to read config at '{self._config_path}': {exc}. "
-                f"Moved it to '{backup}' and using default configuration."
-            )
-            self._create_default_config()
-            with self._config_path.open("r", encoding="utf-8") as f:
-                user_doc = self._yaml.load(f) or {}
 
         # Load default template.
         default_doc = self._load_default_template()
@@ -535,7 +556,11 @@ class ConfigManager:
         technically pass a normal numeric check, but it is almost certainly a
         typo in a YAML file and should fall back to the documented default.
         """
-        return isinstance(value, (int, float)) and not isinstance(value, bool)
+        return (
+            isinstance(value, (int, float))
+            and not isinstance(value, bool)
+            and math.isfinite(value)
+        )
 
     @classmethod
     def _is_plotting_value_valid(
@@ -657,10 +682,13 @@ class ConfigManager:
         # Bin counts must be a real positive integer. The explicit bool
         # check matters because ``isinstance(True, int)`` is true in Python.
         if key in {("histogram", "bins"), ("density", "bins")}:
+            limit = (
+                MAX_HIST_BINS if section == "histogram" else MAX_DENSITY_BINS
+            )
             return (
                 isinstance(value, int)
                 and not isinstance(value, bool)
-                and value > 0
+                and 0 < value <= limit
             )
 
         # These are the histogram renderers supported by the Plotter. Keeping

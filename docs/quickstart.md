@@ -64,7 +64,7 @@ When Vim mode is enabled:
 - Arrow keys continue to work alongside Vim keys
 
 !!! note "Reserved Keys in Vim Mode"
-When Vim mode is enabled, the keys `h`, `j`, `k`, `l`, `g` and `G` are reserved for navigation and cannot be remapped to other functions.
+    When Vim mode is enabled, the keys `h`, `j`, `k`, `l`, `g` and `G` are reserved for navigation and cannot be remapped to other functions.
 
 ### Customizing Key Bindings
 
@@ -104,12 +104,12 @@ Let's walk through a typical workflow:
 ```
 ▼ my_simulation.h5
   ▼ PartType0
-    ▶ Coordinates
-    ▶ Masses
-    ▶ Velocities
+      Coordinates
+      Masses
+      Velocities
   ▼ PartType1
-    ▶ Coordinates
-    ▶ Masses
+      Coordinates
+      Masses
 ```
 
 Use arrow keys to move between items. Groups (folders) have triangular arrows, datasets (files) don't.
@@ -197,7 +197,7 @@ Press **`q`** or **`Esc`** to exit any mode and return to Normal Mode, and **`?`
 ## Tips for Success
 
 !!! tip "Vim Users"
-If you're familiar with Vim, you'll feel right at home with the modal interface. Enable [Vim mode](#enabling-vim-motions) to use `hjkl` navigation keys!
+    If you're familiar with Vim, you'll feel right at home with the modal interface. Enable [Vim mode](#enabling-vim-motions) to use `hjkl` navigation keys!
 
 !!! warning "Terminal Compatibility"
-For the best experience, use a modern terminal emulator with Unicode and 256-color support.
+    For the best experience, use a modern terminal emulator with Unicode and 256-color support.

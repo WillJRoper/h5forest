@@ -258,3 +258,20 @@ def test_empty_dataset_is_refused(tmp_path):
     app, prompts = _export(_nodes(str(path))["e"], "")
     assert not prompts
     assert _message(app) == "/e is empty (it has no dataspace)"
+
+
+def test_export_to_upper_case_npy_writes_that_file(tmp_path):
+    """np.save would add .npy to a name ending .NPY."""
+    node = _nodes(_file(tmp_path))["line"]
+    out = tmp_path / "UP.NPY"
+    _export(node, "", str(out))
+    assert out.exists()
+    assert not (tmp_path / "UP.NPY.npy").exists()
+
+
+def test_export_write_errors_are_reported(tmp_path):
+    """A missing folder gives a clean error and leaves Dataset mode."""
+    node = _nodes(_file(tmp_path))["line"]
+    app, _ = _export(node, "", str(tmp_path / "missing" / "out.csv"))
+    assert _message(app).startswith("Error: cannot write")
+    app.return_to_normal_mode.assert_called()

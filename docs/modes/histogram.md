@@ -126,7 +126,8 @@ N                             Mstar / 1e10 Msun
 **Save Histogram** (**`H`**)
 
 - Computes histogram as above
-- Prompts for filename
+- Prompts for a file path, starting from the current directory; if no file name is given it asks again
+- A name with no extension is saved as PNG (`.png` is added)
 - Saves histogram to file (using whatever format specified by filename extension, e.g., PNG, PDF)
 - Drawn with `matplotlib` straight to the file, without opening a window
 
@@ -182,7 +183,8 @@ between `linear` and `log` in place, other rows prompt for a new value.
 
 **Data Range Validation**
 
-- **Data range not yet computed**: Drawing the histogram needs the data range. If you see "data range not yet computed", ensure you've selected a dataset with **`Enter`**. You may need to wait for the background computation to complete for large datasets.
+- **Data range not finite**: Data containing infinities cannot be binned. An empty or all-NaN dataset has no range either.
+- **Invalid nbins**: `nbins` must be a whole number from 1 to 10,000.
 
 **Logarithmic Scale Errors**
 
@@ -194,16 +196,16 @@ between `linear` and `log` in place, other rows prompt for a new value.
 ## Tips
 
 !!! tip "Two Variables"
-To see how two datasets are distributed against each other, draw a 2D
-density map with **`D`** in [Plotting Mode](plotting.md#density-maps).
+    To see how two datasets are distributed against each other, draw a 2D
+    density map with **`D`** in [Plotting Mode](plotting.md#density-maps).
 
 !!! tip "Start Simple"
-Begin with default histogram settings, then refine the configuration in the histogram pane (**`e`**, then **`Enter`** on a row).
+    Begin with default histogram settings, then refine the configuration in the histogram pane (**`e`**, then **`Enter`** on a row).
 
 !!! tip "Bin Count Guidelines"
-For most datasets, the default of 50 bins works well. Edit the `nbins` row to adjust:
-increase bins for more detail or decrease them for smoother curves. The
-persistent default can be changed with `plotting.histogram.bins`.
+    For most datasets, the default of 50 bins works well. Edit the `nbins` row to adjust:
+    increase bins for more detail or decrease them for smoother curves. The
+    persistent default can be changed with `plotting.histogram.bins`.
 
 !!! warning "Log Scale Constraints"
-Logarithmic scales require strictly positive values. The system will prevent you from using log scales with negative or zero data and display a clear error message.
+    Logarithmic scales require strictly positive values. The system will prevent you from using log scales with negative or zero data and display a clear error message.

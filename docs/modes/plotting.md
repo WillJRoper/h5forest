@@ -187,9 +187,8 @@ drawn, with an error giving the offending minimum value.
 
 **Data Range Validation**
 
-- Drawing the plot needs the data ranges to be computed first
-- If you see "data range not yet computed", ensure you've selected datasets with **`x`** and **`y`**
-- The system automatically waits for data range computation to finish, preventing race conditions
+- Drawing the plot needs the data ranges, which are worked out in the background once you select datasets with **`x`** and **`y`**; plotting waits for them to finish
+- Density maps need finite data, and `density bins` must be a whole number from 1 to 2,000
 
 **Logarithmic Scale Errors**
 
@@ -200,11 +199,11 @@ drawn, with an error giving the offending minimum value.
 ## Tips
 
 !!! tip "Weighted Histograms"
-To histogram one dataset weighted by another, use **`w`** in
-[Histogram Mode](histogram.md#weighted-histograms).
+    To histogram one dataset weighted by another, use **`w`** in
+    [Histogram Mode](histogram.md#weighted-histograms).
 
 !!! tip "Start Simple"
-Begin with basic scatter plots using default settings. Adjust configurations as needed for better visualization.
+    Begin with basic scatter plots using default settings. Adjust configurations as needed for better visualization.
 
 !!! warning "Log Scale Constraints"
-Logarithmic scales require strictly positive values. The system will prevent you from using log scales with negative or zero data and display a clear error message.
+    Logarithmic scales require strictly positive values. The system will prevent you from using log scales with negative or zero data and display a clear error message.
