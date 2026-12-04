@@ -121,7 +121,8 @@ def edit_panel_entry(app, plotter, content):
     def edit_callback():
         """Store the user's new value and return to the panel."""
         app.shift_focus(content)
-        write(app.user_input.strip())
+        # An empty answer keeps the current value rather than blanking it
+        write(app.user_input.strip() or value.strip())
 
     app.input(key, edit_callback)
 

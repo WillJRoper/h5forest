@@ -31,6 +31,12 @@ def error_handler(func):
             # Nested import to avoid circular dependencies
             from h5forest.h5_forest import H5Forest
 
+            # Bad input or data (e.g. zeros on a log axis) is the user's to
+            # fix, so give them the message without our internals
+            if isinstance(e, (ValueError, PluginError)):
+                H5Forest().print(f"Error: {e}")
+                return None
+
             # Get detailed error context
             tb = traceback.extract_tb(e.__traceback__)
 

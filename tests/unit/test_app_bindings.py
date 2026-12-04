@@ -971,7 +971,17 @@ class TestGetModeTitle:
         mock_app.flag_plotting_mode = False
         mock_app.flag_hist_mode = False
         mock_app.flag_search_mode = False
+        mock_app.app.layout.has_focus.return_value = False
 
         bindings = H5KeyBindings(mock_app)
         title = bindings.get_mode_title()
         assert title == "Unknown Mode"
+
+    def test_get_mode_title_prompt_from_normal_mode(self, mock_app):
+        """A prompt opened from Normal mode is titled Input."""
+        # Focusing the prompt turns flag_normal_mode off
+        mock_app.flag_normal_mode = False
+        mock_app.app.layout.has_focus.return_value = True
+
+        bindings = H5KeyBindings(mock_app)
+        assert bindings.get_mode_title() == "Input"
