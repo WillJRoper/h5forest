@@ -1346,3 +1346,13 @@ class TestDynamicLabelLayoutRowCap:
         with patch("h5forest.utils.get_window_size", return_value=(60, 16)):
             container = layout.__pt_container__()
         assert len(container.children) == 6
+
+
+def test_parse_index_scalar_and_huge_numbers():
+    """Scalars take an empty index; out of range numbers are refused."""
+    from h5forest.utils import parse_index
+
+    assert parse_index("", ()) == ()
+    assert parse_index("[]", ()) == ()
+    with pytest.raises(ValueError, match="too large"):
+        parse_index("[::99999999999999999999]", (10,))

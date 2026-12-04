@@ -86,17 +86,22 @@ def handle_plugins(func):
     """
 
     def wrapper(*args, **kwargs):
-        """Call ``func``, turning a missing filter OSError into PluginError."""
-        # If hdf5plugin exists, don't convert any errors.
-        if find_spec("hdf5plugin"):
-            return func(*args, **kwargs)
-
+        """Call ``func``, turning HDF5 read errors into readable ones."""
         try:
             return func(*args, **kwargs)
         except OSError as e:
-            raise PluginError(
-                "Cannot open dataset, try `pip install h5forest[hdf5plugin]`. "
-                "HDF5 plugins may be missing or in a non-standard location."
-            ) from e
+            message = str(e)
+            # Only a missing compression filter is helped by hdf5plugin
+            if "filter" in message.lower() or "plugin" in message.lower():
+                hint = (
+                    "it is not installed in your HDF5 plugin path"
+                    if find_spec("hdf5plugin")
+                    else "try `pip install h5forest[hdf5plugin]`"
+                )
+                raise PluginError(
+                    "Cannot read dataset: it needs an HDF5 compression "
+                    f"filter ({hint})"
+                ) from e
+            raise ValueError(f"Cannot read dataset: {message}") from e
 
     return wrapper

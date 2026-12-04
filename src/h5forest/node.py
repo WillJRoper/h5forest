@@ -92,6 +92,11 @@ except ImportError:
     pass
 
 
+def escape_controls(text):
+    """Return ``text`` with control characters shown as escapes (``\\n``)."""
+    return re.sub(r"[\x00-\x1f\x7f]", lambda m: repr(m.group())[1:-1], text)
+
+
 class Node:
     """
     A class to represent a node in the HDF5 file.
@@ -167,7 +172,11 @@ class Node:
             parent (Node, optional):
                 The parent node. Defaults to None.
         """
-        # Store the name of the node
+        # Store the name of the node. h5py gives names that are not valid
+        # UTF-8 as bytes; show them readably (such nodes can be browsed but
+        # not opened by path)
+        if isinstance(name, bytes):
+            name = name.decode("utf-8", "replace")
         self.name = name
 
         # Store the filepath
@@ -230,15 +239,24 @@ class Node:
         if self.is_dataset:
             self.shape = obj.shape
             self.size = obj.size
-            self.dtype = obj.dtype
-            self.datatype = str(obj.dtype)
             self.compression = obj.compression
             self.compression_opts = obj.compression_opts
             self.chunks = obj.chunks if obj.chunks is not None else obj.shape
             self.is_chunked = obj.chunks is not None
-            self.fillvalue = obj.fillvalue
-            self.nbytes = obj.nbytes
             self.ndim = obj.ndim
+            try:
+                self.dtype = obj.dtype
+                self.datatype = str(obj.dtype)
+                self.fillvalue = obj.fillvalue
+                self.nbytes = obj.nbytes
+            except TypeError:
+                # A type NumPy has no equivalent for (e.g. an HDF5 time):
+                # show the dataset, but as raw bytes nothing can use
+                itemsize = obj.id.get_type().get_size()
+                self.dtype = np.dtype(f"V{itemsize}")
+                self.datatype = "unsupported HDF5 type"
+                self.fillvalue = None
+                self.nbytes = itemsize * (self.size or 0)
         else:
             self.shape = None
             self.size = None
@@ -333,9 +351,7 @@ class Node:
         """
         # Escape control characters: a newline in a name would otherwise
         # add a tree line and shift every row below it off its node
-        name = re.sub(
-            r"[\x00-\x1f\x7f]", lambda m: repr(m.group())[1:-1], self.name
-        )
+        name = escape_controls(self.name)
 
         # Create the tree text
         if self.has_children:
@@ -424,7 +440,7 @@ class Node:
             str:
                 The metadata text for the node.
         """
-        text = f"{self.kind + ':':<20}{self.print_path}\n"
+        text = f"{self.kind + ':':<20}{escape_controls(self.print_path)}\n"
 
         # For a group there isn't much to display
         if self.is_group:

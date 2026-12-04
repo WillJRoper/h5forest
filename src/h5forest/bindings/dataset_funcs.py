@@ -22,7 +22,7 @@ from h5forest.bindings.utils import (
 )
 from h5forest.dataset_prompts import prompt_for_dataset_operation
 from h5forest.errors import error_handler
-from h5forest.node import selection_label
+from h5forest.node import escape_controls, selection_label
 from h5forest.utils import parse_index
 
 
@@ -54,7 +54,7 @@ def show_values(event):
     if len(text) == 0:
         return
 
-    app.value_title.update_title(f"Values: {node.path}")
+    app.value_title.update_title(f"Values: {escape_controls(node.path)}")
 
     # Update the text
     app.values_content.text = text
@@ -104,7 +104,7 @@ def show_values_in_range(event):
         if len(text) == 0:
             return
 
-        app.value_title.update_title(f"Values: {node.path}")
+        app.value_title.update_title(f"Values: {escape_controls(node.path)}")
 
         # Update the text
         app.values_content.text = text
@@ -131,6 +131,9 @@ def close_values(event):
     # Access the application instance
     app = H5Forest()
 
+    # Focus must not stay on the pane being hidden
+    if app.app.layout.has_focus(app.values_content):
+        app.default_focus()
     app.flag_values_visible = False
     app.values_content.text = ""
 
@@ -139,8 +142,12 @@ def close_values(event):
 
 
 def _leave_dataset_mode(app):
-    """Return to normal mode, unless the user already moved on elsewhere."""
-    if app._flag_dataset_mode:
+    """Return to normal mode, unless the user already moved on elsewhere.
+
+    A prompt the user has open (e.g. for another summary) is left alone:
+    leaving the mode would clear its flag and leave it unanswerable.
+    """
+    if app._flag_dataset_mode and not app._prompt_active():
         app.return_to_normal_mode()
 
 
@@ -243,17 +250,24 @@ def _write_selection(app, node, index):
         # EXPORT_LIMIT; move to a worker if big exports feel sluggish
         with h5py.File(node.filepath, "r") as hdf:
             data = hdf[node.path][index]
-        if ext == ".npy":
-            np.save(path, data)
+        try:
+            if ext == ".npy":
+                # Through a file object, or np.save would append ".npy" to
+                # a name ending ".NPY"
+                with open(path, "wb") as f:
+                    np.save(f, data)
+            else:
+                # The default float format would round large integers
+                np.savetxt(
+                    path,
+                    data,
+                    delimiter="," if ext == ".csv" else " ",
+                    fmt="%d" if data.dtype.kind in "biu" else "%.18e",
+                )
+        except OSError as e:
+            app.print(f"Error: cannot write {path}: {e.strerror or e}")
         else:
-            # The default float format would round large integers (e.g. IDs)
-            np.savetxt(
-                path,
-                data,
-                delimiter="," if ext == ".csv" else " ",
-                fmt="%d" if data.dtype.kind in "biu" else "%.18e",
-            )
-        app.print(f"Exported {np.size(data)} values to {path}")
+            app.print(f"Exported {np.size(data)} values to {path}")
     app.return_to_normal_mode()
 
 
