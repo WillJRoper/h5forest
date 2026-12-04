@@ -39,7 +39,7 @@ h5forest uses a modal interface with different modes for different tasks:
 
 - **Normal Mode**: Default navigation and tree exploration
 - **Search Mode**: Fuzzy search to quickly find datasets and groups
-- **Jump Mode**: Quick navigation commands
+- **Goto Mode**: Quick navigation commands
 - **Dataset Mode**: Data analysis and statistics
 - **Window Mode**: Pane sizes and hiding (focus panes with `1`-`5` or `Tab`)
 - **Plotting Mode**: Create scatter plots and density maps from data

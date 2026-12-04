@@ -97,7 +97,7 @@ h5dump -H /path/to/your/file.h5
 
 ### Q: I'm lost in a deep hierarchy - how do I get back to the root?
 
-**A:** `q` (or `Esc`) will always exit the current mode and eventually return you to the root. Furthermore, once in normal mode you can press `r` to restore the TUI to the state it would be if you had just opened the file.
+**A:** `q` (or `Esc`) exits the current mode and returns you to Normal Mode (careful: `q` in Normal Mode quits). From Normal Mode, `g` then `g` jumps to the top of the tree, and `r` restores the TUI to the state it would be in if you had just opened the file.
 
 ### Q: The interface looks cramped, help!
 
@@ -242,7 +242,7 @@ h5forest /path/to/file.h5
 
 **A:** Help resources:
 
-- **Built-in help:** Hotkey display shows current mode's available commands
+- **Built-in help:** Press `?` for a page listing every mode's key bindings; the hotkey display shows the current mode's commands
 - **Documentation:** Complete mode references and examples
 - **GitHub Issues:** Report bugs and request features
 - **Community:** Check existing issues for similar problems
