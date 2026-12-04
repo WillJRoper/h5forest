@@ -11,7 +11,7 @@ from h5forest.errors import PluginError, error_handler, handle_plugins
 # Module-level function for testing error_handler with function context
 def _test_standalone_function():
     """A standalone function (not a method) for testing."""
-    raise ValueError("test error")
+    raise RuntimeError("test error")
 
 
 class TestErrorHandler:
@@ -42,7 +42,8 @@ class TestErrorHandler:
 
             result = test_function()
             assert result is None  # error_handler returns None on exception
-            mock_forest.print.assert_called_once()
+            # Bad input is the user's to fix, so no internals in the message
+            mock_forest.print.assert_called_once_with("Error: test error")
 
     def test_error_handler_with_keyboard_interrupt(self):
         """Test error_handler with KeyboardInterrupt (should re-raise)."""
@@ -111,7 +112,7 @@ class TestErrorHandler:
 
         @error_handler
         def test_function():
-            raise ValueError("test error")
+            raise RuntimeError("test error")
 
         with patch("h5forest.h5_forest.H5Forest") as mock_forest_class:
             with patch("traceback.extract_tb") as mock_extract_tb:

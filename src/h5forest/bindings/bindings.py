@@ -1398,5 +1398,8 @@ class H5KeyBindings:
             return "Histogram Mode"
         elif app.flag_search_mode:
             return "Search Mode"
+        elif app.app.layout.has_focus(app.mini_buffer_content):
+            # A prompt opened from Normal mode clears flag_normal_mode
+            return "Input"
         else:
             return "Unknown Mode"

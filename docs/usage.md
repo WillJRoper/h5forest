@@ -105,7 +105,7 @@ Dataset metadata includes comprehensive information about the data stored at tha
 Dataset:            /simulation/particles/positions
 Shape:              (1000000, 3)
 Datatype:           float64
-Compressed Memory:  22.9 MB
+Memory:             24.0 MB
 Compression:        gzip
 Compression_opts:   9
 Chunks:             (32768, 3)
@@ -115,7 +115,7 @@ Key information:
 
 - **Shape**: Dimensions of the array
 - **Datatype**: Data type (float64, int32, etc.)
-- **Memory**: Actual storage size
+- **Memory**: The uncompressed in-memory size of the data (h5py's `nbytes`), not the size on disk
 - **Compression**: Compression algorithm used
 - **Chunks**: How data is stored internally
 
@@ -143,7 +143,7 @@ Press **`A`** to toggle between normal and expanded attribute view:
 In Dataset Mode (**`d`**):
 
 - **`v`**: View truncated dataset values
-- **`V`**: View specific range (prompts for start:end indices)
+- **`V`**: View a selection (prompts for a numpy-style index)
 
 For small datasets, all values are shown. For large datasets, h5forest shows a sensible subset:
 
@@ -161,10 +161,12 @@ Showing 1000/3000000 elements.
 Use **`V`** to view specific slices. You'll be prompted:
 
 ```
-Enter range (start:end): 100:200
+Enter an index, e.g. [100:200, 0] or [::10]: [100:200]
 ```
 
-This shows elements 100 through 199.
+This shows elements 100 through 199. Any numpy-style index works (brackets
+optional), such as `[100:200, 0]`, `[::1000]` or `[-10:]`; see
+[Dataset Mode](modes/dataset.md#selecting-values) for the full syntax.
 
 ## Statistical Analysis
 
@@ -180,7 +182,7 @@ h5forest can compute statistics efficiently even for very large datasets:
 For large datasets, statistics can be computed in chunks with a progress bar:
 
 ```
-Min/Max ████████████████████████████████ 100%
+Summary ████████████████████████████████ 100%
 ```
 
 For a chunked dataset of at least `configuration.large_dataset_gb` (1 GB by default), `h5forest` asks whether to process it chunk by chunk or load it all at once. Smaller datasets fit comfortably in memory, so they are loaded in one go without asking. Set `large_dataset_gb` to change the threshold, or `configuration.always_chunk: true` to always process chunk by chunk without asking.

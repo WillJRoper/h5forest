@@ -16,6 +16,8 @@ Example usage:
 
 """
 
+import re
+
 import h5py
 import numpy as np
 
@@ -329,14 +331,20 @@ class Node:
             str:
                 A string representing the node for inclusion in the tree text.
         """
+        # Escape control characters: a newline in a name would otherwise
+        # add a tree line and shift every row below it off its node
+        name = re.sub(
+            r"[\x00-\x1f\x7f]", lambda m: repr(m.group())[1:-1], self.name
+        )
+
         # Create the tree text
         if self.has_children:
             out = (
                 f"{'    ' * self.depth}"
-                f"{'▼' if self.is_expanded else '▶'} {self.name}"
+                f"{'▼' if self.is_expanded else '▶'} {name}"
             )
         else:
-            out = f"{'    ' * self.depth}  {self.name}"
+            out = f"{'    ' * self.depth}  {name}"
 
         return out
 
@@ -346,7 +354,8 @@ class Node:
         # show the link itself rather than aborting the expansion half way
         try:
             child = group[key]
-        except (KeyError, OSError):
+        except (KeyError, OSError, RuntimeError):
+            # RuntimeError: a soft link loop ("too many links")
             child = group.get(key, getlink=True)
         return Node(key, child, self.filepath, parent=self)
 
@@ -433,13 +442,13 @@ class Node:
             else:
                 text += f"Datatype:           {self.datatype}\n"
             if self.nbytes < 1000:
-                text += f"Compressed Memory:  {self.nbytes} B\n"
+                text += f"Memory:             {self.nbytes} B\n"
             elif self.nbytes < 10**6:
-                text += f"Compressed Memory:  {self.nbytes / 1000} KB\n"
+                text += f"Memory:             {self.nbytes / 1000} KB\n"
             elif self.nbytes < 10**9:
-                text += f"Compressed Memory:  {self.nbytes / 10**6} MB\n"
+                text += f"Memory:             {self.nbytes / 10**6} MB\n"
             else:
-                text += f"Compressed Memory:  {self.nbytes / 10**9} GB\n"
+                text += f"Memory:             {self.nbytes / 10**9} GB\n"
             text += f"Compression:        {self.compression}\n"
             text += f"Compression_opts:   {self.compression_opts}\n"
             if self.chunks != self.shape:

@@ -6,6 +6,31 @@ import pytest
 from h5forest.node import Node
 
 
+def test_soft_link_loop_shows_as_a_link(tmp_path):
+    """A self referencing soft link does not stop its group opening."""
+    path = tmp_path / "loop.h5"
+    with h5py.File(path, "w") as f:
+        g = f.create_group("a")
+        g["loop"] = h5py.SoftLink("/a/loop")
+        g["zz"] = 1
+    with h5py.File(path, "r") as f:
+        root = Node("loop", f, str(path))
+        node = Node("a", f["a"], str(path), parent=root)
+    node.open_node()
+    assert [c.name for c in node.children] == ["loop", "zz"]
+
+
+def test_control_characters_in_names_stay_on_one_line(tmp_path):
+    """A newline in a name is escaped, keeping one tree line per node."""
+    path = tmp_path / "names.h5"
+    with h5py.File(path, "w") as f:
+        f["b\nc"] = 1
+    with h5py.File(path, "r") as f:
+        root = Node("names", f, str(path))
+        node = Node("b\nc", f["b\nc"], str(path), parent=root)
+    assert node.to_tree_text().strip() == "b\\nc"
+
+
 class TestNodeInitialization:
     """Test Node initialization and basic properties."""
 
@@ -202,7 +227,7 @@ class TestNodeTextGeneration:
             assert "Dataset:" in meta_text
             assert "Shape:" in meta_text
             assert "Datatype:" in meta_text
-            assert "Compressed Memory:" in meta_text
+            assert "Memory:" in meta_text
 
 
 class TestNodeState:

@@ -234,3 +234,27 @@ def test_export_via_key_presses(tmp_path, monkeypatch):
     np.testing.assert_array_equal(np.load(out), GRID)
     assert app.mini_buffer_content.text == f"Exported 12 values to {out}"
     assert app.flag_normal_mode
+
+
+def test_export_csv_keeps_large_integers_exact(tmp_path):
+    """Integers are written as integers, not rounded floats."""
+    path = tmp_path / "ids.h5"
+    ids = np.array([2**63 - 1, -(2**63), 7], dtype="i8")
+    with h5py.File(path, "w") as hdf:
+        hdf["ids"] = ids
+        hdf["big"] = np.array([2**64 - 1], dtype="u8")
+    nodes = _nodes(str(path))
+    for name, values in (("ids", ids), ("big", [2**64 - 1])):
+        out = tmp_path / f"{name}.csv"
+        _export(nodes[name], "", str(out))
+        assert [int(v) for v in out.read_text().split()] == list(values)
+
+
+def test_empty_dataset_is_refused(tmp_path):
+    """A dataset with no dataspace has nothing to export."""
+    path = tmp_path / "empty.h5"
+    with h5py.File(path, "w") as hdf:
+        hdf["e"] = h5py.Empty("f8")
+    app, prompts = _export(_nodes(str(path))["e"], "")
+    assert not prompts
+    assert _message(app) == "/e is empty (it has no dataspace)"

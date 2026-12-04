@@ -10,6 +10,12 @@ The configuration file is automatically created the first time you run `h5forest
 ~/.h5forest/config.yaml
 ```
 
+To ignore your config file for one run (for example to check whether a problem comes from your settings), start `h5forest` with `--use-default-config`:
+
+```bash
+h5forest --use-default-config /path/to/file.h5
+```
+
 When you update `h5forest` to a new version with additional configuration options, your config file will be automatically migrated to include the new options while preserving your custom settings.
 
 ## Configuration File Structure
@@ -21,10 +27,10 @@ The configuration file is organized into sections:
 ```yaml
 # Configuration version - DO NOT EDIT
 # This is used to automatically update your config when h5forest is upgraded
-version: "1.0.0"
+version: "1.2.3" # your installed h5forest version
 ```
 
-**Important:** The version field is managed automatically by h5forest. When you upgrade to a newer version of h5forest with new configuration options, your config file will be automatically migrated. New options will be added while preserving all your custom settings.
+**Important:** The version field is managed automatically by h5forest: it is set to the version of h5forest you have installed. When you upgrade to a newer version of h5forest with new configuration options, your config file will be automatically migrated. New options will be added while preserving all your custom settings.
 
 While editing this will not break anything, it is recommended to leave it unchanged, if it is edited then the code will just assume it is an older version and attempt to migrate it again.
 

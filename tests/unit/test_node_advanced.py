@@ -156,7 +156,7 @@ class TestNodeProperties:
 
             # Check that compression properties can be accessed
             meta_text = node.get_meta_text()
-            assert "Compressed Memory:" in meta_text
+            assert "Memory:" in meta_text
 
 
 class TestNodeStateMutations:

@@ -34,13 +34,13 @@ Goto Mode stays open after each jump, so you can make several in a row (for exam
 
 ### Tree Boundaries
 
-**Jump to Top** (**`t/g`**)
+**Jump to Top** (**`g`**)
 
 - Moves cursor to the root item of the HDF5 file
 - Useful for returning to the beginning after deep exploration
 - Equivalent to pressing Home in many applications
 
-**Jump to Bottom** (**`b/G`**)
+**Jump to Bottom** (**`G`**)
 
 - Moves cursor to the last visible item in the tree
 - Accounts for currently expanded/collapsed state
@@ -70,7 +70,9 @@ Pressing **`p`** moves to `particles/`, pressing **`p`** again moves to `simulat
 
 - Moves to the next item at the same hierarchical level
 - Skips over children of intervening groups
-- Wraps to first sibling if at the last sibling
+- Does not wrap around: on the last sibling it moves on to the next item
+  at a higher level (leaving the parent group), or says
+  "Next Group can't be found" if there is none
 
 Example:
 
@@ -89,7 +91,7 @@ Pressing **`n`** moves from `particles/` to `metadata/`.
 
 - Prompts for text input
 - Moves to the next item whose name contains the specified text
-- Case-insensitive search
+- Case-sensitive search
 - Continues from current position
 
 Usage:

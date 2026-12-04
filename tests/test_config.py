@@ -44,6 +44,17 @@ def mock_home_dir(temp_config_dir):
         yield temp_config_dir.parent
 
 
+@pytest.mark.parametrize("key", ["vim_mode", "always_chunk"])
+@pytest.mark.parametrize("value", ["false", "no", "off", 1])
+def test_non_boolean_switch_uses_default(mock_home_dir, key, value):
+    """Strings like "false" must not switch an option on."""
+    config_path = mock_home_dir / ".h5forest" / "config.yaml"
+    config_path.write_text(yaml.dump({"configuration": {key: value}}))
+    with pytest.warns(UserWarning, match=f"configuration.{key}"):
+        config = ConfigManager()
+    assert config.get(f"configuration.{key}") is False
+
+
 class TestConfigManagerSingleton:
     """Test ConfigManager singleton behavior."""
 

@@ -28,6 +28,21 @@ from h5forest.progress import ProgressBar
 warnings.filterwarnings("ignore")
 
 
+# Bin count caps: the density map holds bins x bins counts and the terminal
+# histogram draws every bar, so huge counts would eat memory or freeze the UI
+MAX_HIST_BINS = 10_000
+MAX_DENSITY_BINS = 2_000
+
+
+def _parse_bins(text, limit, what):
+    """Return ``text`` as a bin count in [1, limit], or raise ValueError."""
+    if not text.isdecimal() or not 1 <= int(text) <= limit:
+        raise ValueError(
+            f"Invalid {what} '{text}': expected an integer from 1 to {limit}"
+        )
+    return int(text)
+
+
 def _index(rows, select):
     """Index ``rows`` of a selection, keeping only its column/field if one."""
     return rows if select is None else (rows, select)
@@ -955,13 +970,15 @@ class ScatterPlotter(Plotter):
 
         # Bin into a density map over the known ranges, adding up each
         # chunk's counts so memory stays bounded however many points
-        nbins = split_text[7].split(": ")[1].strip()
-        if not nbins.isdecimal() or int(nbins) < 1:
-            H5Forest().print(
-                f"Invalid density bins '{nbins}': expected a positive integer"
+        try:
+            nbins = _parse_bins(
+                split_text[7].split(": ")[1].strip(),
+                MAX_DENSITY_BINS,
+                "density bins",
             )
+        except ValueError as e:
+            H5Forest().print(str(e))
             return None
-        nbins = int(nbins)
         if not np.isfinite(
             [self.x_min, self.x_max, self.y_min, self.y_max]
         ).all():
@@ -1326,7 +1343,9 @@ class HistogramPlotter(Plotter):
             split_text = text.split("\n")
 
             # Unpack the number of bins
-            nbins = int(split_text[1].split(": ")[1].strip())
+            nbins = _parse_bins(
+                split_text[1].split(": ")[1].strip(), MAX_HIST_BINS, "nbins"
+            )
 
             # Unpack scales
             x_scale = split_text[3].split(": ")[1].strip()

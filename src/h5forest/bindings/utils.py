@@ -121,7 +121,8 @@ def edit_panel_entry(app, plotter, content):
     def edit_callback():
         """Store the user's new value and return to the panel."""
         app.shift_focus(content)
-        write(app.user_input.strip())
+        # An empty answer keeps the current value rather than blanking it
+        write(app.user_input.strip() or value.strip())
 
     app.input(key, edit_callback)
 
@@ -155,9 +156,21 @@ def select_dataset(app, assign, content, then=None):
     prompt_select(app, node, done)
 
 
+def refuse_non_values(app, node):
+    """Report and return True if ``node`` has no values to work with."""
+    if node.is_group:
+        app.print(f"{node.path} is not a Dataset")
+    elif node.shape is None:
+        app.print(f"{node.path} is empty (it has no dataspace)")
+    else:
+        return False
+    return True
+
+
 def _is_numeric(dtype):
     """Return whether values of ``dtype`` can be used in statistics/plots."""
-    return dtype.kind in "biufc"
+    # Not complex: statistics and plots would need to pick a part
+    return dtype.kind in "biuf"
 
 
 def prompt_select(app, node, done):
