@@ -12,6 +12,8 @@
 
 HDF5 Forest (`h5forest`) is a Text-based User Interface (TUI) for exploring HDF5 files.
 
+![h5forest browsing a FLARES galaxy catalogue: viewing values, a summary, a log-log scatter plot, search and a histogram](https://raw.githubusercontent.com/WillJRoper/h5forest/main/docs/assets/demo.gif)
+
 `h5ls` works, and `h5glance` is a great improvement, so "Why bother?" I hear you ask.
 
 Well, `h5forest` brings interactivity and new functionality not available in its long-standing brethren. `h5forest` includes:
