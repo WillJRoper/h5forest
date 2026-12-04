@@ -8,7 +8,7 @@ h5forest uses a modal interface system inspired by Vim (I use Neovim by the way)
 2. **Search Mode** - Fuzzy search for datasets and groups
 3. **Goto Mode** - Quick navigation commands
 4. **Dataset Mode** - Data analysis and statistics
-5. **Window Mode** - Panel and focus management
+5. **Window Mode** - Panel sizes and hiding (focus panes with `1`-`5` or `Tab`)
 6. **Plotting Mode** - Scatter plot creation
 7. **Histogram Mode** - Histogram generation
 
@@ -20,7 +20,7 @@ From Normal Mode, press the following keys to enter other modes:
 
 | Key     | Mode           | Purpose                        |
 | ------- | -------------- | ------------------------------ |
-| **`s`** | Search Mode    | Fuzzy search (tree focus only) |
+| **`s`** | Search Mode    | Fuzzy search                   |
 | **`g`** | Goto Mode      | Quick navigation               |
 | **`d`** | Dataset Mode   | Data analysis                  |
 | **`w`** | Window Mode    | Window management              |
@@ -55,7 +55,7 @@ These commands work in all modes:
 | **Search**    | `s`       | Find items    | Real-time fuzzy search, filtering |
 | **Goto**      | `g`       | Quick nav     | Fast tree navigation              |
 | **Dataset**   | `d`       | Data analysis | Value inspection, statistics      |
-| **Window**    | `w`       | UI control    | Panel focus, layout               |
+| **Window**    | `w`       | UI control    | Panel sizes, hiding               |
 | **Plotting**  | `p`       | Visualization | Scatter plots                     |
 | **Histogram** | `H`       | Distribution  | Statistical plots                 |
 
