@@ -15,7 +15,11 @@ import h5py
 import numpy as np
 
 from h5forest.bindings.normal_funcs import copy_and_report
-from h5forest.bindings.utils import _is_numeric, prompt_select
+from h5forest.bindings.utils import (
+    _is_numeric,
+    prompt_select,
+    refuse_non_values,
+)
 from h5forest.dataset_prompts import prompt_for_dataset_operation
 from h5forest.errors import error_handler
 from h5forest.node import selection_label
@@ -40,8 +44,7 @@ def show_values(event):
     node = app.tree.get_current_node(app.current_row)
 
     # Exit if the node is not a Dataset
-    if node.is_group:
-        app.print(f"{node.path} is not a Dataset")
+    if refuse_non_values(app, node):
         return
 
     # Get the value string
@@ -76,8 +79,7 @@ def show_values_in_range(event):
     node = app.tree.get_current_node(app.current_row)
 
     # Exit if the node is not a Dataset
-    if node.is_group:
-        app.print(f"{node.path} is not a Dataset")
+    if refuse_non_values(app, node):
         return
 
     def values_in_range_callback():
@@ -162,8 +164,7 @@ def _run_statistic(compute, describe):
     node = app.tree.get_current_node(app.current_row)
 
     # Exit if the node is not a Dataset
-    if node.is_group:
-        app.print(f"{node.path} is not a Dataset")
+    if refuse_non_values(app, node):
         return
 
     def run_operation(use_chunks, select):
@@ -245,7 +246,13 @@ def _write_selection(app, node, index):
         if ext == ".npy":
             np.save(path, data)
         else:
-            np.savetxt(path, data, delimiter="," if ext == ".csv" else " ")
+            # The default float format would round large integers (e.g. IDs)
+            np.savetxt(
+                path,
+                data,
+                delimiter="," if ext == ".csv" else " ",
+                fmt="%d" if data.dtype.kind in "biu" else "%.18e",
+            )
         app.print(f"Exported {np.size(data)} values to {path}")
     app.return_to_normal_mode()
 
@@ -258,8 +265,7 @@ def export_values(event):
 
     app = H5Forest()
     node = app.tree.get_current_node(app.current_row)
-    if node.is_group:
-        app.print(f"{node.path} is not a Dataset")
+    if refuse_non_values(app, node):
         return
 
     def index_callback():

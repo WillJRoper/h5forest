@@ -54,6 +54,7 @@ These work in any mode while you are not typing (see
 
 | Key          | Action            | Description                                                        |
 | ------------ | ----------------- | ------------------------------------------------------------------ |
+| **`c`**      | Copy Path         | Copy the HDF5 key of the item under the cursor to the clipboard   |
 | **`A`**      | Toggle Attributes | Expand/shrink attributes panel                                     |
 | **`r`**      | Restore Tree      | Reset tree to initial state (collapses all, clears search results) |
 | **`n`/`N`**  | Next/Prev Match   | Jump between search matches (only while search results are shown)  |

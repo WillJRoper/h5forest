@@ -64,7 +64,7 @@ When Vim mode is enabled:
 - Arrow keys continue to work alongside Vim keys
 
 !!! note "Reserved Keys in Vim Mode"
-When Vim mode is enabled, the keys `h`, `j`, `k`, and `l` are reserved for navigation and cannot be remapped to other functions.
+When Vim mode is enabled, the keys `h`, `j`, `k`, `l`, `g` and `G` are reserved for navigation and cannot be remapped to other functions.
 
 ### Customizing Key Bindings
 
@@ -76,7 +76,7 @@ keymaps:
     quit: Q # Change from default 'q' to 'Q'
 ```
 
-See the config file comments for a complete list of customizable key bindings. For more details on configuration options, see the [Configuration Guide](faq.md#configuration).
+See the config file comments for a complete list of customizable key bindings. For more details on configuration options, see the [Configuration Guide](configuration.md).
 
 ## Basic Navigation
 
@@ -93,7 +93,7 @@ When you select a dataset (not a group), you'll see its metadata including:
 - Shape and data type
 - Compression information
 - Memory usage
-- Number of attributes
+- Chunk layout and fill value (when set)
 
 ## Your First Exploration
 
@@ -126,7 +126,7 @@ Navigate to a dataset like `Coordinates`. The metadata panel will show:
 Dataset:            /PartType0/Coordinates
 Shape:              (1000000, 3)
 Datatype:           float32
-Compressed Memory:  11.4 MB
+Memory:             11.4 MB
 Compression:        gzip
 ```
 

@@ -3375,3 +3375,20 @@ class TestFigureStyle:
             plotter = Plotter({"figure": {"style": "no_such_style"}})
 
         assert plotter.figure_config["grid"] is True
+
+
+@pytest.mark.parametrize("text", ["0", "-3", "2.5", "abc", "", "10001"])
+def test_bad_bin_counts_are_refused(text):
+    """Bin counts must be whole numbers within the cap."""
+    from h5forest.plotting import _parse_bins
+
+    with pytest.raises(ValueError, match="expected an integer from 1"):
+        _parse_bins(text, 10_000, "nbins")
+
+
+def test_complex_data_is_not_numeric():
+    """Complex data is refused rather than plotted as its real part."""
+    from h5forest.bindings.utils import _is_numeric
+
+    assert not _is_numeric(np.dtype("c16"))
+    assert _is_numeric(np.dtype("f4"))

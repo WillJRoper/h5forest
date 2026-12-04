@@ -33,7 +33,7 @@ Histogram Mode is designed for:
 | Key         | Action         | Description                     |
 | ----------- | -------------- | ------------------------------- |
 | **`Enter`** | Edit Parameter | Edit the parameter under cursor |
-| **`q`**     | Exit Config    | Return to tree view             |
+| **`e`**     | Back to Tree   | Return focus to the tree        |
 
 ### Mode Control
 
@@ -147,11 +147,12 @@ between `linear` and `log` in place, other rows prompt for a new value.
 
 **Edit Config** (**`e`**)
 
-- Switches to the full configuration window for advanced editing
-- Allows editing of all parameters
-- Navigate parameters with arrow keys or Vim motion keys
-- Press **`Enter`** to edit parameter under cursor
-- Press **`q`** to return to tree view
+- Moves focus into the histogram pane
+- Rows: `data`, `nbins`, `x-label`, `x-scale`, `y-scale` and `weights`
+- Navigate rows with arrow keys or Vim motion keys
+- Press **`Enter`** to edit the row under the cursor
+- Press **`e`** again to return to the tree (**`q`** or **`Esc`** leaves
+  Histogram Mode altogether)
 
 ### Configuration Reset
 
@@ -161,6 +162,7 @@ between `linear` and `log` in place, other rows prompt for a new value.
 - Clears dataset selection
 - Closes any open histogram (in the terminal or a `matplotlib` window)
 - Returns to clean state for new analysis
+- Leaves Histogram Mode and returns to Normal Mode
 
 ## Error Handling
 
@@ -199,7 +201,7 @@ density map with **`D`** in [Plotting Mode](plotting.md#density-maps).
 Begin with default histogram settings, then refine the configuration in the histogram pane (**`e`**, then **`Enter`** on a row).
 
 !!! tip "Bin Count Guidelines"
-For most datasets, the default of 50 bins works well. Edit the `bins` row to adjust:
+For most datasets, the default of 50 bins works well. Edit the `nbins` row to adjust:
 increase bins for more detail or decrease them for smoother curves. The
 persistent default can be changed with `plotting.histogram.bins`.
 

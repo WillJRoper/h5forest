@@ -23,7 +23,7 @@ The search input box will appear at the bottom of the screen and receive focus.
 | Key          | Action         | Description                                     |
 | ------------ | -------------- | ----------------------------------------------- |
 | **`Enter`**  | Accept Results | Keep filtered tree and return to Normal Mode    |
-| **`Escape`** | Cancel Search  | Restore original tree and return to Normal Mode |
+| **`Escape`**/**`Ctrl+C`** | Cancel Search  | Restore original tree and return to Normal Mode |
 
 ## How It Works
 
@@ -74,7 +74,7 @@ Attributes on the file's root are not indexed.
   view (matches inside a collapsed group are skipped). These keys only work
   while a filtered view is shown
 
-**Cancel Search (Escape)**:
+**Cancel Search (Escape or Ctrl+C)**:
 
 - Restores the tree to its state before search
 - Returns to Normal Mode

@@ -103,6 +103,7 @@ with h5py.File("/abs/path/file.h5", "r") as f:
 
 ## Notes
 
+- Each action returns you to Normal Mode once it is done; press **`d`** again for another
 - Only available when a dataset is selected (not a group)
 - Large datasets display progress bars during computations
 - Statistical operations require numeric data (or a numeric field)

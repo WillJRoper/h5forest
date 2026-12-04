@@ -32,7 +32,7 @@ name (labelled `/path["mass"]`). Non-numeric data is refused.
 
 | Key         | Action              | Description                                                |
 | ----------- | ------------------- | ---------------------------------------------------------- |
-| **`e`**     | Edit Configuration  | Edit plot configuration editor (when parameters available) |
+| **`e`**     | Edit Configuration  | Move focus to the plot configuration (press again to return) |
 | **`Enter`** | Edit Parameter      | Edit the parameter under cursor (when in config mode)      |
 | **`r`**     | Reset Configuration | Reset plot configuration to defaults                       |
 
@@ -48,7 +48,7 @@ name (labelled `/path["mass"]`). Non-numeric data is refused.
 
 | Key     | Action             | Description                                 |
 | ------- | ------------------ | ------------------------------------------- |
-| **`q`**/**`Esc`** | Exit Plotting Mode | Return to Normal Mode or exit configuration |
+| **`q`**/**`Esc`** | Exit Plotting Mode | Return to Normal Mode (from the tree or the configuration) |
 
 ## Basic Workflow
 
@@ -109,7 +109,7 @@ Mstar / 1e10 Msun              M200 / 1e10 Msun
 
 **Plot Configuration:**
 
-- `e` - Edit plot configuration (when both axes selected)
+- `e` - Edit plot configuration (press `e` again to return to the tree)
 - `r` - Reset configuration to defaults
 - `Enter` - Edit selected parameter (when in config mode)
 - `P` - Generate the plot (or density map after `D`) and save to file
