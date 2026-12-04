@@ -233,6 +233,7 @@ class ConfigManager:
         self._defaults_plain = self._to_plain(default_doc)
 
         # Validate after load/merge.
+        self._validate_bools()
         self._validate_config()
         self._validate_cursor_style()
         self._validate_large_dataset_gb()
@@ -387,6 +388,23 @@ class ConfigManager:
                 f"using {default!r}."
             )
             section["large_dataset_gb"] = default
+
+    def _validate_bools(self) -> None:
+        """Reset non-boolean switches (e.g. ``"false"``) to the default.
+
+        Any non-empty string is truthy, so ``vim_mode: "false"`` would
+        otherwise turn vim mode on.
+        """
+        section = self._config["configuration"]
+        for key in ("vim_mode", "always_chunk"):
+            value = section.get(key)
+            default = self._defaults_plain["configuration"][key]
+            if not isinstance(value, bool):
+                warnings.warn(
+                    f"Invalid configuration.{key} {value!r}, expected true "
+                    f"or false; using {default!r}."
+                )
+                section[key] = default
 
     @error_handler
     def get(self, key_path: str, default: Any = None) -> Any:
