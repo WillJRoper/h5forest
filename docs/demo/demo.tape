@@ -3,6 +3,9 @@
 # Then shrink it with: gifsicle -O3 --colors 16 -b docs/assets/demo.gif
 # Needs vhs (https://github.com/charmbracelet/vhs), h5forest on PATH and
 # the FLARES catalogue test.hdf5 in the repository root.
+# Record from a tagged release so the welcome line shows a clean version:
+#   python -m venv /tmp/rel && /tmp/rel/bin/pip install h5forest==X.Y.Z
+#   PATH="/tmp/rel/bin:$PATH" vhs docs/demo/demo.tape
 
 Output docs/assets/demo.gif
 
