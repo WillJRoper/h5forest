@@ -2,6 +2,8 @@
 
 from prompt_toolkit.document import Document
 
+from h5forest.node import escape_controls
+
 
 def translate_key_label(key: str) -> str:
     """Translate a prompt_toolkit key name to a nice display label.
@@ -143,8 +145,8 @@ def select_dataset(app, assign, content, then=None):
         return
     if node.ndim != 1 and (node.ndim != 2 or node.dtype.names):
         app.print(
-            f"{node.path} is {node.ndim}D: only 1D datasets or a column "
-            "of a 2D dataset can be selected"
+            f"{escape_controls(node.path)} is {node.ndim}D: only 1D "
+            "datasets or a column of a 2D dataset can be selected"
         )
         return
 
@@ -161,11 +163,15 @@ def select_dataset(app, assign, content, then=None):
 def refuse_non_values(app, node):
     """Report and return True if ``node`` has no values to work with."""
     if node.is_group:
-        app.print(f"{node.path} is not a Dataset")
+        app.print(f"{escape_controls(node.path)} is not a Dataset")
     elif node.shape is None:
-        app.print(f"{node.path} is empty (it has no dataspace)")
+        app.print(
+            f"{escape_controls(node.path)} is empty (it has no dataspace)"
+        )
     elif node.datatype == "unsupported HDF5 type":
-        app.print(f"{node.path} has a datatype h5forest cannot read")
+        app.print(
+            f"{escape_controls(node.path)} has a datatype h5forest cannot read"
+        )
     else:
         return False
     return True
@@ -187,7 +193,8 @@ def prompt_select(app, node, done):
     fields = node.dtype.names
     if fields is None:
         if not _is_numeric(node.dtype):
-            app.print(f"{node.path} is not numeric ({node.datatype})")
+            path = escape_controls(node.path)
+            app.print(f"{path} is not numeric ({node.datatype})")
         elif node.ndim == 2:
             prompt_column(app, node, done)
         else:
@@ -202,13 +209,15 @@ def prompt_select(app, node, done):
                 f"Invalid field '{name}': expected one of {', '.join(fields)}"
             )
         elif not _is_numeric(node.dtype[name]):
-            app.print(
-                f'{node.path}["{name}"] is not numeric ({node.dtype[name]})'
-            )
+            path = escape_controls(node.path)
+            app.print(f'{path}["{name}"] is not numeric ({node.dtype[name]})')
         else:
             done(name)
 
-    app.input(f"Field of {node.path} ({', '.join(fields)}):", field_callback)
+    shown = ", ".join(escape_controls(field) for field in fields)
+    app.input(
+        f"Field of {escape_controls(node.path)} ({shown}):", field_callback
+    )
 
 
 def prompt_column(app, node, done):
@@ -230,4 +239,7 @@ def prompt_column(app, node, done):
             return
         done(int(text))
 
-    app.input(f"Column of {node.path} (0-{ncols - 1}):", column_callback)
+    app.input(
+        f"Column of {escape_controls(node.path)} (0-{ncols - 1}):",
+        column_callback,
+    )

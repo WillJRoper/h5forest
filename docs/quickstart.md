@@ -93,7 +93,7 @@ When you select a dataset (not a group), you'll see its metadata including:
 - Shape and data type
 - Compression information
 - Memory usage
-- Chunk layout and fill value (when set)
+- Chunk layout and fill value
 
 ## Your First Exploration
 
@@ -102,7 +102,7 @@ Let's walk through a typical workflow:
 ### 1. Navigate the Tree Structure
 
 ```
-▼ my_simulation.h5
+▼ my_simulation
   ▼ PartType0
       Coordinates
       Masses
@@ -123,10 +123,10 @@ Press **Enter** on a group to expand it and see its contents.
 Navigate to a dataset like `Coordinates`. The metadata panel will show:
 
 ```
-Dataset:            /PartType0/Coordinates
+Dataset:            /my_simulation/PartType0/Coordinates
 Shape:              (1000000, 3)
 Datatype:           float32
-Memory:             11.4 MB
+Memory:             12.0 MB
 Compression:        gzip
 ```
 

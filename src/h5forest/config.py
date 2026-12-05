@@ -164,6 +164,9 @@ class ConfigManager:
         """
         if not self._config_path.exists():
             self._create_default_config()
+        if not self._config_path.is_file():
+            # e.g. a FIFO, which opening would wait on forever
+            raise OSError(f"{self._config_path} is not a regular file")
         try:
             with self._config_path.open("r", encoding="utf-8") as f:
                 user_doc = self._yaml.load(f) or {}

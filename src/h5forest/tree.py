@@ -10,6 +10,7 @@ Example usage:
     print(tree.get_tree_text())
 """
 
+import itertools
 import math
 import threading
 from pathlib import Path
@@ -156,6 +157,9 @@ class Tree:
         self.on_attr_index_ready = None
         # Set when the app quits so background indexing stops promptly
         self.stop_indexing = False
+        # Why the search index is incomplete (a damaged file), if it is
+        self.index_error = None
+        self.index_error_reported = False
         self.all_node_paths_lock = (
             threading.Lock()
         )  # Protect concurrent access
@@ -386,15 +390,9 @@ class Tree:
             """Walk the file in the background to build the search index."""
             try:
                 with h5py.File(self.filepath, "r") as hdf:
-
-                    def visitor(name, obj):
-                        """Index one path; returning True stops visititems."""
-                        if self.stop_indexing:
-                            return True
+                    for name, _ in self._walk(hdf):
                         with self.all_node_paths_lock:
-                            self.all_node_paths.append(_decode(name))
-
-                    hdf.visititems(visitor)
+                            self.all_node_paths.append(name)
             finally:
                 # Mark index building as complete
                 self.index_building = False
@@ -407,6 +405,58 @@ class Tree:
         # We'll join this thread in the filter function (filter_tree)
         # to ensure we have all the paths before we start searching without
         # holding things up here
+
+    def _walk(self, hdf):
+        """Yield ``(path, object)`` for every object below the root.
+
+        Like ``visititems`` (each object once, links not followed), but one
+        group at a time: ``visititems`` is a single h5py call that holds
+        h5py's lock for the whole walk, freezing any read the UI makes
+        meanwhile. Errors (a damaged file) are recorded with
+        ``_index_failed`` and the rest is still walked. Stops early once
+        ``stop_indexing`` is set.
+        """
+        seen = set()
+        stack = [("", hdf)]
+        while stack and not self.stop_indexing:
+            path, group = stack.pop()
+            try:
+                keys = list(group.keys())
+            except Exception as e:
+                self._index_failed(e)
+                continue
+            children = []
+            for key in keys:
+                if self.stop_indexing:
+                    return
+                try:
+                    if (
+                        group.id.links.get_info(
+                            key if isinstance(key, bytes) else key.encode()
+                        ).type
+                        != h5py.h5l.TYPE_HARD
+                    ):
+                        continue  # soft and external links are not walked
+                    obj = group[key]
+                except Exception as e:
+                    self._index_failed(e)
+                    continue
+                # The id's hash identifies the object (file and address)
+                # without keeping it open
+                if hash(obj.id) in seen:
+                    continue  # another hard link to an object already seen
+                seen.add(hash(obj.id))
+                name = f"{path}/{_decode(key)}" if path else _decode(key)
+                yield name, obj
+                if isinstance(obj, h5py.Group):
+                    children.append((name, obj))
+            # Depth first, in key order
+            stack.extend(reversed(children))
+
+    def _index_failed(self, error):
+        """Remember the first error that left the search index incomplete."""
+        if self.index_error is None:
+            self.index_error = str(error)
 
     def stop_index_threads(self):
         """Stop the background index passes and wait for them to finish.
@@ -432,26 +482,27 @@ class Tree:
         def run_in_thread():
             """Walk the file in the background to build the search index."""
             names, values = {}, {}
+
+            def index(name, obj):
+                """Index one object's attributes."""
+                for key in obj.attrs:
+                    text = attr_value_text(obj.attrs, key)
+                    key = _decode(key)
+                    names.setdefault(key, []).append(name)
+                    if text is not None:
+                        values.setdefault(f"{key}={text}", []).append(name)
+
             try:
                 with h5py.File(self.filepath, "r") as hdf:
-
-                    def visitor(name, obj):
-                        """Index one object's attributes (True stops early)."""
-                        if self.stop_indexing:
-                            return True
-                        name = _decode(name)
-                        for key in obj.attrs:
-                            text = attr_value_text(obj.attrs, key)
-                            key = _decode(key)
-                            names.setdefault(key, []).append(name)
-                            if text is not None:
-                                values.setdefault(f"{key}={text}", []).append(
-                                    name
-                                )
-
-                    # visititems skips the root itself ("" is its path here)
-                    visitor("", hdf)
-                    hdf.visititems(visitor)
+                    # The root ("" here) has attributes too
+                    for name, obj in itertools.chain(
+                        [("", hdf)], self._walk(hdf)
+                    ):
+                        try:
+                            index(name, obj)
+                        except Exception as e:
+                            # A damaged attribute list: index the rest
+                            self._index_failed(e)
             finally:
                 with self.all_node_paths_lock:
                     self.attr_names, self.attr_values = names, values
@@ -691,7 +742,16 @@ class Tree:
             # If this node is in paths to include and is a group, open it
             if node.depth == 0 or node_search_path in paths_to_include:
                 if node.has_children and not node.is_expanded:
-                    node.open_node()
+                    # Only the children on the way to a match: a huge group
+                    # would otherwise build every child on the UI thread
+                    prefix = f"{node_search_path}/" if node_search_path else ""
+                    node.open_node(
+                        only={
+                            path[len(prefix) :].split("/")[0]
+                            for path in paths_to_include
+                            if path.startswith(prefix) and path != prefix
+                        }
+                    )
                     self.search_opened_nodes.append(node)
 
                 # Recursively process children

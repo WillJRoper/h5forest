@@ -436,8 +436,10 @@ class TestAppBindings:
                     thread_target()
 
                     # Verify WaitIndicator was created and started
-                    mock_wait_cls.assert_called_once_with(
-                        mock_app, "Constructing search database..."
+                    mock_wait_cls.assert_called_once()
+                    assert mock_wait_cls.call_args[0] == (
+                        mock_app,
+                        "Constructing search database...",
                     )
                     mock_indicator.start.assert_called_once()
 

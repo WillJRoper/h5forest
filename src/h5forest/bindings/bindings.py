@@ -815,12 +815,19 @@ class H5KeyBindings:
         self.bind_function(
             self.help_key, show_help, self.filter_help_available
         )
-        help_open = Condition(lambda: self.app.flag_help_visible)
+        # Not while typing: a prompt that opened over the help page or plot
+        # view (e.g. a background save) takes these keys as text
+        typing = Condition(
+            lambda: self.app.app.layout.has_focus(self.app.mini_buffer_content)
+        )
+        help_open = Condition(lambda: self.app.flag_help_visible) & ~typing
         for key in (self.help_key, self.quit_key, "escape"):
             self.app.kb.add(key, filter=help_open)(close_help)
 
         # Likewise only these keys close the terminal plot view
-        plot_open = Condition(lambda: self.app.flag_plot_view_visible)
+        plot_open = (
+            Condition(lambda: self.app.flag_plot_view_visible) & ~typing
+        )
         for key in (self.quit_key, "escape"):
             self.app.kb.add(key, filter=plot_open)(close_plot_view)
 

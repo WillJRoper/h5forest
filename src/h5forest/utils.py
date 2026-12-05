@@ -360,7 +360,7 @@ class WaitIndicator:
     # Braille spinner characters for smooth animation
     SPINNER_CHARS = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
 
-    def __init__(self, app, message, update_interval=0.1):
+    def __init__(self, app, message, update_interval=0.1, active=None):
         """
         Initialize the wait indicator.
 
@@ -369,12 +369,16 @@ class WaitIndicator:
             message (str): The message to display (e.g., "Loading data...")
             update_interval (float): Seconds between animation updates
                 (default: 0.1)
+            active (callable, optional): Frames are only drawn while this
+                returns True (e.g. while the user is still searching).
         """
         self.app = app
         self.message = message
         self.update_interval = update_interval
         self.running = False
         self.thread = None
+        self.active = active
+        self._drawn = False
 
     def _animate(self):
         """Run the animation loop in a background thread."""
@@ -395,8 +399,24 @@ class WaitIndicator:
         # Skip frames while the user is typing in the mini buffer: they
         # would be held until the prompt ends and then left there for good
         typing = self.app.app.layout.has_focus(self.app.mini_buffer_content)
-        if self.running and not typing:
-            self.app.print(f"{char} {self.message}")
+        if not self.running or typing:
+            return
+        if self.active is not None and not self.active():
+            # What we were waiting for no longer matters to the user
+            self._clear_frame()
+            return
+        # Once something else is shown (an error, a refusal, a result) stop
+        # drawing over it; the first frame may replace an older message
+        if self._drawn and not self._is_frame(
+            self.app.mini_buffer_content.text
+        ):
+            return
+        self._drawn = True
+        self.app.print(f"{char} {self.message}")
+
+    def _is_frame(self, text):
+        """Return whether ``text`` is a frame of a wait indicator."""
+        return text[:1] in self.SPINNER_CHARS and text[1:2] == " "
 
     def _clear_frame(self):
         """Clear only this indicator, preserving newer status messages."""
@@ -416,6 +436,7 @@ class WaitIndicator:
             return  # Already running
 
         self.running = True
+        self._drawn = False
         self.thread = threading.Thread(target=self._animate, daemon=True)
         self.thread.start()
 

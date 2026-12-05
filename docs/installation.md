@@ -19,6 +19,7 @@ This will install `h5forest` and all required dependencies:
 - `prompt_toolkit` - Terminal user interface framework
 - `plotext` - Plots drawn in the terminal
 - `matplotlib` - Plots in windows and saved to file
+- `ruamel.yaml` - Reading and updating the configuration file
 - `rapidfuzz` - Fuzzy searching
 
 ### Compressed datasets (optional)

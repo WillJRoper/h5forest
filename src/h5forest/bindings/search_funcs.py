@@ -40,7 +40,11 @@ def search_leader_mode(event):
     def monitor_index_building():
         """Monitor index building and trigger auto-update when done."""
         # Create and start the wait indicator
-        indicator = WaitIndicator(app, "Constructing search database...")
+        indicator = WaitIndicator(
+            app,
+            "Constructing search database...",
+            active=lambda: app._flag_search_mode,
+        )
 
         # Only show indicator if index is actually building
         if app.tree.index_building:
@@ -61,8 +65,9 @@ def search_leader_mode(event):
             if not app._flag_search_mode:
                 return
 
-            # Set mini buffer to show "Search:" prompt
+            # Clear the spinner (or say why the index is incomplete)
             app.print("")
+            report_index_error(app)
 
             # Ensure focus is back on search content
             app.shift_focus(app.search_content)
@@ -120,6 +125,9 @@ def exit_search_mode(event):
         Document(text=tree_text, cursor_position=0),
         bypass_readonly=True,
     )
+    # The cursor may already have been at 0 (an empty result), when no
+    # cursor event fires to refill the metadata and attributes
+    app.cursor_moved_action(None)
 
     # Shift focus back to the tree
     app.shift_focus(app.tree_content)
@@ -182,6 +190,14 @@ def accept_search_results(event):
 
     # Invalidate to refresh display
     event.app.invalidate()
+
+
+def report_index_error(app):
+    """Say once if the search index is incomplete (a damaged file)."""
+    tree = app.tree
+    if tree.index_error is not None and not tree.index_error_reported:
+        tree.index_error_reported = True
+        app.print(f"Search index incomplete: {tree.index_error}")
 
 
 def finish_pending_accept(app):

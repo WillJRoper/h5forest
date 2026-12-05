@@ -91,7 +91,6 @@ are refused; export a slice instead. On success the message reads
 
 ```python
 import h5py
-
 with h5py.File("/abs/path/file.h5", "r") as f:
     data = f["/group/dataset"][...]
 ```

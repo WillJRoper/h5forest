@@ -277,8 +277,9 @@ class TestDatasetBindings:
         mock_app.user_input = "10 - 20"
         callback()
         node.get_value_text.assert_called_once_with(index=(slice(10, 20),))
-        # Should return early without setting flag_values_visible
-        assert mock_app.flag_values_visible is False
+        # An empty string value is shown as one, not silently dropped
+        assert mock_app.values_content.text == "''"
+        assert mock_app.flag_values_visible is True
 
     @patch("h5forest.h5_forest.H5Forest")
     def test_close_values(self, mock_h5forest_class, mock_app, mock_event):

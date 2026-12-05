@@ -261,7 +261,11 @@ class Node:
         # Does this node have attributes? (link objects have none). Only
         # count them here, the values are read on first use (see ``attrs``)
         # so expanding a group with many children stays fast
-        self.nr_attrs = len(getattr(obj, "attrs", ()))
+        try:
+            self.nr_attrs = len(getattr(obj, "attrs", ()))
+        except Exception:
+            # A damaged attribute table: ``attrs`` reports why when read
+            self.nr_attrs = 1
         self.has_attrs = bool(self.nr_attrs > 0)
         self._attrs = None
 
@@ -350,11 +354,15 @@ class Node:
             attrs = hdf[self.h5path].attrs
             # Read one at a time so a type h5py cannot convert (e.g. an
             # HDF5 time) does not hide the rest
-            for key in attrs:
-                if isinstance(key, bytes):
-                    key = key.decode("utf-8", "replace")
+            for raw in attrs:
+                # Read by the raw name; only show it decoded
+                key = (
+                    raw.decode("utf-8", "replace")
+                    if isinstance(raw, bytes)
+                    else raw
+                )
                 try:
-                    out[key] = attrs[key]
+                    out[key] = attrs[raw]
                 except Exception as e:
                     out[key] = f"<unreadable: {e}>"
         return out
@@ -416,8 +424,9 @@ class Node:
         # show the link itself rather than aborting the expansion half way
         try:
             child = group[key]
-        except (KeyError, OSError, RuntimeError):
-            # RuntimeError: a soft link loop ("too many links")
+        except Exception:
+            # e.g. RuntimeError: a soft link loop ("too many links"), or
+            # UnicodeDecodeError: an external link to a non-UTF-8 path
             child = group.get(key, getlink=True)
         try:
             return Node(key, child, self.filepath, parent=self)
@@ -427,13 +436,16 @@ class Node:
             link = group.get(key, getlink=True)
             return Node(key, link, self.filepath, parent=self)
 
-    def open_node(self, limit=None):
+    def open_node(self, limit=None, only=None):
         """Open the node of the HDF5 file.
 
         Args:
             limit (int, optional):
                 Load at most this many children now. The keys of the rest
                 are kept in ``unloaded_keys`` for ``load_remaining_children``.
+            only (set, optional):
+                Load just the children with these (displayed) names, e.g.
+                the ones a search matched in a huge group.
         """
         if self.is_dataset:
             raise ValueError("Cannot open a dataset as a group.")
@@ -444,6 +456,17 @@ class Node:
         with h5py.File(self.filepath, "r") as hdf:
             group = hdf[self.h5path]
             keys = list(group.keys())
+            if only is not None:
+                keys = [
+                    k
+                    for k in keys
+                    if (
+                        k.decode("utf-8", "replace")
+                        if isinstance(k, bytes)
+                        else k
+                    )
+                    in only
+                ]
             if limit is not None:
                 keys, self.unloaded_keys = keys[:limit], keys[limit:]
             self.children.extend(self._make_child(group, key) for key in keys)
@@ -506,7 +529,8 @@ class Node:
                 text += "Datatype:           compound\n"
                 text += "Fields:\n"
                 for name in self.dtype.names:
-                    text += f"  {name + ':':<18}{self.dtype[name]}\n"
+                    field = escape_controls(name) + ":"
+                    text += f"  {field:<18}{self.dtype[name]}\n"
             else:
                 text += f"Datatype:           {self.datatype}\n"
             if self.nbytes < 1000:
