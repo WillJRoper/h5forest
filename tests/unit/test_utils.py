@@ -831,12 +831,10 @@ class TestWaitIndicator:
         time.sleep(0.25)
         indicator.stop()
 
-        # Should have called print multiple times
-        assert mock_app.app.loop.call_soon_threadsafe.call_count > 0
-
-        # Check that it was called with spinner characters
-        calls = mock_app.app.loop.call_soon_threadsafe.call_args_list
-        assert len(calls) > 0
+        # Frames are handed to the UI thread
+        frames = [c for c in mock_app.call_in_ui.call_args_list if c[0][1:]]
+        assert frames
+        assert frames[0][0][1] in WaitIndicator.SPINNER_CHARS
 
     def test_animate_clears_message_on_stop(self):
         """Test that stopping clears the message."""
@@ -853,9 +851,9 @@ class TestWaitIndicator:
         mock_app.mini_buffer_content.text = "⠋ Loading"
 
         # Last call should clear the message (empty string)
-        last_call = mock_app.app.loop.call_soon_threadsafe.call_args_list[-1]
-        # Execute the lambda to see what it does
-        last_call[0][0]()
+        last_call = mock_app.call_in_ui.call_args_list[-1]
+        # Execute the callback to see what it does
+        last_call[0][0](*last_call[0][1:])
         mock_app.print.assert_called_with("")
 
     def test_clear_frame_preserves_newer_message(self):

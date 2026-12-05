@@ -48,10 +48,10 @@ If you're familiar with Vim, you can enable Vim-style navigation keys (`h`, `j`,
 1. Open `~/.h5forest/config.yaml` in your text editor
 2. Set `vim_mode: true` in the `configuration` section:
 
-```yaml
-configuration:
-  vim_mode: true # Enable hjkl navigation
-```
+    ```yaml
+    configuration:
+      vim_mode: true # Enable hjkl navigation
+    ```
 
 3. Save and restart `h5forest`
 

@@ -1,6 +1,7 @@
 """Unit tests for h5forest.h5_forest module - H5Forest main application."""
 
 import os
+import threading
 import time
 from unittest.mock import MagicMock, Mock, patch
 
@@ -1236,11 +1237,8 @@ class TestH5ForestSearchTextChanged:
                 # Call handler
                 app._on_search_text_changed(mock_event)
 
-                # The timer hands the search to the UI thread
-                app.app.loop.call_soon_threadsafe.assert_called()
-                callback = app.app.loop.call_soon_threadsafe.call_args[0][0]
-                callback()
-
+                # The timer hands the search to the UI thread (here the
+                # test thread, so it runs straight away)
                 # Verify filter was called with the search query
                 app.tree.filter_tree.assert_called_with("search query")
 
@@ -1748,7 +1746,7 @@ class TestBackgroundChildLoading:
         app.call_in_ui = lambda f, *a: queued.append((f, a))
         with patch(
             "h5forest.h5_forest.threading",
-            SimpleNamespace(Thread=InlineThread),
+            SimpleNamespace(Thread=InlineThread, Lock=threading.Lock),
         ):
             app.load_children_in_background(node)
         return queued

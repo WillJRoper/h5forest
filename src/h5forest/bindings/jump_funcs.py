@@ -130,7 +130,7 @@ def goto_parent(event):
         pos -= len(app.tree.tree_text_split[row]) + 1
 
         # If we are at the parent stop
-        if app.tree.get_current_node(row) is parent:
+        if app.tree.nodes_by_row[row] is parent:
             break
 
     # Safety check, avoid doing something stupid
@@ -164,7 +164,8 @@ def goto_next(event):
         pos += len(app.tree.tree_text_split[row - 1]) + 1
 
         # Get the node at this row
-        node = app.tree.get_current_node(row)
+        # (not get_current_node, which would move the highlight here)
+        node = app.tree.nodes_by_row[row]
 
         # If we found a node at lower or equal depth, we found a sibling
         if node.depth <= current_depth:
@@ -207,7 +208,7 @@ def jump_to_key(event):
                 return
 
             # If we are at the next node stop
-            if key in app.tree.get_current_node(row + 1).name:
+            if key in app.tree.nodes_by_row[row + 1].name:
                 break
 
         # Return to normal

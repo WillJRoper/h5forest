@@ -40,6 +40,8 @@ For more details [read the documentation](https://willjroper.github.io/h5forest/
 pip install h5forest
 ```
 
+To read datasets compressed with third-party HDF5 filters (e.g. Blosc), install the optional `hdf5plugin` extra with `pip install "h5forest[hdf5plugin]"`.
+
 You will now have the `h5forest` command installed. Simply run
 
 ```

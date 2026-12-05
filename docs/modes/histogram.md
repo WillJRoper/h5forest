@@ -53,8 +53,8 @@ From Normal Mode, press **`H`** to enter Histogram Mode.
 2. **Enter Histogram Mode** (**`H`**)
 3. **Select dataset** (**`Enter`**) - selects the data under cursor for histogram
 4. **Generate histogram** (**`h`**) - computes and "shows" the histogram
-   4.5. **Save histogram** (**`H`**) - computes and saves the histogram to file
-5. **Examine distribution** in histogram panel
+5. **Save histogram** (**`H`**, optional) - computes and saves the histogram to file
+6. **Examine distribution** in histogram panel
 
 ### Dataset Selection
 
@@ -190,7 +190,7 @@ between `linear` and `log` in place, other rows prompt for a new value.
 
 - **Negative values with log x-scale**: Error message indicates data contains negative values incompatible with logarithmic x-axis. Shows exact minimum value for diagnosis.
 - **Zero values with log x-scale**: Error message indicates data contains zero values incompatible with logarithmic x-axis. Shows exact minimum value for diagnosis.
-- **Zero histogram counts with log y-scale**: Error message indicates some bins have zero counts, incompatible with logarithmic y-axis. Shows exact minimum count for diagnosis.
+- **Empty bins with log y-scale**: Empty bins are simply left out of a logarithmic y-axis. Only a histogram with no positive counts at all is refused, with the message "Cannot use log scale on y-axis: histogram contains no positive counts".
 - **Checked when drawing**: Scale compatibility is checked when the histogram is shown or saved.
 
 ## Tips

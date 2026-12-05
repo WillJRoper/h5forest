@@ -9,7 +9,6 @@ intended to be used by the main application.
 
 import json
 import os
-import threading
 
 import h5py
 import numpy as np
@@ -21,8 +20,9 @@ from h5forest.bindings.utils import (
     refuse_non_values,
 )
 from h5forest.dataset_prompts import prompt_for_dataset_operation
-from h5forest.errors import error_handler
+from h5forest.errors import PluginError, error_handler, handle_plugins
 from h5forest.node import escape_controls, selection_label
+from h5forest.progress import start_worker
 from h5forest.utils import parse_index
 
 
@@ -181,15 +181,16 @@ def _run_statistic(compute, describe):
         @error_handler
         def run_in_thread():
             """Compute the statistic off the UI thread and report it."""
-            result = compute(node, use_chunks, select)
-
-            # Leave dataset mode and report (both are routed to the UI
-            # thread, in order)
-            app.call_in_ui(_leave_dataset_mode, app)
+            try:
+                result = compute(node, use_chunks, select)
+            finally:
+                # Leave dataset mode, even after an error (routed to the UI
+                # thread, before the report)
+                app.call_in_ui(_leave_dataset_mode, app)
             app.print(f"{label}: {describe(result)}")
 
         # Start the operation in a new thread
-        threading.Thread(target=run_in_thread, daemon=True).start()
+        start_worker(run_in_thread)
 
     # Ask for a column/field if needed, then whether to read in chunks
     prompt_select(
@@ -230,6 +231,13 @@ def summary(event):
 EXPORT_LIMIT = 1024**3
 
 
+@handle_plugins
+def _read_selection(node, index):
+    """Read ``node[index]`` (missing filters and read errors reported)."""
+    with h5py.File(node.filepath, "r") as hdf:
+        return hdf[node.h5path][index]
+
+
 def _write_selection(app, node, index):
     """Write ``node[index]`` to the path the user just typed."""
     # normpath: ~ expands with / even on Windows, so tidy the separators
@@ -242,14 +250,19 @@ def _write_selection(app, node, index):
         node.dtype.names or not _is_numeric(node.dtype) or ndim not in (1, 2)
     ):
         app.print(
-            f"Cannot write {node.path} ({ndim}D {node.datatype}) as text: "
+            f"Cannot write {escape_controls(node.path)} "
+            f"({ndim}D {node.datatype}) as text: "
             "only 1D/2D numeric selections, use .npy instead"
         )
     else:
         # ponytail: read and written on the UI thread, bounded by
         # EXPORT_LIMIT; move to a worker if big exports feel sluggish
-        with h5py.File(node.filepath, "r") as hdf:
-            data = hdf[node.path][index]
+        try:
+            data = _read_selection(node, index)
+        except (ValueError, PluginError) as e:
+            app.print(f"Error: {e}")
+            app.return_to_normal_mode()
+            return
         try:
             if ext == ".npy":
                 # Through a file object, or np.save would append ".npy" to
@@ -266,6 +279,12 @@ def _write_selection(app, node, index):
                 )
         except OSError as e:
             app.print(f"Error: cannot write {path}: {e.strerror or e}")
+        except Exception as e:
+            # e.g. object references, which cannot be saved: do not leave
+            # a half written file behind
+            if os.path.exists(path):
+                os.remove(path)
+            app.print(f"Error: cannot write {path}: {e}")
         else:
             app.print(f"Exported {np.size(data)} values to {path}")
     app.return_to_normal_mode()
@@ -307,7 +326,9 @@ def export_values(event):
         app.input(
             "Export to (.npy, .csv or .txt):",
             lambda: _write_selection(app, node, index),
-            mini_buffer_text=os.path.join(os.getcwd(), f"{node.name}.npy"),
+            mini_buffer_text=os.path.join(
+                os.getcwd(), f"{escape_controls(node.name)}.npy"
+            ),
         )
 
     app.input(
@@ -337,5 +358,7 @@ def copy_snippet(event):
         f'with h5py.File({path}, "r") as f:\n'
         f"    data = f[{json.dumps(key)}][...]\n"
     )
-    copy_and_report(app, snippet, event.app.output, f"a snippet for {key}")
+    copy_and_report(
+        app, snippet, event.app.output, f"a snippet for {escape_controls(key)}"
+    )
     app.return_to_normal_mode()

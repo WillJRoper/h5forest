@@ -32,6 +32,13 @@ def isolated_config_home(tmp_path_factory):
 
 
 @pytest.fixture(scope="session", autouse=True)
+def matplotlib_window_allowed():
+    """Let the (patched) Matplotlib window "open" under the Agg backend."""
+    with patch("h5forest.plotting.NON_INTERACTIVE_BACKENDS", set()):
+        yield
+
+
+@pytest.fixture(scope="session", autouse=True)
 def ensure_test_fixtures():
     """Ensure test fixture files exist before running tests."""
     fixtures_dir = os.path.join(os.path.dirname(__file__), "fixtures")

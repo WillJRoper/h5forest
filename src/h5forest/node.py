@@ -43,13 +43,15 @@ def _share_count(shape, max_count):
     Returns:
         list: How many leading elements to take along each axis.
     """
-    takes = []
+    takes = [0] * len(shape)
     remaining = max_count
-    for i, dim in enumerate(shape):
+    # Shortest axes first, so what they cannot use goes to the longer ones
+    order = sorted(range(len(shape)), key=lambda axis: shape[axis])
+    for i, axis in enumerate(order):
         axes_left = len(shape) - i
-        take = min(dim, max(1, round(remaining ** (1 / axes_left))))
-        takes.append(take)
-        remaining = max(1, remaining // take)
+        take = min(shape[axis], max(1, round(remaining ** (1 / axes_left))))
+        takes[axis] = take
+        remaining = max(1, remaining // max(1, take))
     return takes
 
 
@@ -77,7 +79,11 @@ def chunk_slices(shape, chunks, select=None):
 
 
 def selection_label(path, select=None):
-    """Name a selection: the path plus the column or field, if any."""
+    """Name a selection: the path plus the column or field, if any.
+
+    Control characters are escaped so the label stays on one line.
+    """
+    path = escape_controls(path)
     if select is None:
         return path
     if isinstance(select, int):
@@ -95,6 +101,27 @@ except ImportError:
 def escape_controls(text):
     """Return ``text`` with control characters shown as escapes (``\\n``)."""
     return re.sub(r"[\x00-\x1f\x7f]", lambda m: repr(m.group())[1:-1], text)
+
+
+def _join_h5path(parent, name):
+    """Join an HDF5 path, as bytes if either part is (not valid UTF-8)."""
+    if isinstance(parent, bytes) or isinstance(name, bytes):
+        if isinstance(parent, str):
+            parent = parent.encode()
+        if isinstance(name, str):
+            name = name.encode()
+        return parent.rstrip(b"/") + b"/" + name
+    return f"{parent.rstrip('/')}/{name}"
+
+
+def _is_tagged_opaque(dataset):
+    """Return whether ``dataset`` is an opaque type with a tag.
+
+    h5py shows these as void, like untagged opaque data, but cannot read
+    them.
+    """
+    tid = dataset.id.get_type()
+    return tid.get_class() == h5py.h5t.OPAQUE and bool(tid.get_tag())
 
 
 class Node:
@@ -173,8 +200,9 @@ class Node:
                 The parent node. Defaults to None.
         """
         # Store the name of the node. h5py gives names that are not valid
-        # UTF-8 as bytes; show them readably (such nodes can be browsed but
-        # not opened by path)
+        # UTF-8 as bytes; show them readably, but keep the raw bytes in
+        # ``h5path`` (the path to open the object with)
+        raw = name
         if isinstance(name, bytes):
             name = name.decode("utf-8", "replace")
         self.name = name
@@ -186,9 +214,11 @@ class Node:
         if parent is not None:
             # The root is "/", so its children must not get a double slash
             self.path = f"{parent.path.rstrip('/')}/{self.name}"
+            self.h5path = _join_h5path(parent.h5path, raw)
 
         else:
             self.path = "/"
+            self.h5path = "/"
 
         # For the print path we don't want to treat the root as a /
         if parent is not None:
@@ -245,6 +275,9 @@ class Node:
             self.is_chunked = obj.chunks is not None
             self.ndim = obj.ndim
             try:
+                if _is_tagged_opaque(obj):
+                    # h5py shows these as void but cannot read them
+                    raise TypeError("tagged opaque")
                 self.dtype = obj.dtype
                 self.datatype = str(obj.dtype)
                 self.fillvalue = obj.fillvalue
@@ -301,17 +334,30 @@ class Node:
             if not self.has_attrs:
                 self._attrs = {}
             else:
-                with h5py.File(self.filepath, "r") as hdf:
-                    attrs = hdf[self.path].attrs
-                    self._attrs = {}
-                    # Read one at a time so a type h5py cannot convert
-                    # (e.g. an HDF5 time) does not hide the rest
-                    for key in attrs:
-                        try:
-                            self._attrs[key] = attrs[key]
-                        except Exception as e:
-                            self._attrs[key] = f"<unreadable: {e}>"
+                try:
+                    self._attrs = self._read_attrs()
+                except Exception as e:
+                    # The object or its attribute list cannot be opened
+                    # (damaged file, file gone): not cached, so a later
+                    # look tries again
+                    return {"<unreadable>": str(e)}
         return self._attrs
+
+    def _read_attrs(self):
+        """Read every attribute, one at a time."""
+        out = {}
+        with h5py.File(self.filepath, "r") as hdf:
+            attrs = hdf[self.h5path].attrs
+            # Read one at a time so a type h5py cannot convert (e.g. an
+            # HDF5 time) does not hide the rest
+            for key in attrs:
+                if isinstance(key, bytes):
+                    key = key.decode("utf-8", "replace")
+                try:
+                    out[key] = attrs[key]
+                except Exception as e:
+                    out[key] = f"<unreadable: {e}>"
+        return out
 
     @property
     def is_expanded(self):
@@ -373,7 +419,13 @@ class Node:
         except (KeyError, OSError, RuntimeError):
             # RuntimeError: a soft link loop ("too many links")
             child = group.get(key, getlink=True)
-        return Node(key, child, self.filepath, parent=self)
+        try:
+            return Node(key, child, self.filepath, parent=self)
+        except Exception:
+            # The object opened but cannot be listed (e.g. an external link
+            # to a damaged file): show the link rather than hide siblings
+            link = group.get(key, getlink=True)
+            return Node(key, link, self.filepath, parent=self)
 
     def open_node(self, limit=None):
         """Open the node of the HDF5 file.
@@ -390,7 +442,7 @@ class Node:
         if self.nr_child == 0:
             return
         with h5py.File(self.filepath, "r") as hdf:
-            group = hdf[self.path]
+            group = hdf[self.h5path]
             keys = list(group.keys())
             if limit is not None:
                 keys, self.unloaded_keys = keys[:limit], keys[limit:]
@@ -416,7 +468,7 @@ class Node:
         """
         keys, self.unloaded_keys = self.unloaded_keys, []
         with h5py.File(self.filepath, "r") as hdf:
-            group = hdf[self.path]
+            group = hdf[self.h5path]
             for start in range(0, len(keys), batch_size):
                 yield [
                     self._make_child(group, key)
@@ -502,7 +554,7 @@ class Node:
         """
         text = ""
         for key, value in self.attrs.items():
-            text += f"{key}: {value}\n"
+            text += f"{escape_controls(key)}: {value}\n"
         return text
 
     def get_attr_text(self):
@@ -518,7 +570,11 @@ class Node:
         """
         # Construct the attribute text if it hasn't already been done
         if self._attr_text is None:
-            self._attr_text = self._get_attr_text()
+            text = self._get_attr_text()
+            if self._attrs is None:
+                # Unreadable for now: try again next time
+                return text
+            self._attr_text = text
         return self._attr_text
 
     @handle_plugins
@@ -554,7 +610,7 @@ class Node:
             return ""
         else:
             with h5py.File(self.filepath, "r") as hdf:
-                dataset = hdf[self.path]
+                dataset = hdf[self.h5path]
 
                 # Read strings as text rather than bytes (b'...')
                 if h5py.check_string_dtype(dataset.dtype):
@@ -659,7 +715,7 @@ class Node:
             return np.nan, np.nan
         else:
             with h5py.File(self.filepath, "r") as hdf:
-                dataset = hdf[self.path]
+                dataset = hdf[self.h5path]
 
                 # Not chunking: read everything (``[()]`` also works for
                 # scalar datasets, unlike ``[:]``)
@@ -732,7 +788,10 @@ class Node:
         s.update(min=np.nan, max=np.nan, mean=np.nan, std=np.nan)
         chunked = use_chunks and self.is_chunked and self.size > 0
         finite_count = 0
+        # m2 is kept in units of scale**2 (scale: the largest magnitude
+        # seen) so data near the float64 maximum does not overflow
         mean = m2 = 0.0
+        scale = 0.0
         # Chunked: bottom-k sampling keeps the values with the smallest
         # random keys, a uniform sample without replacement in bounded memory.
         # Seeded so the same dataset always gives the same summary
@@ -742,7 +801,7 @@ class Node:
 
         def add(data):
             """Fold a block of values into the running summary statistics."""
-            nonlocal finite_count, mean, m2, keys, sample
+            nonlocal finite_count, mean, m2, scale, keys, sample
             data = np.asarray(data).ravel()
             s["count"] += data.size
             s["nan"] += int(np.count_nonzero(np.isnan(data)))
@@ -761,11 +820,18 @@ class Node:
             # Chan et al. parallel merge of mean and variance, in float64
             values = finite.astype(np.float64)
             n = values.size
-            chunk_mean = values.mean()
-            delta = chunk_mean - mean
+            new_scale = max(scale, float(np.abs(values).max())) or 1.0
+            m2 *= (scale / new_scale) ** 2
+            scale = new_scale
+            with np.errstate(over="ignore"):
+                chunk_mean = values.mean()
+            if not np.isfinite(chunk_mean):
+                # The sum overflowed (values near the float64 maximum)
+                chunk_mean = (values / n).sum()
+            delta = chunk_mean / scale - mean / scale
             total = finite_count + n
-            mean += delta * n / total
-            m2 += ((values - chunk_mean) ** 2).sum()
+            mean = mean * (finite_count / total) + chunk_mean * (n / total)
+            m2 += ((values / scale - chunk_mean / scale) ** 2).sum()
             m2 += delta**2 * finite_count * n / total
             finite_count = total
 
@@ -780,7 +846,7 @@ class Node:
                 keys, sample = keys[keep], sample[keep]
 
         with h5py.File(self.filepath, "r") as hdf:
-            dataset = hdf[self.path]
+            dataset = hdf[self.h5path]
             if not chunked:
                 # ``[()]`` also works for scalar datasets, unlike ``[:]``
                 add(dataset[() if select is None else (..., select)])
@@ -795,8 +861,15 @@ class Node:
                         pb.advance(step=chunk_data.size)
 
         if finite_count:
-            s["mean"], s["std"] = mean, np.sqrt(m2 / finite_count)
-            s["p5"], s["median"], s["p95"] = np.percentile(sample, [5, 50, 95])
+            s["mean"] = mean
+            s["std"] = scale * np.sqrt(m2 / finite_count)
+            with np.errstate(over="ignore", invalid="ignore"):
+                percentiles = np.percentile(sample, [5, 50, 95])
+            if not np.isfinite(percentiles).all():
+                # Interpolating between huge values overflowed
+                percentiles = np.percentile(sample / scale, [5, 50, 95])
+                percentiles *= scale
+            s["p5"], s["median"], s["p95"] = percentiles
         else:
             s["p5"] = s["median"] = s["p95"] = np.nan
         s["approximate"] = finite_count > sample.size

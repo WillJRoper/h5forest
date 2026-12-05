@@ -35,18 +35,25 @@ class _InlineThread:
 _FAKE_THREADING = SimpleNamespace(Thread=_InlineThread)
 
 
+def _inline_start(target=None, thread_class=None, thread=None):
+    """Stand-in for start_worker: plain workers run inline."""
+    if thread is None and thread_class is None:
+        thread = _InlineThread(target)
+    elif thread is None:
+        thread = thread_class(target=target, daemon=True)
+    thread.start()
+    return thread
+
+
 @contextlib.contextmanager
 def inline_background(forest=None):
     """Run background plotting inline: worker and UI hand-off both."""
     forest = forest or Mock()
     forest.call_in_ui.side_effect = lambda f, *a: f(*a)
     with (
-        # Replace only this module's view of threading: patching
-        # threading.Thread itself would also hit Matplotlib's own threads
-        patch(
-            "h5forest.plotting.threading",
-            SimpleNamespace(Thread=_InlineThread),
-        ),
+        # Run plain workers inline (patching threading.Thread itself would
+        # also hit Matplotlib's own threads)
+        patch("h5forest.plotting.start_worker", _inline_start),
         patch("h5forest.h5_forest.H5Forest", return_value=forest),
         patch("h5forest.utils.WaitIndicator"),
     ):
@@ -430,6 +437,7 @@ class TestScatterPlotter:
         node.ndim = 1
         node.shape = (100,)
         node.path = "/data/x_values"
+        node.h5path = "/data/x_values"
         node.get_min_max = Mock(return_value=(0.0, 10.0))
 
         result = plotter.set_x_key(node)
@@ -510,6 +518,7 @@ class TestScatterPlotter:
         node.ndim = 1
         node.shape = (100,)
         node.path = "/data/y_values"
+        node.h5path = "/data/y_values"
         node.get_min_max = Mock(return_value=(5.0, 15.0))
 
         result = plotter.set_y_key(node)
@@ -614,11 +623,13 @@ class TestScatterPlotter:
         x_node.chunks = (1,)
         x_node.filepath = "/tmp/test.h5"
         x_node.path = "/x_data"
+        x_node.h5path = "/x_data"
 
         y_node = Mock()
         y_node.chunks = (1,)
         y_node.filepath = "/tmp/test.h5"
         y_node.path = "/y_data"
+        y_node.h5path = "/y_data"
 
         plotter.plot_params = {"x": (x_node, None), "y": (y_node, None)}
 
@@ -702,6 +713,7 @@ class TestScatterPlotter:
         x_node.chunks = (5,)  # Chunk size of 5
         x_node.filepath = "/tmp/test.h5"
         x_node.path = "/x_data"
+        x_node.h5path = "/x_data"
         x_node.shape = (10,)
         x_node.size = 10
 
@@ -709,6 +721,7 @@ class TestScatterPlotter:
         y_node.chunks = (5,)  # Same chunk size
         y_node.filepath = "/tmp/test.h5"
         y_node.path = "/y_data"
+        y_node.h5path = "/y_data"
         y_node.shape = (10,)
         y_node.size = 10
 
@@ -799,11 +812,13 @@ class TestScatterPlotter:
         x_node.chunks = (1,)
         x_node.filepath = "/tmp/test.h5"
         x_node.path = "/x_data"
+        x_node.h5path = "/x_data"
 
         y_node = Mock()
         y_node.chunks = (1,)
         y_node.filepath = "/tmp/test.h5"
         y_node.path = "/y_data"
+        y_node.h5path = "/y_data"
 
         plotter.plot_params = {"x": (x_node, None), "y": (y_node, None)}
 
@@ -861,11 +876,13 @@ class TestScatterPlotter:
         x_node.chunks = (1,)
         x_node.filepath = "/tmp/test.h5"
         x_node.path = "/x_data"
+        x_node.h5path = "/x_data"
 
         y_node = Mock()
         y_node.chunks = (1,)
         y_node.filepath = "/tmp/test.h5"
         y_node.path = "/y_data"
+        y_node.h5path = "/y_data"
 
         plotter.plot_params = {"x": (x_node, None), "y": (y_node, None)}
 
@@ -1277,6 +1294,7 @@ class TestHistogramPlotterErrorHandling:
         node = Mock()
         node.filepath = "/tmp/test.h5"
         node.path = "/hist_data"
+        node.h5path = "/hist_data"
         node.chunks = 1
         node.is_chunked = False
 
@@ -1309,6 +1327,7 @@ class TestHistogramPlotterErrorHandling:
         node = Mock()
         node.filepath = "/tmp/test.h5"
         node.path = "/hist_data"
+        node.h5path = "/hist_data"
         node.chunks = 1
         node.is_chunked = False
 
@@ -1411,6 +1430,7 @@ class TestHistogramPlotterErrorHandling:
         node = Mock()
         node.filepath = "/tmp/test.h5"
         node.path = "/hist_data"
+        node.h5path = "/hist_data"
         node.chunks = 1
         node.is_chunked = False
 
@@ -1429,9 +1449,7 @@ class TestHistogramPlotterErrorHandling:
 
         plotter.compute_hist(text)
 
-        with pytest.raises(
-            RuntimeError, match="failed to determine data range"
-        ):
+        with pytest.raises(ValueError, match="failed to determine data range"):
             plotter._join_thread("compute_hist_thread")
 
         assert plotter.compute_hist_thread is None
@@ -1629,6 +1647,7 @@ class TestHistogramPlotter:
         # Create mock node
         node = Mock()
         node.path = "/histogram/data"
+        node.h5path = "/histogram/data"
         node.get_min_max = Mock(return_value=(0.0, 100.0))
 
         result = plotter.set_data_key(node)
@@ -1657,6 +1676,7 @@ class TestHistogramPlotter:
         node = Mock()
         node.filepath = "/tmp/test.h5"
         node.path = "/hist_data"
+        node.h5path = "/hist_data"
         node.chunks = 1
         node.is_chunked = False
 
@@ -1706,6 +1726,7 @@ class TestHistogramPlotter:
         node = Mock()
         node.filepath = "/tmp/test.h5"
         node.path = "/hist_data"
+        node.h5path = "/hist_data"
         node.chunks = 1
         node.is_chunked = False
 
@@ -1752,6 +1773,7 @@ class TestHistogramPlotter:
         node = Mock()
         node.filepath = "/tmp/test.h5"
         node.path = "/hist_data"
+        node.h5path = "/hist_data"
         node.chunks = (5,)
         node.is_chunked = True
         node.n_chunks = (2,)
@@ -2016,6 +2038,7 @@ class TestPlotterIntegration:
         x_node.ndim = 1
         x_node.shape = (100,)
         x_node.path = "/x_scatter"
+        x_node.h5path = "/x_scatter"
         x_node.filepath = histogram_h5_file
         x_node.get_min_max = Mock(return_value=(0.0, 99.0))
         x_node.chunks = (1,)
@@ -2024,6 +2047,7 @@ class TestPlotterIntegration:
         y_node.ndim = 1
         y_node.shape = (100,)
         y_node.path = "/y_scatter"
+        y_node.h5path = "/y_scatter"
         y_node.filepath = histogram_h5_file
         y_node.get_min_max = Mock(return_value=(0.0, 198.0))
         y_node.chunks = (1,)
@@ -2070,6 +2094,7 @@ class TestPlotterIntegration:
         # Create mock node to avoid ProgressBar issues
         node = Mock()
         node.path = "/data"
+        node.h5path = "/data"
         node.filepath = histogram_h5_file
         node.get_min_max = Mock(return_value=(-3.0, 3.0))
 
@@ -2202,6 +2227,7 @@ class TestChunkedHistogramComputation:
         node = Mock()
         node.filepath = str(temp_chunked_h5_file)
         node.path = "/chunked_data"
+        node.h5path = "/chunked_data"
         node.chunks = (10, 10)
         node.is_chunked = True
         node.n_chunks = (10, 10)
@@ -2281,6 +2307,7 @@ class TestChunkedHistogramComputation:
         node = Mock()
         node.filepath = str(filepath)
         node.path = "/positive_data"
+        node.h5path = "/positive_data"
         node.chunks = (10, 10)
         node.is_chunked = True
         node.n_chunks = (10, 10)

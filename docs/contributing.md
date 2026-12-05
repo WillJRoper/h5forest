@@ -15,73 +15,76 @@ We welcome contributions to `h5forest`! This guide will help you get started wit
 
 1. **Fork and clone the repository:**
 
-   ```bash
-   git clone https://github.com/yourusername/h5forest.git
-   cd h5forest
-   ```
+    ```bash
+    git clone https://github.com/yourusername/h5forest.git
+    cd h5forest
+    ```
 
 2. **Install in development mode:**
 
-   ```bash
-   pip install -e ".[dev,test]"
-   ```
+    ```bash
+    pip install -e ".[dev,test]"
+    ```
 
-   This installs `h5forest` along with development dependencies:
-   - `ruff` - Code linting and formatting
-   - `pytest` - Testing framework
-   - Additional testing utilities
+    This installs `h5forest` along with development dependencies:
+
+    - `ruff` - Code linting and formatting
+    - `pytest` - Testing framework
+    - Additional testing utilities
 
 3. **Install documentation tools (optional):**
 
-   ```bash
-   pip install -e ".[docs]"
-   ```
+    ```bash
+    pip install -e ".[docs]"
+    ```
 
-   This enables local documentation building with:
-   - `mkdocs` - Documentation site generator
-   - `mkdocs-material` - Material theme for MkDocs
-   - Related plugins and extensions
+    This enables local documentation building with:
+
+    - `mkdocs` - Documentation site generator
+    - `mkdocs-material` - Material theme for MkDocs
+    - Related plugins and extensions
 
 4. **Install pre-commit hooks:**
 
-   ```bash
-   pip install pre-commit
-   pre-commit install
-   ```
+    ```bash
+    pip install pre-commit
+    pre-commit install
+    ```
 
-   Pre-commit hooks automatically enforce our code quality standards. Pull requests that don't pass these checks will be rejected by our CI workflows.
+    Pre-commit hooks automatically enforce our code quality standards. Pull requests that don't pass these checks will be rejected by our CI workflows.
 
-   The hooks perform the following checks:
-   - **Ruff linting and formatting** - Ensures code style consistency (PEP 8, 79 char lines, etc.)
-   - **Merge conflict detection** - Prevents accidental merge conflict markers
-   - **Large file prevention** - Stops large files from being added
-   - **Case conflict checks** - Avoids filename case issues across operating systems
+    The hooks perform the following checks:
 
-   Once installed, these checks run automatically on staged files before every commit, catching issues early and saving time in the review process.
+    - **Ruff linting and formatting** - Ensures code style consistency (PEP 8, 79 char lines, etc.)
+    - **Merge conflict detection** - Prevents accidental merge conflict markers
+    - **Large file prevention** - Stops large files from being added
+    - **Case conflict checks** - Avoids filename case issues across operating systems
 
-   You can also run them manually:
+    Once installed, these checks run automatically on staged files before every commit, catching issues early and saving time in the review process.
 
-   ```bash
-   # Run on all files
-   pre-commit run --all-files
+    You can also run them manually:
 
-   # Run on specific files
-   pre-commit run --files path/to/file.py
-   ```
+    ```bash
+    # Run on all files
+    pre-commit run --all-files
+
+    # Run on specific files
+    pre-commit run --files path/to/file.py
+    ```
 
 5. **Verify installation:**
 
-   ```bash
-   # Run tests
-   pytest
+    ```bash
+    # Run tests
+    pytest
 
-   # Check linting
-   ruff check .
+    # Check linting
+    ruff check .
 
-   # Try the application
-   python tests/fixtures/create_fixtures.py
-   h5forest tests/fixtures/simple.h5
-   ```
+    # Try the application
+    python tests/fixtures/create_fixtures.py
+    h5forest tests/fixtures/simple.h5
+    ```
 
 ## Development Workflow
 
@@ -89,16 +92,17 @@ We welcome contributions to `h5forest`! This guide will help you get started wit
 
 1. **Create a new branch:**
 
-   ```bash
-   git checkout -b feature/your-feature-name
-   # or
-   git checkout -b fix/issue-description
-   ```
+    ```bash
+    git checkout -b feature/your-feature-name
+    # or
+    git checkout -b fix/issue-description
+    ```
 
 2. **Run tests to ensure everything works:**
-   ```bash
-   pytest
-   ```
+
+    ```bash
+    pytest
+    ```
 
 ### Making Changes
 
@@ -108,37 +112,38 @@ We welcome contributions to `h5forest`! This guide will help you get started wit
 
 3. **Run tests and linting:**
 
-   ```bash
-   # Run all tests
-   pytest
+    ```bash
+    # Run all tests
+    pytest
 
-   # Check code formatting
-   ruff check .
-   ruff format .
+    # Check code formatting
+    ruff check .
+    ruff format .
 
-   # Fix auto-fixable issues
-   ruff check --fix .
-   ```
+    # Fix auto-fixable issues
+    ruff check --fix .
+    ```
 
 4. **Test your changes manually:**
-   ```bash
-   h5forest path/to/test/file.h5
-   ```
+
+    ```bash
+    h5forest path/to/test/file.h5
+    ```
 
 ### Submitting Changes
 
 1. **Commit your changes:**
 
-   ```bash
-   git add .
-   git commit -m "Add feature: description of changes"
-   ```
+    ```bash
+    git add .
+    git commit -m "Add feature: description of changes"
+    ```
 
 2. **Push to your fork:**
 
-   ```bash
-   git push origin feature/your-feature-name
-   ```
+    ```bash
+    git push origin feature/your-feature-name
+    ```
 
 3. **Create a Pull Request** on GitHub
 
@@ -418,10 +423,11 @@ self.filter_my_condition = lambda: app.some_condition
 ```
 
 Common filters:
+
 - `self.filter_normal_mode` - Only in normal mode
 - `self.filter_hist_mode` - Only in histogram mode
 - `self.filter_tree_focus` - Only when tree has focus
-- `self.filter_not_normal_mode` - In any leader mode
+- `self.filter_leader_mode` - In any leader mode
 
 #### 5. Create a Label
 
@@ -429,7 +435,7 @@ Add a label for the hotkey display:
 
 ```python
 self.my_action_label = Label(
-    translate_key_label(self.my_new_key) + ": Description"
+    f"{translate_key_label(self.my_new_key)} → Description"
 )
 ```
 

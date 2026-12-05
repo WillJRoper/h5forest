@@ -448,11 +448,11 @@ class TestAppBindings:
                     mock_indicator.stop.assert_called_once()
 
                     # Verify auto-update was triggered
-                    mock_app.app.loop.call_soon_threadsafe.assert_called_once()
+                    mock_app.call_in_ui.assert_called_once()
 
                     # Execute the update_search callback (lines 112-124)
-                    call_args = mock_app.app.loop.call_soon_threadsafe
-                    update_callback = call_args.call_args[0][0]
+                    update_callback = mock_app.call_in_ui.call_args[0][0]
+                    mock_app._search_accept_pending = False
                     update_callback()
 
                     # Verify the update happened
@@ -512,8 +512,8 @@ class TestAppBindings:
                     thread_target()
 
                     # Execute the update_search callback
-                    call_args = mock_app.app.loop.call_soon_threadsafe
-                    update_callback = call_args.call_args[0][0]
+                    update_callback = mock_app.call_in_ui.call_args[0][0]
+                    mock_app._search_accept_pending = False
                     update_callback()
 
                     # With empty query, filter_tree should NOT be called

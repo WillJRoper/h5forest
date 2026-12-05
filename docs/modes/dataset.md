@@ -56,13 +56,14 @@ median and 5th/95th percentiles of the finite values. Percentiles are
 exact when the dataset is read whole; when read chunk by chunk they are
 estimated from a random sample of 100,000 values and marked with `~`.
 
-For a 2D dataset these first prompt for a column (e.g. `1`) and compute the
-statistic over that column only; the result is labelled with it, e.g.
-`/path/to/dataset[:, 1]: Mean = 9.5`. Other dimensionalities use every value.
+For a 2D dataset the summary first prompts for a column (e.g. `1`) and
+covers that column only; the result is labelled with it, e.g.
+`/path/to/dataset[:, 1]: 1000 values` followed by the statistics lines.
+Other dimensionalities use every value.
 
-For a compound (table) dataset they prompt for a field name instead (the
+For a compound (table) dataset it prompts for a field name instead (the
 metadata panel lists the fields and their types) and only that field is
-read, e.g. `/path/to/table["mass"]: Mean = 9.5`. Unknown or non-numeric
+read, e.g. `/path/to/table["mass"]: 1000 values`. Unknown or non-numeric
 fields are refused, as are string datasets.
 
 ### Exporting and Reusing Data

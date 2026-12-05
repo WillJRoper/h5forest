@@ -18,15 +18,27 @@ import numpy as np
 import plotext
 from matplotlib.colors import LogNorm
 from matplotlib.figure import Figure
+from matplotlib.mathtext import MathTextParser
 
 from h5forest import kitty_graphics
 from h5forest.config import MAX_DENSITY_BINS, MAX_HIST_BINS
 from h5forest.errors import error_handler
 from h5forest.node import chunk_slices, selection_label
-from h5forest.progress import ProgressBar
+from h5forest.progress import ProgressBar, start_worker
 
 # Supress warnings related to numpy
 warnings.filterwarnings("ignore")
+
+# Matplotlib backends that cannot open a window
+NON_INTERACTIVE_BACKENDS = {
+    "agg",
+    "cairo",
+    "pdf",
+    "pgf",
+    "ps",
+    "svg",
+    "template",
+}
 
 
 def _parse_bins(text, limit, what):
@@ -51,10 +63,42 @@ def _bin_edges(vmin, vmax, nbins, scale):
     if scale == "log":
         if vmin == vmax:
             vmin, vmax = vmin / 2, vmax * 2
-        return np.logspace(np.log10(vmin), np.log10(vmax), nbins + 1)
+        edges = np.logspace(np.log10(vmin), np.log10(vmax), nbins + 1)
+        # The end edges can round just inside the data, dropping its extremes
+        edges[0], edges[-1] = vmin, vmax
+        return edges
     if vmin == vmax:
         vmin, vmax = vmin - 0.5, vmax + 0.5
     return np.linspace(vmin, vmax, nbins + 1)
+
+
+def _merge_bins(hist, edges, max_bins):
+    """Merge neighbouring bins until there are at most ``max_bins``.
+
+    The terminal cannot show more bars than it has columns for, and
+    plotext takes seconds to draw thousands of them.
+    """
+    factor = -(-len(hist) // max(1, max_bins))
+    if factor <= 1:
+        return hist, edges
+    pad = -len(hist) % factor
+    merged = np.concatenate([hist, np.zeros(pad)]).reshape(-1, factor)
+    return merged.sum(axis=1), np.append(edges[:-1:factor], edges[-1])
+
+
+def _math_safe(label):
+    """Return ``label``, with ``$`` escaped if it is not valid mathtext.
+
+    Dataset names can contain pairs of ``$`` that Matplotlib would read as
+    (broken) maths; a label the user typed as valid maths is kept.
+    """
+    if label.count("$") < 2:
+        return label
+    try:
+        MathTextParser("path").parse(label)
+    except ValueError:
+        return label.replace("$", r"\$")
+    return label
 
 
 def _fraction(values, scale, flip=False):
@@ -429,7 +473,16 @@ class Plotter:
 
     @error_handler
     def show(self):
-        """Show the plot and reset everything."""
+        """Show the plot in a Matplotlib window."""
+        backend = plt.get_backend().lower()
+        if backend in NON_INTERACTIVE_BACKENDS:
+            # No window can open (e.g. over SSH); Matplotlib's own warning
+            # is silenced
+            raise ValueError(
+                f"No Matplotlib window available (backend {backend}): set "
+                "the plotting backend to terminal or kitty, or save the "
+                "plot instead"
+            )
         plt.show()
 
     @error_handler
@@ -570,7 +623,7 @@ class Plotter:
                 if not handed_over:
                     app.call_in_ui(done)
 
-        threading.Thread(target=work, daemon=True).start()
+        start_worker(work)
 
     def plot_and_show(self, text, use_chunks=False):
         """
@@ -727,12 +780,6 @@ class ScatterPlotter(Plotter):
         """
         from h5forest.h5_forest import H5Forest
 
-        # There should only ever be one range calculation for an axis. If the
-        # user changes their selection quickly, finish the earlier worker
-        # before replacing it so the old result cannot arrive late and
-        # overwrite the range for this dataset.
-        self._join_thread(f"assign{axis}_thread")
-
         # Check the node is 1D (a 2D node needs a column picked)
         if select is None and node.ndim > 1:
             H5Forest().print("Dataset must be 1D!")
@@ -767,12 +814,16 @@ class ScatterPlotter(Plotter):
         def run_in_thread():
             """Compute the axis data range in the background."""
             vmin, vmax = node.get_min_max(select=select)
-            setattr(self, f"{axis}_min", vmin)
-            setattr(self, f"{axis}_max", vmax)
+            # A worker replaced by a newer selection keeps its result (and
+            # any error) to itself: nobody joins it
+            if getattr(self, f"assign{axis}_thread") is thread:
+                setattr(self, f"{axis}_min", vmin)
+                setattr(self, f"{axis}_max", vmax)
 
-        thread = PlotThread(target=run_in_thread)
+        # Set before it starts: the worker checks it is still the current one
+        thread = PlotThread(target=run_in_thread, daemon=True)
         setattr(self, f"assign{axis}_thread", thread)
-        thread.start()
+        start_worker(thread=thread)
 
         return self.plot_text
 
@@ -948,7 +999,16 @@ class ScatterPlotter(Plotter):
             ``(counts, x_edges, y_edges)`` of its 2D histogram. None if
             validation failed.
         """
+
         from h5forest.h5_forest import H5Forest
+
+        # An axis changed while we waited makes this plot stale: say nothing
+        generation = self.generation
+
+        def refuse(message):
+            """Report why the plot cannot be made (unless it is stale)."""
+            if generation == self.generation:
+                H5Forest().print(message)
 
         # Don't move on until the data ranges are known
         self._join_thread("assignx_thread")
@@ -966,7 +1026,7 @@ class ScatterPlotter(Plotter):
             ("y", self.y_min, self.y_max),
         ):
             if vmin is None or vmax is None:
-                H5Forest().print(
+                refuse(
                     f"Cannot plot: failed to determine {axis}-axis data "
                     "range. See error above for details."
                 )
@@ -978,7 +1038,7 @@ class ScatterPlotter(Plotter):
             ("y", y_scale, self.y_min),
         ):
             if scale == "log" and vmin <= 0:
-                H5Forest().print(
+                refuse(
                     f"Cannot use log scale on {axis}-axis: data contains "
                     f"{'zero' if vmin == 0 else 'negative'} values "
                     f"(min = {vmin})"
@@ -997,12 +1057,12 @@ class ScatterPlotter(Plotter):
                 "density bins",
             )
         except ValueError as e:
-            H5Forest().print(f"Error: {e}")
+            refuse(f"Error: {e}")
             return None
         if not np.isfinite(
             [self.x_min, self.x_max, self.y_min, self.y_max]
         ).all():
-            H5Forest().print(
+            refuse(
                 "Cannot plot density: data range is not finite (the data "
                 "may be empty or contain infinities)"
             )
@@ -1024,8 +1084,8 @@ class ScatterPlotter(Plotter):
         x_node, x_col = self.plot_params["x"]
         y_node, y_col = self.plot_params["y"]
         with h5py.File(x_node.filepath, "r") as hdf:
-            x_dset = hdf[x_node.path]
-            y_dset = hdf[y_node.path]
+            x_dset = hdf[x_node.h5path]
+            y_dset = hdf[y_node.h5path]
             if not use_chunks or not x_node.is_chunked:
                 yield x_dset[_index(..., x_col)], y_dset[_index(..., y_col)]
                 return
@@ -1093,8 +1153,8 @@ class ScatterPlotter(Plotter):
         self._create_figure()
 
         # Set the labels
-        self.ax.set_xlabel(x_label)
-        self.ax.set_ylabel(y_label)
+        self.ax.set_xlabel(_math_safe(x_label))
+        self.ax.set_ylabel(_math_safe(y_label))
 
         # Set the scale with error handling
         try:
@@ -1248,11 +1308,6 @@ class HistogramPlotter(Plotter):
                 The column of a 2D node or field of a compound node to
                 use, None to use a 1D node whole.
         """
-        # Finish any previous range calculation before replacing its thread.
-        # Otherwise a late result from the old dataset could overwrite the
-        # range we are about to calculate for this one.
-        self._join_thread("assign_data_thread")
-
         # Set the plot parameter for the data key (any plot in progress for
         # the old selection is now stale)
         self.generation += 1
@@ -1271,16 +1326,17 @@ class HistogramPlotter(Plotter):
         self.x_max = None
 
         def run_in_thread():
-            # Get the minimum and maximum values for the x and y axes
-            """Compute the axis data range in the background."""
-            self.x_min, self.x_max = node.get_min_max(select=select)
+            """Compute the data range in the background."""
+            vmin, vmax = node.get_min_max(select=select)
+            # A worker replaced by a newer selection keeps its result (and
+            # any error) to itself: nobody joins it
+            if self.assign_data_thread is thread:
+                self.x_min, self.x_max = vmin, vmax
 
-        # Run the thread but don't move on until it's finished
-        self.assign_data_thread = PlotThread(target=run_in_thread)
-
-        # Start the thread (we'll join later to ensure its finished when we
-        # need it)
-        self.assign_data_thread.start()
+        # Joined (in a worker) when the histogram needs the range
+        thread = PlotThread(target=run_in_thread, daemon=True)
+        self.assign_data_thread = thread
+        start_worker(thread=thread)
 
         return self.plot_text
 
@@ -1297,7 +1353,7 @@ class HistogramPlotter(Plotter):
         """
         label = selection_label(node.path, select)
         with h5py.File(node.filepath, "r") as hdf:
-            dtype = hdf[node.path].dtype
+            dtype = hdf[node.h5path].dtype
         if isinstance(select, str):
             dtype = dtype[select]
         if dtype.kind not in "biuf":
@@ -1356,7 +1412,10 @@ class HistogramPlotter(Plotter):
                 """Read the weights for ``rows`` (NaN weights count as 0)."""
                 if weights is None:
                     return None
-                w = hdf[weights[0].path][_index(rows, weights[1])]
+                w = hdf[weights[0].h5path][_index(rows, weights[1])]
+                # In float64: small types (uint8, float16) would overflow
+                # when np.histogram sums them
+                w = np.asarray(w, dtype=np.float64)
                 return np.where(np.isnan(w), 0, w)
 
             # Split the text
@@ -1376,7 +1435,7 @@ class HistogramPlotter(Plotter):
             # Check that min/max values are available
             # If None after joining thread, it means get_min_max() failed
             if self.x_min is None or self.x_max is None:
-                raise RuntimeError(
+                raise ValueError(
                     "Cannot compute histogram: failed to determine data range"
                 )
 
@@ -1408,7 +1467,7 @@ class HistogramPlotter(Plotter):
             if should_load_all:
                 # Get the data all at once
                 with h5py.File(node.filepath, "r") as hdf:
-                    data = hdf[node.path][_index(..., select)]
+                    data = hdf[node.h5path][_index(..., select)]
                     w = read_weights(hdf, ...)
 
                 # Compute the histogram
@@ -1422,7 +1481,7 @@ class HistogramPlotter(Plotter):
 
                 # Get the data
                 with h5py.File(node.filepath, "r") as hdf:
-                    data = hdf[node.path]
+                    data = hdf[node.h5path]
 
                     # Loop over the chunks
                     total = node.selected_size(select)
@@ -1457,8 +1516,7 @@ class HistogramPlotter(Plotter):
         self.xs = None
         self.widths = None
         self.bin_edges = None
-        self.compute_hist_thread = PlotThread(target=run_in_thread)
-        self.compute_hist_thread.start()
+        self.compute_hist_thread = start_worker(run_in_thread, PlotThread)
 
         return self.plot_text
 
@@ -1559,7 +1617,7 @@ class HistogramPlotter(Plotter):
             )
 
         # Set the labels
-        self.ax.set_xlabel(x_label)
+        self.ax.set_xlabel(_math_safe(x_label))
         weighted = "weights" in self.plot_params
         self.ax.set_ylabel("Weighted count" if weighted else "$N$")
 
@@ -1594,6 +1652,7 @@ class HistogramPlotter(Plotter):
             return self._rendered[1]
 
         text, hist, edges = self.terminal_plot
+        hist, edges = _merge_bins(hist, edges, 2 * width)
         rows = [row.split(": ")[1].strip() for row in text.split("\n")[:5]]
         key, _, x_label, x_scale, y_scale = rows
 
