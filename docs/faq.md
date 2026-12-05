@@ -26,7 +26,7 @@ export PATH=$PATH:~/.local/bin
 
 ```bash
 # Check for missing dependencies
-python -c "import h5py, numpy, prompt_toolkit, matplotlib, plotext"
+python -c "import h5py, numpy, prompt_toolkit, matplotlib, plotext, rapidfuzz, ruamel.yaml"
 
 # If any fail, reinstall h5forest
 pip install --upgrade h5forest

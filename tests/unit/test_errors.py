@@ -171,7 +171,7 @@ class TestErrorHandler:
 
     @pytest.mark.parametrize(
         "installed, hint",
-        [(False, "pip install h5forest[hdf5plugin]"), (True, "plugin path")],
+        [(False, 'pip install "h5forest[hdf5plugin]"'), (True, "plugin path")],
     )
     def test_handle_plugins_missing_filter(self, installed, hint):
         """A missing filter suggests hdf5plugin, or the plugin path."""

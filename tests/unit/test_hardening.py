@@ -891,3 +891,329 @@ def test_refusals_escape_control_characters():
     app = Mock()
     refuse_non_values(app, Mock(is_group=True, path="/a\nb"))
     app.print.assert_called_once_with("/a\\nb is not a Dataset")
+
+
+# --- Round 5 ---------------------------------------------------------------
+
+
+def _two_children(tmp_path):
+    path = str(tmp_path / "two.h5")
+    with h5py.File(path, "w") as hdf:
+        hdf["g/alpha"] = np.arange(3)
+        hdf["g/beta"] = np.arange(3)
+    tree = Tree(path)
+    tree.get_all_paths()
+    tree.unpack_thread.join()
+    return tree
+
+
+def test_changing_the_query_finds_children_the_last_one_skipped(tmp_path):
+    tree = _two_children(tmp_path)
+    assert "alpha" in tree.filter_tree("alpha")
+    assert "beta" in tree.filter_tree("beta")
+    assert tree.matched_paths == {"/g/beta"}
+
+
+def test_a_search_opened_group_the_user_closes_stays_theirs(tmp_path):
+    tree = _two_children(tmp_path)
+    tree.filter_tree("alpha")
+    group = tree.root.children[0]
+    tree.close_node(group, tree.nodes_by_row.index(group))
+    assert group not in tree.search_opened_nodes
+    group.open_node()
+    tree.restore_tree()
+    assert group.children
+
+
+class TestAppendWhileFiltered:
+    def _filtered(self, tmp_path):
+        tree = _two_children(tmp_path)
+        tree.filter_tree("alpha")
+        return tree, tree.root.children[0]
+
+    def test_root_children_wait_for_the_search_to_end(self, tmp_path):
+        tree, _ = self._filtered(tmp_path)
+        assert tree.append_children(tree.root, [Mock()]) is None
+
+    def test_partly_shown_group_waits(self, tmp_path):
+        tree, group = self._filtered(tmp_path)
+        group.children.append(Mock())  # loaded but not shown
+        assert tree.append_children(group, [Mock()]) is None
+
+    def test_fully_shown_group_grows(self, tmp_path):
+        tree, group = self._filtered(tmp_path)
+        new = Mock(depth=group.depth + 1)
+        new.to_tree_text.return_value = "new"
+        assert tree.append_children(group, [new]) == 3
+        assert tree.nodes_by_row[3] is new
+
+    def test_hidden_group_waits(self, tmp_path):
+        tree, group = self._filtered(tmp_path)
+        assert tree.append_children(Mock(children=[]), [Mock()]) is None
+
+
+def test_editing_after_an_early_enter_cancels_the_accept():
+    from h5forest.h5_forest import H5Forest
+
+    app = MagicMock(_flag_search_mode=True, _search_accept_pending=True)
+    app.search_timer = None
+    H5Forest._on_search_text_changed(app, None)
+    app.search_timer.cancel()
+    assert not app._search_accept_pending
+
+
+def test_keys_pressed_quickly_after_esc_act_alone(temp_h5_file):
+    from tests.unit.test_prompt_input import _run as run
+
+    errors = []
+
+    def start(app):
+        app.app.loop.set_exception_handler(lambda loop, c: errors.append(c))
+        _later(app, 1, app.app.exit)
+
+    # Esc - and Esc 0 used to set a repeat count that crashed Down
+    app = run(temp_h5_file, start, "\x1b-\x1b[B\x1b0\x1b[B")
+    assert not errors and app.current_row == 2
+
+
+@pytest.fixture
+def odd_types(tmp_path):
+    path = str(tmp_path / "odd.h5")
+    tagged = h5py.h5t.create(h5py.h5t.OPAQUE, 4)
+    tagged.set_tag(b"t")
+    compound = h5py.h5t.create(h5py.h5t.COMPOUND, 8)
+    compound.insert(b"x", 0, h5py.h5t.NATIVE_INT32)
+    compound.insert(b"y", 4, tagged)
+    bad_field = h5py.h5t.create(h5py.h5t.COMPOUND, 4)
+    bad_field.insert(b"f\xff", 0, h5py.h5t.NATIVE_INT32)
+    space = h5py.h5s.create_simple((2,))
+    with h5py.File(path, "w") as hdf:
+        for name, tid in [
+            (b"vlen", h5py.h5t.vlen_create(tagged)),
+            (b"array", h5py.h5t.array_create(tagged, (2,))),
+            (b"compound", compound),
+            (b"bad_field", bad_field),
+        ]:
+            h5py.h5d.create(hdf.id, name, tid, space)
+        hdf["plain"] = np.zeros(2, dtype=[("a", "i4"), ("b", "f8")])
+    return path
+
+
+def test_types_built_from_tagged_opaque_are_unsupported(odd_types):
+    root = _root(odd_types)
+    root.open_node()
+    types = {c.name: c.datatype for c in root.children}
+    for name in ("vlen", "array", "compound", "bad_field"):
+        assert types[name] == "unsupported HDF5 type"
+    assert types["plain"] != "unsupported HDF5 type"
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs FIFOs")
+def test_external_link_to_a_fifo_is_a_link_row(tmp_path):
+    os.mkfifo(tmp_path / "pipe.h5")
+    path = str(tmp_path / "f.h5")
+    with h5py.File(path, "w") as hdf:
+        hdf["e"] = h5py.ExternalLink("pipe.h5", "/x")
+    root = _root(path)
+    root.open_node()
+    assert root.children[0].kind == "Broken link"
+
+
+class TestFailedReadsLeaveDatasetMode:
+    def _app(self):
+        app = MagicMock()
+        node = app.tree.get_current_node.return_value
+        node.is_group = False
+        node.shape = (3,)
+        node.datatype = "int64"
+        node.get_value_text.side_effect = ValueError("Cannot read dataset")
+        return app
+
+    def test_v(self):
+        from h5forest.bindings.dataset_funcs import show_values
+
+        app = self._app()
+        with patch("h5forest.h5_forest.H5Forest", return_value=app):
+            show_values(MagicMock())
+        app.return_to_normal_mode.assert_called_once()
+        assert "Cannot read dataset" in app.print.call_args[0][0]
+
+    def test_capital_v(self):
+        from h5forest.bindings.dataset_funcs import show_values_in_range
+
+        app = self._app()
+        app.user_input = "0:2"
+        with patch("h5forest.h5_forest.H5Forest", return_value=app):
+            show_values_in_range(MagicMock())
+            with pytest.raises(ValueError):
+                app.input.call_args[0][1]()
+        app.return_to_normal_mode.assert_called_once()
+
+
+def test_selected_empty_string_is_shown_quoted(tmp_path):
+    path = str(tmp_path / "s.h5")
+    with h5py.File(path, "w") as hdf:
+        hdf["s"] = np.array(["a", ""], dtype=h5py.string_dtype())
+    text = _child(_root(path), "s").get_value_text(index=(1,))
+    assert text.startswith("''\n\nShowing 1/2")
+
+
+@patch("h5forest.h5_forest.H5Forest")
+@patch("h5forest.node.ProgressBar", MagicMock())
+@patch("h5forest.plotting.ProgressBar", MagicMock())
+def test_weights_needing_a_missing_filter_say_so(forest, tmp_path):
+    from h5forest.plotting import HistogramPlotter
+
+    path = str(tmp_path / "w.h5")
+    with h5py.File(path, "w") as hdf:
+        hdf["d"] = np.arange(10.0)
+        hdf["w"] = np.ones(10)
+    root = _root(path)
+    plotter = HistogramPlotter()
+    plotter.set_data_key(_child(root, "d"))
+    plotter.set_weights_key(_child(root, "w"))
+    plotter._join_thread("assign_data_thread")
+    missing = OSError("can't open directory (/plugin)")
+    with patch.object(h5py.Dataset, "__getitem__", side_effect=missing):
+        plotter.compute_hist(plotter.plot_text)
+        with pytest.raises(PluginError):
+            plotter._join_thread("compute_hist_thread")
+
+
+def test_copy_snippet_keeps_emoji_names(tmp_path):
+    from h5forest.bindings.dataset_funcs import copy_snippet
+
+    path = str(tmp_path / "e.h5")
+    with h5py.File(path, "w") as hdf:
+        hdf["data_\U0001f600"] = np.arange(3)
+    app = MagicMock()
+    root = _root(path)
+    root.open_node()
+    app.tree.get_current_node.return_value = root.children[0]
+    with (
+        patch("h5forest.h5_forest.H5Forest", return_value=app),
+        patch("h5forest.bindings.dataset_funcs.copy_and_report") as copy,
+    ):
+        copy_snippet(MagicMock())
+    namespace = {}
+    exec(copy.call_args[0][1], namespace)
+    assert list(namespace["data"]) == [0, 1, 2]
+
+
+class TestFieldPrompt:
+    FIELDS = ("a\nb", " sp", "s")
+
+    def _answer(self, text):
+        from h5forest.bindings.utils import prompt_select
+
+        app = MagicMock()
+        node = MagicMock(path="/c")
+        node.dtype = np.dtype([(f, "i4") for f in self.FIELDS])
+        done = Mock()
+        prompt_select(app, node, done)
+        app.user_input = text
+        app.input.call_args[0][1]()
+        return app, done
+
+    def test_names_can_be_typed_as_shown_or_with_spaces(self):
+        assert self._answer("a\\nb")[1].call_args[0][0] == "a\nb"
+        assert self._answer(" sp")[1].call_args[0][0] == " sp"
+        assert self._answer(" s ")[1].call_args[0][0] == "s"
+
+    def test_refusal_is_escaped(self):
+        app, done = self._answer("z\tz")
+        done.assert_not_called()
+        message = app.print.call_args[0][0]
+        assert "\n" not in message and "\t" not in message
+        assert "z\\tz" in message and "a\\nb" in message
+
+    def test_non_numeric_field_is_escaped(self):
+        from h5forest.bindings.utils import prompt_select
+
+        app = MagicMock()
+        node = MagicMock(path="/c")
+        node.dtype = np.dtype([("t\tx", "S3")])
+        prompt_select(app, node, Mock())
+        app.user_input = "t\\tx"
+        app.input.call_args[0][1]()
+        assert "t\\tx" in app.print.call_args[0][0]
+
+
+def test_cancelled_prompt_during_search_returns_to_it(temp_h5_file):
+    seen = []
+
+    def start(app):
+        def ask():
+            # e.g. a plot finishing in the background asks where to save
+            app.input("Save to:", lambda: None)
+            app.app.input.send_text("\x1b")
+            _later(app, 0.5, finish)
+
+        def finish():
+            has_focus = app.app.layout.has_focus(app.search_content)
+            seen.append((app.flag_search_mode, has_focus))
+            app.app.exit()
+
+        _later(app, 0.3, ask)
+
+    _run(temp_h5_file, start, "s")
+    assert seen == [(True, True)]
+
+
+def test_copied_key_message_is_escaped():
+    from h5forest.bindings.normal_funcs import copy_key
+
+    app = MagicMock()
+    app.tree.get_current_node.return_value = Mock(path="/a\nb")
+    with (
+        patch("h5forest.h5_forest.H5Forest", return_value=app),
+        patch("h5forest.bindings.normal_funcs.copy_and_report") as copy,
+    ):
+        copy_key(MagicMock())
+    assert copy.call_args[0][1] == "a\nb"
+    assert copy.call_args[0][3] == "a\\nb"
+
+
+def test_string_attribute_values_and_full_chunks_are_shown(tmp_path):
+    path = str(tmp_path / "a.h5")
+    with h5py.File(path, "w") as hdf:
+        hdf.create_dataset("d", data=np.arange(4), chunks=(4,))
+        hdf["d"].attrs["note"] = "v\nw"
+    node = _child(_root(path), "d")
+    assert "note: v\\nw" in node.get_attr_text()
+    assert "Chunks:             (4,)" in node.get_meta_text()
+
+
+def test_start_up_errors_escape_the_path(tmp_path):
+    from h5forest.h5_forest import file_problem
+
+    assert file_problem(str(tmp_path / "x\x1b[2J")).endswith(
+        "x\\x1b[2J: no such file"
+    )
+    assert file_problem(str(tmp_path)).endswith("is a directory")
+
+
+def test_prompt_over_help_shows_input_keys(temp_h5_file):
+    seen = []
+
+    def start(app):
+        app.flag_help_visible = True
+        app.input("Save to:", lambda: None)
+        bindings = app.bindings
+        seen.append(bindings.get_mode_title())
+        labels = bindings.get_current_hotkeys().labels
+        seen.append(labels == [bindings.text_input_label])
+        app.app.exit()
+
+    _run(temp_h5_file, start)
+    assert seen == ["Input", True]
+
+
+def test_plotting_with_an_axis_missing_says_so(temp_h5_file):
+    def start(app):
+        app._flag_normal_mode = False
+        app._flag_plotting_mode = True
+        _later(app, 0.5, app.app.exit)
+
+    app = _run(temp_h5_file, start, "D")
+    assert "Please select both" in app.mini_buffer_content.text

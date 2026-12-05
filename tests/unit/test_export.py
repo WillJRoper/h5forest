@@ -187,7 +187,7 @@ def test_copy_snippet(tmp_path, monkeypatch):
     app, copy = _snippet(node)
     snippet = copy.call_args[0][0]
     assert snippet == (
-        "import h5py\n"
+        "import h5py\n\n"
         # Quoted and escaped (Windows backslashes) as valid Python
         f'with h5py.File({json.dumps(str(path))}, "r") as f:\n'
         '    data = f["/line"][...]\n'

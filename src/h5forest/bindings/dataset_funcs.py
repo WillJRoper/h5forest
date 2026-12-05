@@ -47,11 +47,12 @@ def show_values(event):
     if refuse_non_values(app, node):
         return
 
+    # Back to Normal mode first, so a failed read does not leave the user
+    # in Dataset mode
+    app.return_to_normal_mode()
+
     # Get the value string
     text = node.get_value_text()
-
-    # An empty string value would show as nothing at all
-    text = text or "''"
 
     app.value_title.update_title(f"Values: {escape_controls(node.path)}")
 
@@ -60,9 +61,6 @@ def show_values(event):
 
     # Flag that there are values to show
     app.flag_values_visible = True
-
-    # Exit values mode
-    app.return_to_normal_mode()
 
 
 @error_handler
@@ -93,14 +91,13 @@ def show_values_in_range(event):
             app.return_to_normal_mode()
             return
 
-        # Return focus to the tree
+        # Return focus to the tree, and to Normal mode even if the read
+        # fails
         app.default_focus()
+        app.return_to_normal_mode()
 
         # Get the value string
         text = node.get_value_text(index=index)
-
-        # An empty string value would show as nothing at all
-        text = text or "''"
 
         app.value_title.update_title(f"Values: {escape_controls(node.path)}")
 
@@ -109,9 +106,6 @@ def show_values_in_range(event):
 
         # Flag that there are values to show
         app.flag_values_visible = True
-
-        # Exit values mode
-        app.return_to_normal_mode()
 
     # Get the indices from the user
     app.input(
@@ -348,17 +342,17 @@ def copy_snippet(event):
         return
 
     # json.dumps quotes and escapes (e.g. Windows backslashes) validly for
-    # Python too
+    # Python too; not ensure_ascii, which splits an emoji into surrogates
     key = "/" + node.path.lstrip("/")
     # A name that is not valid UTF-8 can only be opened by its raw bytes
     literal = (
         repr(node.h5path)
         if isinstance(node.h5path, bytes)
-        else json.dumps(key)
+        else json.dumps(key, ensure_ascii=False)
     )
-    path = json.dumps(os.path.abspath(node.filepath))
+    path = json.dumps(os.path.abspath(node.filepath), ensure_ascii=False)
     snippet = (
-        "import h5py\n"
+        "import h5py\n\n"
         f'with h5py.File({path}, "r") as f:\n'
         f"    data = f[{literal}][...]\n"
     )

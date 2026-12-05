@@ -22,7 +22,7 @@ from matplotlib.mathtext import MathTextParser
 
 from h5forest import kitty_graphics
 from h5forest.config import MAX_DENSITY_BINS, MAX_HIST_BINS
-from h5forest.errors import error_handler
+from h5forest.errors import error_handler, handle_plugins
 from h5forest.node import chunk_slices, selection_label
 from h5forest.progress import ProgressBar, start_worker
 
@@ -1405,6 +1405,9 @@ class HistogramPlotter(Plotter):
                 Whether to use chunked processing.
         """
 
+        # The weights are first read here (they have no range check), so a
+        # missing filter needs the readable message here too
+        @handle_plugins
         def run_in_thread():
             """Compute the histogram."""
             # Unpack the node (and the weights, if any)

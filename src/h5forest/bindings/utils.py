@@ -203,14 +203,23 @@ def prompt_select(app, node, done):
 
     def field_callback():
         """Pass on the chosen field, refusing unknown or non-numeric ones."""
-        name = app.user_input.strip()
-        if name not in fields:
+        # The field as typed, or as shown (control characters escaped),
+        # with or without surrounding spaces
+        typed = {app.user_input, app.user_input.strip()}
+        name = next(
+            (f for f in fields if typed & {f, escape_controls(f)}), None
+        )
+        if name is None:
             app.print(
-                f"Invalid field '{name}': expected one of {', '.join(fields)}"
+                f"Invalid field '{escape_controls(app.user_input.strip())}':"
+                f" expected one of {shown}"
             )
         elif not _is_numeric(node.dtype[name]):
             path = escape_controls(node.path)
-            app.print(f'{path}["{name}"] is not numeric ({node.dtype[name]})')
+            app.print(
+                f'{path}["{escape_controls(name)}"] is not numeric '
+                f"({node.dtype[name]})"
+            )
         else:
             done(name)
 
