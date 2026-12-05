@@ -13,6 +13,7 @@ import subprocess
 from prompt_toolkit.document import Document
 
 from h5forest.errors import error_handler
+from h5forest.node import escape_controls
 
 
 def exit_app(event):
@@ -260,6 +261,6 @@ def copy_key(event):
         app.print("The root group has no key to copy")
         return
 
-    copy_and_report(app, hdf5_key, event.app.output, hdf5_key)
+    copy_and_report(app, hdf5_key, event.app.output, escape_controls(hdf5_key))
 
     event.app.invalidate()

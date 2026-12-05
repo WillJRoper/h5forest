@@ -1094,7 +1094,7 @@ class H5KeyBindings:
 
     def _init_plot_bindings(self):
         """Initialize plot mode keybindings."""
-        # Bind plot mode keys
+        # Bind plot mode keys (plotting with an axis missing says so)
         self.bind_function(
             self.edit_plot_config_key,
             edit_plot,
@@ -1123,17 +1123,17 @@ class H5KeyBindings:
         self.bind_function(
             self.show_plot_key,
             plot_scatter,
-            self.filter_have_plot_data,
+            self.filter_plot_mode,
         )
         self.bind_function(
             self.save_plot_key,
             save_scatter,
-            self.filter_have_plot_data,
+            self.filter_plot_mode,
         )
         self.bind_function(
             self.show_density_key,
             plot_density,
-            self.filter_have_plot_data,
+            self.filter_plot_mode,
         )
         self.bind_function(
             self.edit_plot_config_key,
@@ -1160,15 +1160,16 @@ class H5KeyBindings:
         if self.app.flag_in_prompt:
             return DynamicLabelLayout([self.prompt_answer_label])
 
+        # While text is typed into the input line only Enter/Esc act (even
+        # over the help page or plot view, e.g. a background save prompt)
+        if self.app.app.layout.has_focus(self.app.mini_buffer_content):
+            return DynamicLabelLayout([self.text_input_label])
+
         # While the help page is open only its close keys apply
         if self.app.flag_help_visible:
             return DynamicLabelLayout([self.close_help_label])
         if self.app.flag_plot_view_visible:
             return DynamicLabelLayout([self.close_plot_view_label])
-
-        # While text is typed into the input line only Enter/Esc act
-        if self.app.app.layout.has_focus(self.app.mini_buffer_content):
-            return DynamicLabelLayout([self.text_input_label])
 
         # Initialise a list in which we will store the hotkey labels to show
         # Note that order matters here as it defines the order in which the
@@ -1386,8 +1387,12 @@ class H5KeyBindings:
         app = self.app
 
         # Determine the current mode and return the appropriate title (the
-        # help page and plot view take over the screen, whatever the mode)
-        if app.flag_plot_view_visible:
+        # help page and plot view take over the screen, whatever the mode,
+        # unless a prompt is open over them)
+        typing = app.app.layout.has_focus(app.mini_buffer_content)
+        if typing and (app.flag_plot_view_visible or app.flag_help_visible):
+            return "Input"
+        elif app.flag_plot_view_visible:
             return "Plot View"
         elif app.flag_help_visible:
             return "Help"

@@ -83,6 +83,7 @@ class TestConfigManagerSingleton:
     [
         ("scatter", "marker", "zz"),
         ("scatter", "line_style", "foo"),
+        ("scatter", "line_style", "Dashed"),
         ("scatter", "color", "nope"),
         ("figure", "face_color", "nope"),
         ("density", "colormap", "nope"),
@@ -811,6 +812,15 @@ class TestConfigErrorHandling:
         assert config.get("configuration.vim_mode") is False
         assert config.get_keymap("normal_mode", "quit") == "q"
 
+
+def test_unquoted_digit_keymap_is_used(mock_home_dir, recwarn):
+    """An unquoted digit (a YAML int) is the key, without a warning."""
+    config_path = mock_home_dir / ".h5forest" / "config.yaml"
+    config_path.write_text("keymaps:\n  normal_mode:\n    quit: 1\n")
+    config = ConfigManager()
+    assert config.get_keymap("normal_mode", "quit") == "1"
+    assert not [w for w in recwarn if "quit" in str(w.message)]
+
     def test_null_config_file(self, mock_home_dir):
         """Test handling of null/empty config file content."""
         config_path = mock_home_dir / ".h5forest" / "config.yaml"
@@ -1266,7 +1276,7 @@ class TestConfigShapeRegressions:
         assert path.with_suffix(".yaml.bak.1").read_text() == "second: ["
 
 
-@pytest.mark.parametrize("key", [1, ["q", "x"], "gg", "ctrl+q", "F1", ""])
+@pytest.mark.parametrize("key", [10, ["q", "x"], "gg", "ctrl+q", "F1", ""])
 def test_unbindable_keymap_falls_back_with_warning(mock_home_dir, key):
     """Keys prompt_toolkit cannot bind warn and use the default."""
     config_path = mock_home_dir / ".h5forest" / "config.yaml"

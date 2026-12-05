@@ -242,8 +242,9 @@ class Tree:
         """Attach children of ``parent`` that were loaded in the background.
 
         They go after the rows of the parent's subtree that are already
-        shown. While a search filter is shown they are only attached to the
-        parent, appearing when the search ends (restore_tree rebuilds).
+        shown. While a search filter shows only some of the parent's
+        children (or the parent is the root) they are only attached to it,
+        appearing when the search ends (restore_tree rebuilds).
 
         Args:
             parent (Node):
@@ -256,8 +257,10 @@ class Tree:
                 The row the new rows were inserted at, or None if the
                 displayed tree did not change.
         """
+        shown = len(parent.children)
         parent.children.extend(nodes)
-        if self.original_tree_text is not None:
+        filtered = self.original_tree_text is not None
+        if filtered and parent is self.root:
             return None
 
         rows = self.nodes_by_row
@@ -274,7 +277,11 @@ class Tree:
             except ValueError:
                 return None  # not displayed
             while end < len(rows) and rows[end].depth > parent.depth:
+                shown -= rows[end].depth == parent.depth + 1
                 end += 1
+            # A search filter showing only some of its children keeps them
+            if filtered and shown:
+                return None
 
         rows[end:end] = nodes
         split[end:end] = [node.to_tree_text() for node in nodes]
@@ -323,8 +330,11 @@ class Tree:
             current_row (int):
                 The row in the tree text where the node is.
         """
-        # Close the node itself
+        # Close the node itself. A group the search opened that the user
+        # closes is theirs now: restore_tree must not close it again
         node.close_node()
+        if node in self.search_opened_nodes:
+            self.search_opened_nodes.remove(node)
 
         # Now we need to remove all the children from the tree, these have
         # already been closed recursively by the call to `close_node` above
@@ -678,6 +688,12 @@ class Tree:
                 parent_path = "/".join(parts[:i])
                 if parent_path:
                     paths_to_include.add(parent_path)
+
+        # Start from the user's own expansion: a group the previous query
+        # opened only holds the children that query needed
+        for node in reversed(self.search_opened_nodes):
+            node.close_node()
+        self.search_opened_nodes = []
 
         # First pass: Open all parent nodes that need to be shown
         # This ensures we can traverse their children

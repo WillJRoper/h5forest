@@ -101,7 +101,7 @@ def handle_plugins(func):
                 hint = (
                     "it is not installed in your HDF5 plugin path"
                     if find_spec("hdf5plugin")
-                    else "try `pip install h5forest[hdf5plugin]`"
+                    else 'try `pip install "h5forest[hdf5plugin]"`'
                 )
                 raise PluginError(
                     "Cannot read dataset: it needs an HDF5 compression "

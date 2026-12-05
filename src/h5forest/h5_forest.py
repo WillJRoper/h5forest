@@ -9,6 +9,7 @@ Example Usage:
 """
 
 import argparse
+import contextlib
 import os
 import sys
 import threading
@@ -45,6 +46,7 @@ from h5forest._version import __version__
 from h5forest.bindings import H5KeyBindings
 from h5forest.config import ConfigManager
 from h5forest.errors import error_handler
+from h5forest.node import escape_controls
 from h5forest.plotting import HistogramPlotter, ScatterPlotter
 from h5forest.progress import stop_workers
 from h5forest.styles import make_style
@@ -96,6 +98,22 @@ class PlotControl(UIControl):
             text = f"Cannot draw this plot: {e}"
         lines = list(split_lines(to_formatted_text(ANSI(text))))
         return UIContent(get_line=lines.__getitem__, line_count=len(lines))
+
+
+class _EagerEscapeBindings(KeyBindings):
+    """Key bindings where Esc never waits to start an Alt/Meta sequence.
+
+    prompt_toolkit's default Emacs bindings use Esc as a prefix (Esc - and
+    Esc <digit> set a repeat count), so a key pressed quickly after Esc was
+    swallowed or, with a count left set, crashed Down. h5forest has no
+    multi-key bindings, so every Esc binding is eager.
+    """
+
+    def add(self, *keys, **kwargs):
+        """Register a binding, eager when it is a lone Esc."""
+        if keys == ("escape",):
+            kwargs.setdefault("eager", True)
+        return super().add(*keys, **kwargs)
 
 
 class H5Forest:
@@ -319,7 +337,10 @@ class H5Forest:
         self.user_input = None
 
         # Set up the main application
-        self.kb = KeyBindings()
+        self.kb = _EagerEscapeBindings()
+        # Swallow an Esc nothing else wants (added first, so any other
+        # active Esc binding wins)
+        self.kb.add("escape")(lambda event: None)
         self.app = Application(
             layout=self.layout,
             key_bindings=self.kb,
@@ -1203,9 +1224,13 @@ class H5Forest:
         if current_focus is self.mini_buffer_content.window:
             current_focus = self.tree_content
 
-        # Plot and histogram modes survive a cancelled prompt: their panels
-        # (where focus returns) are only shown in those modes
-        modes = (self._flag_plotting_mode, self._flag_hist_mode)
+        # Plot, histogram and search modes survive a cancelled prompt: their
+        # panels (where focus returns) are only shown in those modes
+        modes = (
+            self._flag_plotting_mode,
+            self._flag_hist_mode,
+            self._flag_search_mode,
+        )
 
         # Prepare to recieve an input
         self.user_input = None
@@ -1258,7 +1283,11 @@ class H5Forest:
             self.return_to_normal_mode()
             if any(modes):
                 self._flag_normal_mode = False
-                self._flag_plotting_mode, self._flag_hist_mode = modes
+                (
+                    self._flag_plotting_mode,
+                    self._flag_hist_mode,
+                    self._flag_search_mode,
+                ) = modes
             self.shift_focus(current_focus)
             self._prompt_ended()
 
@@ -1425,6 +1454,10 @@ class H5Forest:
         if not self._flag_search_mode:
             return
 
+        # Editing after an early Enter cancels it: accepting later would
+        # take a half-typed query and run the keys after it as commands
+        self._search_accept_pending = False
+
         # Cancel any existing timer
         if self.search_timer is not None:
             self.search_timer.cancel()
@@ -1479,6 +1512,13 @@ class H5Forest:
 
 
 def file_problem(path):
+    """Return why path cannot be opened as an HDF5 file, or None."""
+    problem = _file_problem(path)
+    # The terminal would act on control characters in the name
+    return problem and escape_controls(problem)
+
+
+def _file_problem(path):
     """Return why path cannot be opened as an HDF5 file, or None."""
     if not os.path.exists(path):
         return f"{path}: no such file"
@@ -1542,14 +1582,19 @@ def main():
     problem = file_problem(args.filepath)
     if problem:
         parser.exit(1, f"h5forest: error: {problem}\n")
-    if not sys.stdin.isatty():
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
         parser.exit(1, "h5forest: error: needs to run in a terminal\n")
 
     # Set up the app
     app = H5Forest(args.filepath, use_default_config=args.use_default_config)
 
-    # Lets get going!
-    app.run()
+    # Lets get going! The UI keeps its own handle on the terminal; anything
+    # else printing (h5py does for some unreadable types) would garble it
+    with (
+        open(os.devnull, "w") as devnull,
+        contextlib.redirect_stdout(devnull),
+    ):
+        app.run()
 
 
 if __name__ == "__main__":

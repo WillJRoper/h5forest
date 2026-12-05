@@ -17,22 +17,20 @@ pytest --cov=src/h5forest --cov-report=term-missing
 
 ## Test Structure
 
-The test suite is organized into several categories:
+The test suite is organized as follows:
 
 ```
 tests/
 ├── conftest.py              # Shared fixtures and configuration
-├── fixtures/                # Test data files
-│   ├── create_fixtures.py   # Script to generate HDF5 test files
-│   ├── simple.h5           # Basic HDF5 file structure
-│   ├── complex.h5          # Multi-level groups and datasets
-│   ├── attributes.h5       # File with extensive attributes
-│   └── empty.h5            # Empty HDF5 file
-└── unit/                   # Unit tests for individual components
-    ├── test_node.py        # Node class functionality
-    ├── test_tree.py        # Tree class and TreeProcessor
-    ├── test_utils.py       # Utility functions
-    └── test_basic_functionality.py  # Infrastructure tests
+├── test_config.py           # Configuration file handling
+├── fixtures/
+│   └── create_fixtures.py   # Script to generate the HDF5 test files
+└── unit/                    # One module per component, e.g.
+    ├── test_node.py         # Node class functionality
+    ├── test_tree.py         # Tree class and TreeProcessor
+    ├── test_plotting.py     # Scatter, density and histogram plotting
+    ├── test_prompt_input.py # A real headless app driven by key presses
+    └── test_hardening.py    # Regressions found by QA testing
 ```
 
 The `.h5` fixture files are not kept in the repository; run

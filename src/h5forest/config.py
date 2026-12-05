@@ -406,6 +406,9 @@ class ConfigManager:
             for action, key in bindings.items():
                 if key is None:
                     continue
+                # An unquoted digit (focus_tree: 1) is a YAML int
+                if isinstance(key, int) and not isinstance(key, bool):
+                    key = bindings[action] = str(key)
                 try:
                     if not isinstance(key, str):
                         raise ValueError
@@ -679,7 +682,7 @@ class ConfigManager:
 
             names = {"solid", "dashed", "dashdot", "dotted", "none"}
             return isinstance(value, str) and (
-                value in lineStyles or value.lower() in names
+                value in lineStyles or value in names
             )
 
         # Bin counts must be a real positive integer. The explicit bool

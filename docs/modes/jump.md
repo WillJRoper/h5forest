@@ -71,8 +71,8 @@ Pressing **`p`** moves to `particles/`, pressing **`p`** again moves to `simulat
 - Moves to the next item at the same hierarchical level
 - Skips over children of intervening groups
 - Does not wrap around: on the last sibling it moves on to the next item
-  at a higher level (leaving the parent group), or says
-  "Next Group can't be found" if there is none
+  at a higher level (leaving the parent group). If there is none it stays
+  put, saying "Next Group can't be found" (except on the tree's last row)
 
 Example:
 

@@ -57,7 +57,7 @@ dependencies = [
 hdf5plugin = ["hdf5plugin"]
 
 # Add special dependencies for development
-dev = ["ruff", ]
+dev = ["ruff==0.14.4"]
 test = [
   "pytest>=6.0",
   "pytest-cov>=2.0", 

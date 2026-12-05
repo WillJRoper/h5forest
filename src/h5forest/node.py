@@ -16,6 +16,7 @@ Example usage:
 
 """
 
+import os
 import re
 
 import h5py
@@ -115,13 +116,27 @@ def _join_h5path(parent, name):
 
 
 def _is_tagged_opaque(dataset):
-    """Return whether ``dataset`` is an opaque type with a tag.
+    """Return whether ``dataset``'s type is or holds a tagged opaque.
 
     h5py shows these as void, like untagged opaque data, but cannot read
-    them.
+    them (nor vlen, array or compound types built from them).
     """
-    tid = dataset.id.get_type()
-    return tid.get_class() == h5py.h5t.OPAQUE and bool(tid.get_tag())
+    return _has_tagged_opaque(dataset.id.get_type())
+
+
+def _has_tagged_opaque(tid):
+    """Return whether the HDF5 type ``tid`` is or holds a tagged opaque."""
+    cls = tid.get_class()
+    if cls == h5py.h5t.OPAQUE:
+        return bool(tid.get_tag())
+    if cls in (h5py.h5t.VLEN, h5py.h5t.ARRAY):
+        return _has_tagged_opaque(tid.get_super())
+    if cls == h5py.h5t.COMPOUND:
+        return any(
+            _has_tagged_opaque(tid.get_member_type(i))
+            for i in range(tid.get_nmembers())
+        )
+    return False
 
 
 class Node:
@@ -286,8 +301,9 @@ class Node:
                 self.datatype = str(obj.dtype)
                 self.fillvalue = obj.fillvalue
                 self.nbytes = obj.nbytes
-            except TypeError:
-                # A type NumPy has no equivalent for (e.g. an HDF5 time):
+            except (TypeError, UnicodeDecodeError):
+                # A type NumPy has no equivalent for (e.g. an HDF5 time), or
+                # a compound with a field name that is not UTF-8:
                 # show the dataset, but as raw bytes nothing can use
                 itemsize = obj.id.get_type().get_size()
                 self.dtype = np.dtype(f"V{itemsize}")
@@ -423,6 +439,8 @@ class Node:
         # A dangling soft link or missing external file cannot be opened;
         # show the link itself rather than aborting the expansion half way
         try:
+            if self._external_to_special_file(group, key):
+                raise OSError("not a regular file")
             child = group[key]
         except Exception:
             # e.g. RuntimeError: a soft link loop ("too many links"), or
@@ -435,6 +453,23 @@ class Node:
             # to a damaged file): show the link rather than hide siblings
             link = group.get(key, getlink=True)
             return Node(key, link, self.filepath, parent=self)
+
+    def _external_to_special_file(self, group, key):
+        """Return whether ``key`` is an external link to e.g. a FIFO.
+
+        HDF5 would block forever opening it.
+        """
+        raw = key if isinstance(key, bytes) else key.encode()
+        if group.id.links.get_info(raw).type != h5py.h5l.TYPE_EXTERNAL:
+            return False
+        name = group.get(key, getlink=True).filename
+        # Where HDF5 looks: as given (or the current directory), then
+        # next to the file holding the link
+        here = os.path.join(os.path.dirname(self.filepath), name)
+        return any(
+            os.path.exists(path) and not os.path.isfile(path)
+            for path in (name, here)
+        )
 
     def open_node(self, limit=None, only=None):
         """Open the node of the HDF5 file.
@@ -543,7 +578,7 @@ class Node:
                 text += f"Memory:             {self.nbytes / 10**9} GB\n"
             text += f"Compression:        {self.compression}\n"
             text += f"Compression_opts:   {self.compression_opts}\n"
-            if self.chunks != self.shape:
+            if self.is_chunked:
                 text += f"Chunks:             {self.chunks}\n"
             if self.fillvalue is not None:
                 text += f"Fillvalue:          {self.fillvalue}\n"
@@ -578,6 +613,9 @@ class Node:
         """
         text = ""
         for key, value in self.attrs.items():
+            # A newline in a string would look like another attribute
+            if isinstance(value, str):
+                value = escape_controls(value)
             text += f"{escape_controls(key)}: {value}\n"
         return text
 
@@ -707,8 +745,8 @@ class Node:
                         "elements."
                     )
 
-                # Combine path and data for output
-                return str(data_subset) + truncated
+                # An empty string value would show as nothing at all
+                return (str(data_subset) or "''") + truncated
 
     @handle_plugins
     def get_min_max(self, use_chunks=True, select=None):

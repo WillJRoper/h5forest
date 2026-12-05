@@ -1348,17 +1348,39 @@ class TestH5ForestMain:
 
     def test_main_with_valid_file(self, temp_h5_file):
         """Test main function with valid file."""
+        import sys
+
         from h5forest.h5_forest import H5Forest, main
 
+        stdout = sys.stdout
+        seen = []
         with (
             patch("sys.argv", ["h5forest", temp_h5_file]),
             patch("sys.stdin.isatty", return_value=True),
+            patch("sys.stdout.isatty", return_value=True),
         ):
-            with patch.object(H5Forest, "run") as mock_run:
+            with patch.object(
+                H5Forest, "run", side_effect=lambda: seen.append(sys.stdout)
+            ) as mock_run:
                 main()
 
                 # Verify run was called
                 mock_run.assert_called_once()
+        # Stray prints (h5py has some) cannot reach the terminal meanwhile
+        assert seen[0] is not stdout and sys.stdout is stdout
+
+    def test_main_needs_a_terminal_for_output(self, temp_h5_file, capsys):
+        """Output redirected to a file is refused like piped input."""
+        from h5forest.h5_forest import main
+
+        with (
+            patch("sys.argv", ["h5forest", temp_h5_file]),
+            patch("sys.stdin.isatty", return_value=True),
+            patch("sys.stdout.isatty", return_value=False),
+            pytest.raises(SystemExit) as exit_info,
+        ):
+            main()
+        assert exit_info.value.code == 1
 
     def test_main_needs_a_terminal(self, temp_h5_file, capsys):
         """Piped input gets a one line error, not a prompt_toolkit trace."""

@@ -7,7 +7,7 @@
 
 # Configuration version - DO NOT EDIT
 # This is used to automatically update your config when h5forest is upgraded
-version: "None" # Will be replaced with the running h5forest version at first run
+version: "None" # The h5forest version that last wrote this file
 
 # General configuration options
 configuration:

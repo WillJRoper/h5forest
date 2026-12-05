@@ -1,4 +1,4 @@
-# `H5forest`
+# `h5forest`
 
 **A Text-based User Interface (TUI) for exploring HDF5 files**
 
