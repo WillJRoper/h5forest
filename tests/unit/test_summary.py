@@ -133,7 +133,7 @@ def test_describe_marks_approximate_percentiles():
     assert "Median = 4," in _describe_summary(s)
 
 
-@patch("threading.Thread")
+@patch("h5forest.bindings.dataset_funcs.start_worker")
 @patch("h5forest.bindings.dataset_funcs.prompt_for_dataset_operation")
 @patch("h5forest.h5_forest.H5Forest")
 def test_summary_binding_prints_summary(forest, prompt, thread):
@@ -158,7 +158,7 @@ def test_summary_binding_prints_summary(forest, prompt, thread):
     prompt.side_effect = lambda app, node, cb: cb(use_chunks=True)
 
     summary(MagicMock())
-    thread.call_args[1]["target"]()
+    thread.call_args[0][0]()
 
     node.get_summary.assert_called_once_with(use_chunks=True, select=None)
     message = app.print.call_args[0][0]

@@ -68,6 +68,10 @@ def error_handler(func):
     return wrapper
 
 
+# HDF5 error text that means a compression filter is not installed
+MISSING_FILTER_TEXT = ("not registered", "plugin", "can't open directory")
+
+
 class PluginError(Exception):
     """A dataset needs an HDF5 compression filter that is not installed."""
 
@@ -92,7 +96,8 @@ def handle_plugins(func):
         except OSError as e:
             message = str(e)
             # Only a missing compression filter is helped by hdf5plugin
-            if "filter" in message.lower() or "plugin" in message.lower():
+            # (not e.g. "filter returned failure", a damaged chunk)
+            if any(text in message.lower() for text in MISSING_FILTER_TEXT):
                 hint = (
                     "it is not installed in your HDF5 plugin path"
                     if find_spec("hdf5plugin")

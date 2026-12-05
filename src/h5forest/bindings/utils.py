@@ -104,6 +104,9 @@ def edit_panel_entry(app, plotter, content):
     current_row = content.document.cursor_position_row
     current_pos = content.document.cursor_position
     key, _, value = plotter.get_row(current_row).partition(": ")
+    # The blank line after the last row has nothing to edit
+    if not key:
+        return
     split_text = content.text.split("\n")
 
     def write(new_value):

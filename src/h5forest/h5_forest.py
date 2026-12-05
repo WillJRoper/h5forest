@@ -46,6 +46,7 @@ from h5forest.bindings import H5KeyBindings
 from h5forest.config import ConfigManager
 from h5forest.errors import error_handler
 from h5forest.plotting import HistogramPlotter, ScatterPlotter
+from h5forest.progress import stop_workers
 from h5forest.styles import make_style
 from h5forest.tree import Tree, TreeProcessor
 from h5forest.utils import DynamicTitle, get_window_size
@@ -266,6 +267,8 @@ class H5Forest:
         self._flag_plotting_mode = False
         self._flag_hist_mode = False
         self._flag_search_mode = False
+        # Enter was pressed on a search before its index was ready
+        self._search_accept_pending = False
         self._flag_in_prompt = False  # Track if we're in a prompt_yn dialog
 
         # Timer for debouncing search input
@@ -387,6 +390,7 @@ class H5Forest:
             thread.join(timeout=5)
         self._loaders = []
         self.tree.stop_index_threads()
+        stop_workers()
 
     def load_children_in_background(self, node):
         """Load the children ``node.open_node`` skipped, without blocking.
@@ -426,6 +430,21 @@ class H5Forest:
                 cursor += sum(len(n.to_tree_text()) + 1 for n in nodes)
             self.set_cursor_position(tree.tree_text, cursor)
 
+        # Each insert costs time in proportion to the whole tree, so batches
+        # read while an insert is waiting for the UI join it: a huge group
+        # gets a few big inserts, not hundreds that queue up back to back
+        pending = []
+        lock = threading.Lock()
+        scheduled = [False]
+
+        def flush():
+            """Insert everything read so far (UI thread)."""
+            with lock:
+                nodes = pending[:]
+                pending.clear()
+                scheduled[0] = False
+            insert(nodes)
+
         @error_handler
         def work():
             """Read the remaining children in batches for the UI."""
@@ -433,7 +452,12 @@ class H5Forest:
                 for nodes in batches:
                     if stale():
                         return
-                    self.call_in_ui(insert, nodes)
+                    with lock:
+                        pending.extend(nodes)
+                        need_flush = not scheduled[0]
+                        scheduled[0] = True
+                    if need_flush:
+                        self.call_in_ui(flush)
             finally:
                 # Close the file the generator holds open, in this thread
                 batches.close()
@@ -910,7 +934,13 @@ class H5Forest:
                 # over the screen
                 height=lambda: min(12, self._message_lines() + 2),
             ),
-            filter=Condition(lambda: len(self.mini_buffer_content.text) > 0),
+            # Shown empty too while it has focus: a fresh prompt's input line
+            filter=Condition(
+                lambda: (
+                    bool(self.mini_buffer_content.text)
+                    or self.app.layout.has_focus(self.mini_buffer_content)
+                )
+            ),
         )
         self.input_buffer = ConditionalContainer(
             Frame(
@@ -1119,15 +1149,18 @@ class H5Forest:
         event loop. Worker threads (statistics, plotting, search indexing)
         route their UI updates through here so they never race the renderer.
         Called from the UI thread (or before the app runs) it runs directly.
+        From a worker once the app has quit it is dropped: there is no UI
+        left to update.
         """
         loop = self.app.loop
-        if (
-            loop is None
-            or threading.current_thread() is threading.main_thread()
-        ):
+        if threading.current_thread() is threading.main_thread():
             func(*args)
-        else:
-            loop.call_soon_threadsafe(func, *args)
+        elif loop is not None:
+            try:
+                loop.call_soon_threadsafe(func, *args)
+            except RuntimeError:
+                # The loop closed after we looked (quitting)
+                pass
 
     def input(self, prompt, callback, mini_buffer_text=""):
         """Accept input from the user.
@@ -1158,6 +1191,10 @@ class H5Forest:
         current_focus = self.app.layout.current_window
         if current_focus is self.mini_buffer_content.window:
             current_focus = self.tree_content
+
+        # Plot and histogram modes survive a cancelled prompt: their panels
+        # (where focus returns) are only shown in those modes
+        modes = (self._flag_plotting_mode, self._flag_hist_mode)
 
         # Prepare to recieve an input
         self.user_input = None
@@ -1209,6 +1246,9 @@ class H5Forest:
             self.mini_buffer_content.text = ""
             remove_bindings()
             self.return_to_normal_mode()
+            if any(modes):
+                self._flag_normal_mode = False
+                self._flag_plotting_mode, self._flag_hist_mode = modes
             self.shift_focus(current_focus)
             self._show_pending_message()
             self._run_queued_prompt()
@@ -1245,6 +1285,11 @@ class H5Forest:
         self.mini_buffer_content.text = ""
         self.app.invalidate()
 
+        # Opened from a text prompt's callback: the input line still has
+        # focus and would take the keys meant for this question
+        if self.app.layout.has_focus(self.mini_buffer_content):
+            self.default_focus()
+
         # Keep track of handlers to remove them later
         handlers_to_remove = []
 
@@ -1256,6 +1301,7 @@ class H5Forest:
             for handler in handlers_to_remove:
                 self.kb.remove(handler)
             self.input_buffer_content.text = ""
+            self._show_pending_message()
             self.app.invalidate()
 
         def handle_yes(event):
@@ -1296,8 +1342,21 @@ class H5Forest:
     def open_plot_view(self, plotter):
         """Show plotter's plot in the terminal plot view, remembering where
         focus was."""
+        # A plot finishing in the background waits for an open prompt
+        # (which would be hidden under it) to end
+        if self._prompt_active():
+            self._queued_prompts.append(lambda: self.open_plot_view(plotter))
+            return
+        if self.flag_help_visible:
+            # The view would be squeezed out under the help page
+            self.flag_help_visible = False
+            self.default_focus()
+        if self.flag_plot_view_visible:
+            # Replace the open view, keeping where focus was before it
+            self.plot_view_plotter.end_view()
+        else:
+            self._focus_before_plot_view = self.app.layout.current_window
         self.plot_view_plotter = plotter
-        self._focus_before_plot_view = self.app.layout.current_window
         self.flag_plot_view_visible = True
         self.shift_focus(self.plot_view_content)
         # This runs from a background plot's hand-off, not a key press, so
@@ -1362,21 +1421,25 @@ class H5Forest:
         if self.search_timer is not None:
             self.search_timer.cancel()
 
+        @error_handler
         def perform_search():
             """Filter on the UI thread so tree state is never shared."""
+            from h5forest.bindings.search_funcs import finish_pending_accept
+
             # The user may have accepted or cancelled while this timer was
             # pending; filtering now would overwrite their result
             if not self._flag_search_mode:
                 return
             filtered_text = self.tree.filter_tree(self.search_content.text)
             self._update_search_display(filtered_text)
+            finish_pending_accept(self)
 
         # An attribute ("@") index finishing later re-runs the search
         self.tree.on_attr_index_ready = lambda: self.call_in_ui(perform_search)
 
         # Schedule the search to run after 50ms
         self.search_timer = threading.Timer(
-            0.05, lambda: self.app.loop.call_soon_threadsafe(perform_search)
+            0.05, lambda: self.call_in_ui(perform_search)
         )
         self.search_timer.daemon = True
         self.search_timer.start()
@@ -1415,8 +1478,7 @@ def file_problem(path):
     if not os.access(path, os.R_OK):
         return f"{path}: permission denied"
     try:
-        with h5py.File(path, "r"):
-            return None
+        hdf = h5py.File(path, "r")
     except OSError as e:
         if "unable to lock" in str(e):
             return (
@@ -1428,6 +1490,13 @@ def file_problem(path):
         if not h5py.is_hdf5(path):
             return f"{path}: not an HDF5 file"
         return f"{path}: cannot open: {e}"
+    with hdf:
+        try:
+            # A damaged root group opens but cannot be listed
+            list(hdf)
+        except Exception as e:
+            return f"{path}: cannot read the root group: {e}"
+    return None
 
 
 def main():

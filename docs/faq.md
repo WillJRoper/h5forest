@@ -51,7 +51,7 @@ pip install --upgrade h5forest
 
 ## File Compatibility
 
-### Q: "Permission denied" or "File not found" errors
+### Q: "permission denied" or "no such file" errors
 
 **A:** Common file access issues:
 
@@ -72,22 +72,23 @@ h5dump -H /path/to/your/file.h5
 
 1. **Check if it's a valid HDF5 file:**
 
-   ```bash
-   file /path/to/your/file.h5
-   # Should show: "Hierarchical Data Format (version 5) data"
-   ```
+    ```bash
+    file /path/to/your/file.h5
+    # Should show: "Hierarchical Data Format (version 5) data"
+    ```
 
 2. **Test with standard tools:**
 
-   ```bash
-   h5ls /path/to/your/file.h5
-   # Should list top-level groups/datasets
-   ```
+    ```bash
+    h5ls /path/to/your/file.h5
+    # Should list top-level groups/datasets
+    ```
 
 3. **Check for corruption:**
-   ```bash
-   h5check /path/to/your/file.h5
-   ```
+
+    ```bash
+    h5check /path/to/your/file.h5
+    ```
 
 ### Q: Large files are slow to open
 
@@ -117,14 +118,18 @@ h5dump -H /path/to/your/file.h5
 
 **A:** Is your dataset very large but not chunked? Statistics on large unchunked datasets can be slow due to the need to read all data at once. When chunked data is found, `h5forest` can read in manageable pieces. I'm afraid there's not much that can be done for unchunked datasets other than being patient or pre-processing the data into a chunked format. Note that exploring the file will still be fast even if statistics are slow.
 
-### Q: "Unable to compute statistics" errors
+### Q: The summary (`S`) refuses my dataset
 
-**A:** Common causes and solutions:
+**A:** The message says why:
 
-- **Non-numeric data:** Statistics only work on numeric datasets
-- **Empty datasets:** Zero-length arrays can't have statistics computed
-- **Memory limitations:** Very large datasets might exceed available memory
-- **Data corruption:** Try with a different, known-good file
+- **"is not a Dataset":** The cursor is on a group; move it to a dataset
+- **"is not numeric (...)":** Statistics only work on numeric datasets (for
+  a compound dataset, pick a numeric field)
+- **"is empty (it has no dataspace)":** The dataset holds no data at all
+- **"Cannot read dataset: it needs an HDF5 compression filter":** Install
+  the `hdf5plugin` extra (see [Installation](installation.md))
+- **Memory limitations:** Very large datasets might exceed available
+  memory; for chunked datasets, choose to process them chunk by chunk
 
 ## Visualization
 
@@ -134,23 +139,24 @@ h5dump -H /path/to/your/file.h5
 
 1. **Check data compatibility:**
 
-   ```
-   Verify both datasets have compatible shapes
-   Use Dataset Mode to check value ranges
-   ```
+    ```
+    Verify both datasets have compatible shapes
+    Use Dataset Mode to check value ranges
+    ```
 
 2. **Scale issues:**
 
-   ```
-   Try logarithmic scaling for wide value ranges
-   Check for negative values with log scales
-   ```
+    ```
+    Try logarithmic scaling for wide value ranges
+    Check for negative values with log scales
+    ```
 
 3. **Data range:**
-   ```
-   Use min/max statistics to verify reasonable ranges
-   Check for NaN or infinite values
-   ```
+
+    ```
+    Use min/max statistics to verify reasonable ranges
+    Check for NaN or infinite values
+    ```
 
 ### Q: Plots appear in the terminal, how do I get a `matplotlib` window?
 

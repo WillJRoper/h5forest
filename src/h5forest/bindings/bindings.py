@@ -1366,7 +1366,7 @@ class H5KeyBindings:
         exit_mode = self.exit_mode_label.text
         lines = []
         for mode, entries in sections.items():
-            if mode not in ("Normal", "Tree navigation", "Search"):
+            if mode not in ("Normal", "Tree navigation", "Panes", "Search"):
                 entries = entries + [exit_mode]
             lines.append(mode)
             lines += [f"  {getattr(e, 'text', e)}" for e in entries]

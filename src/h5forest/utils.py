@@ -381,13 +381,11 @@ class WaitIndicator:
         idx = 0
         while self.running:
             char = self.SPINNER_CHARS[idx % len(self.SPINNER_CHARS)]
-            self.app.app.loop.call_soon_threadsafe(
-                lambda c=char: self._show_frame(c)
-            )
+            self.app.call_in_ui(self._show_frame, char)
             idx += 1
             time.sleep(self.update_interval)
 
-        self.app.app.loop.call_soon_threadsafe(self._clear_frame)
+        self.app.call_in_ui(self._clear_frame)
 
     def _show_frame(self, char):
         """Show a frame unless the operation has already finished."""

@@ -10,6 +10,7 @@ application.
 """
 
 import threading
+from types import SimpleNamespace
 
 from prompt_toolkit.document import Document
 
@@ -53,6 +54,7 @@ def search_leader_mode(event):
         indicator.stop()
 
         # If user has already typed a query, trigger search update
+        @error_handler
         def update_search():
             # The user may have accepted or cancelled while indexing
             """Re-run the typed query once the search index is ready."""
@@ -76,8 +78,9 @@ def search_leader_mode(event):
                     bypass_readonly=True,
                 )
                 app.app.invalidate()
+            finish_pending_accept(app)
 
-        app.app.loop.call_soon_threadsafe(update_search)
+        app.call_in_ui(update_search)
 
     # Start monitoring in background thread
     if app.tree.index_building:
@@ -99,6 +102,8 @@ def exit_search_mode(event):
 
     # Access the application instance
     app = H5Forest()
+
+    app._search_accept_pending = False
 
     # Restore the original tree
     app.tree.restore_tree()
@@ -142,7 +147,15 @@ def accept_search_results(event):
     # before the debounced search has caught up
     if app.search_timer is not None:
         app.search_timer.cancel()
-    app._update_search_display(app.tree.filter_tree(app.search_content.text))
+    query = app.search_content.text
+    app._update_search_display(app.tree.filter_tree(query))
+
+    # The index is still being built (filter_tree showed the whole tree):
+    # accept once it is ready rather than drop the query
+    if not app.tree.search_ready(query):
+        app._search_accept_pending = True
+        return
+    app._search_accept_pending = False
 
     # Accepting an empty result would leave a tree with no rows to act on,
     # so treat it as a cancel instead
@@ -169,6 +182,17 @@ def accept_search_results(event):
 
     # Invalidate to refresh display
     event.app.invalidate()
+
+
+def finish_pending_accept(app):
+    """Accept the search if Enter was pressed before the index was ready."""
+    if (
+        app._flag_search_mode
+        and app._search_accept_pending
+        and app.tree.search_ready(app.search_content.text)
+    ):
+        # As if Enter were pressed now
+        accept_search_results(SimpleNamespace(app=app.app))
 
 
 def _step_match(step):

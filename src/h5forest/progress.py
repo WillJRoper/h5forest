@@ -12,7 +12,53 @@ Example usage:
             bar.advance()
 """
 
+import threading
+
 from h5forest.utils import get_window_size
+
+# Set when the app quits: chunked reads stop at their next chunk
+CANCEL = threading.Event()
+
+
+class Cancelled(Exception):
+    """A background read was stopped because the app is quitting."""
+
+
+# Background reads (summaries, plots), joined when the app quits
+_workers = []
+
+
+def start_worker(target=None, thread_class=threading.Thread, thread=None):
+    """Run ``target`` in a background thread joined when the app quits.
+
+    ``thread`` starts an already made thread instead.
+
+    Returns:
+        threading.Thread: The started thread.
+    """
+    _workers[:] = [t for t in _workers if t.is_alive()]
+    if thread is None:
+        thread = thread_class(target=target, daemon=True)
+    _workers.append(thread)
+    thread.start()
+    return thread
+
+
+def stop_workers():
+    """Stop chunked reads at their next chunk and wait for every worker.
+
+    A daemon thread frozen inside an h5py call at interpreter shutdown
+    deadlocks HDF5's clean up; a whole (unchunked) read has to finish.
+    """
+    CANCEL.set()
+    for thread in list(_workers):
+        try:
+            thread.join()
+        except Exception:
+            # A PlotThread passes its failure on; nobody to tell now
+            pass
+    _workers.clear()
+    CANCEL.clear()
 
 
 class ProgressBar:
@@ -148,5 +194,7 @@ class ProgressBar:
         self.forest.call_in_ui(self._set_visible, False)
 
     def advance(self, step=1):
-        """Advance the progress bar."""
+        """Advance the progress bar (raising Cancelled once quitting)."""
+        if CANCEL.is_set():
+            raise Cancelled("h5forest is quitting")
         self.update_progress(step=step)

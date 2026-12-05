@@ -321,4 +321,6 @@ These keys provide vim-style navigation throughout the application. If you try t
 
 ## Extending Keybindings (For Developers)
 
-To integrate configuration-based keybindings in h5forest's code you can simply add them to the config, define the functions to bind to them and then add them to H5KeyBindings with a binding and a label:
+To integrate configuration-based keybindings in h5forest's code you can simply add them to the config, define the functions to bind to them and then add them to H5KeyBindings with a binding and a label. See
+[Adding New Key Bindings](contributing.md#adding-new-key-bindings) for a
+step-by-step guide.

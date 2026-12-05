@@ -230,9 +230,8 @@ class TestJumpBindings:
         node.depth = 2
         next_node = MagicMock()
         next_node.depth = 1
-        mock_app.tree.get_current_node = MagicMock(
-            side_effect=[node, next_node]
-        )
+        mock_app.tree.get_current_node = MagicMock(return_value=node)
+        mock_app.tree.nodes_by_row.__getitem__.side_effect = [next_node]
         bindings = [
             b
             for b in mock_app.kb.bindings
@@ -273,9 +272,8 @@ class TestJumpBindings:
         node.depth = 1
         same_depth_node = MagicMock()
         same_depth_node.depth = 2
-        mock_app.tree.get_current_node = MagicMock(
-            side_effect=[node, same_depth_node, same_depth_node]
-        )
+        mock_app.tree.get_current_node = MagicMock(return_value=node)
+        mock_app.tree.nodes_by_row.__getitem__.return_value = same_depth_node
         bindings = [
             b
             for b in mock_app.kb.bindings
@@ -307,6 +305,7 @@ class TestJumpBindings:
         node1 = MagicMock()
         node1.name = "test_node"  # Found on first iteration
         mock_app.tree.get_current_node = MagicMock(return_value=node1)
+        mock_app.tree.nodes_by_row.__getitem__.return_value = node1
         callback()
         mock_app.set_cursor_position.assert_called_once()
         mock_app.default_focus.assert_called()

@@ -397,8 +397,7 @@ def test_pending_search_ignored_after_accept(temp_h5_file):
         app._on_search_text_changed(None)
         # User accepts before the timer fires
         app.return_to_normal_mode()
-        timer.call_args[0][1]()  # timer fires
-        app.app.loop.call_soon_threadsafe.call_args[0][0]()  # UI thread runs
+        timer.call_args[0][1]()  # timer fires (runs on this, the UI, thread)
 
     app.tree.filter_tree.assert_not_called()
 
@@ -413,7 +412,7 @@ def test_index_ready_after_cancel_does_not_reopen_search():
     app = add_config_mock(MagicMock())
     app._flag_search_mode = False
     app.tree.index_building = True
-    app.app.loop.call_soon_threadsafe.side_effect = lambda f, *a: f(*a)
+    app.call_in_ui.side_effect = lambda f, *a: f(*a)
 
     def user_leaves_search(*args, **kwargs):
         app._flag_search_mode = False

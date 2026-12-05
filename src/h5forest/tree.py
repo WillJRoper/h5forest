@@ -17,6 +17,7 @@ from pathlib import Path
 import h5py
 from prompt_toolkit.layout.processors import Processor, Transformation
 
+from h5forest.fuzzy import search_paths
 from h5forest.node import Node
 
 # Attribute values with more elements than this are indexed by name only
@@ -24,6 +25,13 @@ MAX_INDEXED_ATTR_SIZE = 16
 
 # Indexed attribute value text is cut to this many characters
 MAX_INDEXED_ATTR_TEXT = 64
+
+
+def _decode(name):
+    """Return an h5py name as text (names not valid UTF-8 come as bytes)."""
+    if isinstance(name, bytes):
+        return name.decode("utf-8", "replace")
+    return name
 
 
 def attr_value_text(attrs, key):
@@ -384,7 +392,7 @@ class Tree:
                         if self.stop_indexing:
                             return True
                         with self.all_node_paths_lock:
-                            self.all_node_paths.append(name)
+                            self.all_node_paths.append(_decode(name))
 
                     hdf.visititems(visitor)
             finally:
@@ -431,9 +439,11 @@ class Tree:
                         """Index one object's attributes (True stops early)."""
                         if self.stop_indexing:
                             return True
+                        name = _decode(name)
                         for key in obj.attrs:
-                            names.setdefault(key, []).append(name)
                             text = attr_value_text(obj.attrs, key)
+                            key = _decode(key)
+                            names.setdefault(key, []).append(name)
                             if text is not None:
                                 values.setdefault(f"{key}={text}", []).append(
                                     name
@@ -452,6 +462,14 @@ class Tree:
         self.attr_thread = threading.Thread(target=run_in_thread, daemon=True)
         self.attr_thread.start()
 
+    def search_ready(self, query):
+        """Return whether the index ``query`` needs has been built."""
+        if not query or query == "@":
+            return True
+        if query.startswith("@"):
+            return self.attrs_ready
+        return not (self.unpack_thread and self.unpack_thread.is_alive())
+
     def filter_tree(self, query):
         """
         Filter the tree based on a fuzzy search query.
@@ -468,8 +486,6 @@ class Tree:
             str:
                 The filtered tree text, or empty string if no query.
         """
-        from h5forest.fuzzy import search_paths
-
         # If query is empty (or a bare "@"), restore original tree
         if not query or query == "@":
             if self.original_tree_text is not None:

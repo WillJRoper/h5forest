@@ -21,6 +21,19 @@ This will install `h5forest` and all required dependencies:
 - `matplotlib` - Plots in windows and saved to file
 - `rapidfuzz` - Fuzzy searching
 
+### Compressed datasets (optional)
+
+Some files compress their datasets with third-party HDF5 filters (e.g.
+Blosc, LZ4 or Zstandard) that `h5py` cannot read on its own. Install the
+`hdf5plugin` extra to read them:
+
+```bash
+pip install "h5forest[hdf5plugin]"
+```
+
+Without it, reading such a dataset fails with "Cannot read dataset: it needs
+an HDF5 compression filter".
+
 ## Install from Source
 
 To install the latest development version:

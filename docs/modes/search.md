@@ -59,7 +59,6 @@ and datasets with a matching attribute are shown just like path matches.
 
 Only small attribute values (up to 16 elements, first 64 characters of their
 text) are searchable; larger array attributes are matched by name only.
-Attributes on the file's root are not indexed.
 
 ### Using The Search Results
 
