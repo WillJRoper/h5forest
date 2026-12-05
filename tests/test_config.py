@@ -1,5 +1,6 @@
 """Tests for the ConfigManager class."""
 
+import os
 import sys
 import warnings
 from unittest.mock import Mock, patch
@@ -1327,3 +1328,14 @@ def test_unreadable_config_is_left_alone(mock_home_dir):
     assert config.get("configuration.vim_mode") is False
     assert config_path.read_text() == "configuration:\n  vim_mode: true\n"
     assert not list(config_path.parent.glob("*.bak*"))
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs FIFOs")
+def test_config_that_is_not_a_regular_file_is_not_opened(mock_home_dir):
+    """A FIFO at the config path would block start-up forever."""
+    config_path = mock_home_dir / ".h5forest" / "config.yaml"
+    config_path.unlink(missing_ok=True)
+    os.mkfifo(config_path)
+    with pytest.warns(UserWarning, match="not a regular file"):
+        config = ConfigManager()
+    assert config.get_keymap("normal_mode", "quit") == "q"

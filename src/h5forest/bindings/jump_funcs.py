@@ -10,6 +10,7 @@ application.
 """
 
 from h5forest.errors import error_handler
+from h5forest.node import escape_controls
 
 # Maximum number of locations kept in each direction of the jump history
 HISTORY_LIMIT = 100
@@ -118,7 +119,7 @@ def goto_parent(event):
 
     # if we're at the top, do nothing
     if parent is None:
-        app.print(f"{node.path} is a root Group!")
+        app.print(f"{escape_controls(node.path)} is a root Group!")
         return
 
     # Get position of the first character in this row

@@ -172,10 +172,10 @@ def test_scatter_reads_off_ui_thread_and_draws_on_it(tmp_path):
     app = _run(str(path), start, "")
     assert events[0][0] == "read" and events[0][1] != "MainThread"
     assert events[1] == ("show", "MainThread")
-    # Every point made it onto the figure, across all ten chunks
+    # Every point of all ten chunks made it onto the figure, in one call
     offsets = [c.get_offsets() for c in app.scatter_plotter.ax.collections]
-    assert len(offsets) == 10
-    assert sum(len(o) for o in offsets) == 100
+    assert len(offsets) == 1
+    assert len(offsets[0]) == 100
 
 
 def test_message_while_typing_waits_until_input_done(temp_h5_file):

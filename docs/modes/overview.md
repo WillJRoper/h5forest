@@ -39,7 +39,7 @@ The current mode is indicated by the **Hotkey Display**: The bottom panel shows 
 
 ## Universal Commands
 
-These commands work in all modes:
+These commands work in all modes (except while typing in a prompt or search):
 
 | Key            | Action                           |
 | -------------- | -------------------------------- |

@@ -624,3 +624,270 @@ def test_failed_summary_leaves_dataset_mode():
         worker.call_args[0][0]()
     app.return_to_normal_mode.assert_called_once()
     assert app.print.call_args[0][0] == "Error: Cannot read dataset: gone"
+
+
+# --- Round 4 --------------------------------------------------------------
+
+
+def test_join_keeps_a_thread_stored_meanwhile():
+    from h5forest.plotting import Plotter
+
+    plotter = Plotter()
+    newer = Mock()
+
+    def reselect():
+        plotter.assignx_thread = newer
+
+    plotter.assignx_thread = Mock(join=reselect)
+    plotter._join_thread("assignx_thread")
+    assert plotter.assignx_thread is newer
+    plotter._join_thread("assignx_thread")
+    assert plotter.assignx_thread is None
+
+
+def test_non_utf8_attribute_values_are_read(tmp_path):
+    path = str(tmp_path / "attr.h5")
+    with h5py.File(path, "w") as hdf:
+        hdf.create_group("g").attrs.create(b"units\xfe", b"km")
+    assert _child(_root(path), "g").attrs == {"units�": "km"}
+
+
+def test_external_link_to_a_non_utf8_path_is_a_link_row(tmp_path):
+    path = str(tmp_path / "ext.h5")
+    with h5py.File(path, "w") as hdf:
+        group = hdf.create_group("g")
+        group["a"] = 1
+        group.id.links.create_external(b"bad", b"other.h5", b"/no\xffpe")
+        group["z"] = 2
+    group = _child(_root(path), "g")
+    group.open_node()
+    kinds = [(c.name, c.kind) for c in group.children]
+    assert kinds == [
+        ("a", "Dataset"),
+        ("bad", "Broken link"),
+        ("z", "Dataset"),
+    ]
+
+
+def test_attribute_count_that_cannot_be_read():
+    obj = MagicMock()
+    obj.attrs.__len__.side_effect = RuntimeError("bad checksum")
+    node = Node("x", obj, "f.h5")
+    assert node.has_attrs  # read (and reported) when shown
+
+
+def test_keys_typed_into_a_prompt_over_help_are_text(temp_h5_file):
+    def start(app):
+        app.flag_help_visible = True
+        app.shift_focus(app.help_content)
+        app.input("Save to:", app.app.exit)
+
+    app = _run(temp_h5_file, start, "q?\r")
+    assert app.user_input == "q?"
+    assert app.flag_help_visible
+
+
+def test_vim_motions_run_before_keys_typed_after_them(temp_h5_file):
+    from tests.unit.test_prompt_input import _run as run
+
+    def start(app):
+        _later(app, 1, app.app.exit)
+
+    app = run(temp_h5_file, start, "jj\r", vim_mode=True)
+    group = app.tree.root.children[1]
+    assert group.name == "test_group" and group.is_expanded
+    assert app.tree.root.is_expanded
+
+
+def test_held_message_waits_for_a_queued_prompt(temp_h5_file):
+    seen = []
+
+    def start(app):
+        def first():
+            app._pending_message = "summary done"
+            app._queued_prompts.append(lambda: app.input("Save to:", second))
+
+        def second():
+            seen.append(app.mini_buffer_content.text)
+            app.app.exit()
+
+        app.input("nbins", first)
+
+    app = _run(temp_h5_file, start, "6\rout.png\r")
+    assert app.mini_buffer_content.text == "summary done"
+
+
+class TestWaitIndicatorFrames:
+    def _indicator(self, active=None):
+        from h5forest.utils import WaitIndicator
+
+        app = MagicMock()
+        app.app.layout.has_focus.return_value = False
+        app.print.side_effect = lambda t: setattr(
+            app.mini_buffer_content, "text", t
+        )
+        indicator = WaitIndicator(app, "Working...", active=active)
+        indicator.running = True
+        return app, indicator
+
+    def test_stops_drawing_over_another_message(self):
+        app, indicator = self._indicator()
+        app.mini_buffer_content.text = "older message"
+        indicator._show_frame("⠋")
+        assert app.mini_buffer_content.text == "⠋ Working..."
+        app.mini_buffer_content.text = "Error: refused"
+        indicator._show_frame("⠙")
+        assert app.mini_buffer_content.text == "Error: refused"
+
+    def test_clears_itself_once_inactive(self):
+        app, indicator = self._indicator(active=lambda: False)
+        app.mini_buffer_content.text = "⠋ Working..."
+        indicator._show_frame("⠙")
+        assert app.mini_buffer_content.text == ""
+
+
+@patch("h5forest.h5_forest.H5Forest")
+@patch("h5forest.plotting.ProgressBar", MagicMock())
+def test_scatter_reads_chunks_of_y_when_only_y_is_chunked(forest, tmp_path):
+    from h5forest.plotting import ScatterPlotter
+
+    path = str(tmp_path / "mixed.h5")
+    with h5py.File(path, "w") as hdf:
+        hdf["x"] = np.arange(10.0)
+        hdf.create_dataset("y", data=np.arange(10.0), chunks=(4,))
+    root = _root(path)
+    plotter = ScatterPlotter()
+    plotter.plot_params = {
+        "x": (_child(root, "x"), None),
+        "y": (_child(root, "y"), None),
+    }
+    sizes = [len(x) for x, _ in plotter._read_pairs(use_chunks=True)]
+    assert sizes == [4, 4, 2]
+
+
+class TestIndexWalk:
+    @pytest.fixture
+    def linked(self, tmp_path):
+        path = str(tmp_path / "links.h5")
+        with h5py.File(path, "w") as hdf:
+            hdf.create_group("a/b")
+            hdf["a/b/d"] = 1
+            hdf["alias"] = hdf["a"]  # hard link: walked once
+            hdf["soft"] = h5py.SoftLink("/a")
+            hdf["a/loop"] = hdf["a"]  # hard link cycle
+        return path
+
+    def test_matches_visit(self, linked):
+        names = []
+        with h5py.File(linked, "r") as hdf:
+            hdf.visit(names.append)
+            walked = [name for name, _ in Tree(linked)._walk(hdf)]
+        assert sorted(walked) == sorted(names)
+
+    def test_stops_when_asked(self, linked):
+        tree = Tree(linked)
+        tree.stop_indexing = True
+        with h5py.File(linked, "r") as hdf:
+            assert list(tree._walk(hdf)) == []
+            tree.stop_indexing = False
+            walk = tree._walk(hdf)
+            next(walk)
+            tree.stop_indexing = True  # part way through a group
+            assert list(walk) == []
+
+    def test_errors_are_recorded_and_reported_once(self, temp_h5_file):
+        from h5forest.bindings.search_funcs import report_index_error
+
+        tree = Tree(temp_h5_file)
+        group = MagicMock()
+        group.keys.side_effect = RuntimeError("visitation failed")
+        assert list(tree._walk(group)) == []
+        app = MagicMock(tree=tree)
+        report_index_error(app)
+        report_index_error(app)
+        app.print.assert_called_once_with(
+            "Search index incomplete: visitation failed"
+        )
+
+    def test_unreadable_child_and_attributes_are_skipped(self, temp_h5_file):
+        tree = Tree(temp_h5_file)
+        with h5py.File(temp_h5_file, "r") as hdf:
+            with patch.object(
+                h5py.Group, "__getitem__", side_effect=KeyError("gone")
+            ):
+                assert list(tree._walk(hdf)) == []
+        assert tree.index_error == "'gone'"
+        tree.index_error = None
+        with patch(
+            "h5forest.tree.attr_value_text", side_effect=OSError("bad attr")
+        ):
+            tree.get_all_attrs()
+            tree.attr_thread.join()
+        assert tree.index_error == "bad attr"
+
+
+def test_search_into_a_wide_group_loads_only_matches(tmp_path):
+    path = str(tmp_path / "wide.h5")
+    with h5py.File(path, "w") as hdf:
+        group = hdf.create_group("big")
+        for i in range(50):
+            group.create_group(f"c{i:02d}")
+        group.create_group("needle")
+    tree = Tree(path)
+    tree.get_all_paths()
+    tree.unpack_thread.join()
+    assert "needle" in tree.filter_tree("needle")
+    big = tree.root.children[0]
+    assert [c.name for c in big.children] == ["needle"]
+    tree.restore_tree()
+    assert not big.children
+
+
+def test_leaving_an_empty_search_refills_the_panes(temp_h5_file):
+    from h5forest.bindings.search_funcs import exit_search_mode
+
+    app = MagicMock()
+    with patch("h5forest.h5_forest.H5Forest", return_value=app):
+        exit_search_mode(MagicMock())
+    app.cursor_moved_action.assert_called_once_with(None)
+
+
+def test_panel_stays_shown_while_editing_a_row(temp_h5_file):
+    seen = []
+
+    def start(app):
+        app._flag_normal_mode = False
+        app._flag_plotting_mode = True
+        app.shift_focus(app.plot_content)
+        app.input("x-axis", lambda: None)
+        seen.append(app.plot_frame.filter())
+        app.app.exit()
+
+    _run(temp_h5_file, start)
+    assert seen == [True]
+
+
+def test_copy_snippet_uses_raw_bytes_for_non_utf8_names(bad_names):
+    from h5forest.bindings.dataset_funcs import copy_snippet
+
+    node = _child(_child(_root(bad_names), "names"), "ds�")
+    app = MagicMock()
+    app.tree.get_current_node.return_value = node
+    with (
+        patch("h5forest.h5_forest.H5Forest", return_value=app),
+        patch("h5forest.bindings.dataset_funcs.copy_and_report") as copy,
+    ):
+        copy_snippet(MagicMock())
+    snippet = copy.call_args[0][1]
+    assert "f[b'/names/ds\\xff'][...]" in snippet
+    namespace = {}
+    exec(snippet, namespace)
+    assert list(namespace["data"]) == [0, 0, 0]
+
+
+def test_refusals_escape_control_characters():
+    from h5forest.bindings.utils import refuse_non_values
+
+    app = Mock()
+    refuse_non_values(app, Mock(is_group=True, path="/a\nb"))
+    app.print.assert_called_once_with("/a\\nb is not a Dataset")

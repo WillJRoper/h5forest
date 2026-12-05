@@ -10,30 +10,33 @@ from prompt_toolkit.key_binding.key_processor import KeyPress
 from prompt_toolkit.keys import Keys
 
 from h5forest.errors import error_handler
+from h5forest.node import escape_controls
 
 
 @error_handler
 def move_left(event):
     """Move cursor left (vim h) - works app-wide."""
-    event.app.key_processor.feed(KeyPress(Keys.Left))
+    # first=True: handled next, before keys typed after this one that are
+    # already queued (fast typing, key repeat, a busy UI)
+    event.app.key_processor.feed(KeyPress(Keys.Left), first=True)
 
 
 @error_handler
 def move_down(event):
     """Move cursor down (vim j) - works app-wide."""
-    event.app.key_processor.feed(KeyPress(Keys.Down))
+    event.app.key_processor.feed(KeyPress(Keys.Down), first=True)
 
 
 @error_handler
 def move_up(event):
     """Move cursor up (vim k) - works app-wide."""
-    event.app.key_processor.feed(KeyPress(Keys.Up))
+    event.app.key_processor.feed(KeyPress(Keys.Up), first=True)
 
 
 @error_handler
 def move_right(event):
     """Move cursor right (vim l) - works app-wide."""
-    event.app.key_processor.feed(KeyPress(Keys.Right))
+    event.app.key_processor.feed(KeyPress(Keys.Right), first=True)
 
 
 @error_handler
@@ -59,12 +62,12 @@ def expand_collapse_node(event):
 
     # If we have a dataset just do nothing
     if node.is_dataset:
-        app.print(f"{node.path} is not a Group")
+        app.print(f"{escape_controls(node.path)} is not a Group")
         return
 
     # If the node has no children, do nothing
     if not node.has_children:
-        app.print(f"{node.path} has no children")
+        app.print(f"{escape_controls(node.path)} has no children")
         return
 
     # If the node is already open, close it

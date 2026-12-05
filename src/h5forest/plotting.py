@@ -391,7 +391,10 @@ class Plotter:
         finally:
             # Do this even when join re-raises. Otherwise every later plot
             # would keep joining the same failed worker and could never retry.
-            setattr(self, name, None)
+            # A newer thread stored meanwhile (a reselection) is kept: it
+            # only publishes its result while it is the stored one
+            if getattr(self, name) is thread:
+                setattr(self, name, None)
 
     @staticmethod
     def _without_none(options):
@@ -1077,16 +1080,18 @@ class ScatterPlotter(Plotter):
     def _read_pairs(self, use_chunks):
         """Yield the ``(x, y)`` arrays to plot (in a worker thread).
 
-        Load all at once unless the user wants chunking and x is chunked
-        (y is read with x's row chunks, the lengths match). Only the
-        selected column or field is read.
+        Load all at once unless the user wants chunking and x or y is
+        chunked (both are read in the row chunks of the chunked one, x's
+        if both are; the lengths match). Only the selected column or field
+        is read.
         """
         x_node, x_col = self.plot_params["x"]
         y_node, y_col = self.plot_params["y"]
+        chunked = next((n for n in (x_node, y_node) if n.is_chunked), None)
         with h5py.File(x_node.filepath, "r") as hdf:
             x_dset = hdf[x_node.h5path]
             y_dset = hdf[y_node.h5path]
-            if not use_chunks or not x_node.is_chunked:
+            if not use_chunks or chunked is None:
                 yield x_dset[_index(..., x_col)], y_dset[_index(..., y_col)]
                 return
 
@@ -1094,7 +1099,7 @@ class ScatterPlotter(Plotter):
             description = "Density" if self.density else "Scatter"
             with ProgressBar(total=total, description=description) as pb:
                 for (rows,) in chunk_slices(
-                    x_node.shape[:1], x_node.chunks[:1]
+                    chunked.shape[:1], chunked.chunks[:1]
                 ):
                     x_data = x_dset[_index(rows, x_col)]
                     yield x_data, y_dset[_index(rows, y_col)]
@@ -1184,10 +1189,13 @@ class ScatterPlotter(Plotter):
             self.fig.colorbar(mesh, ax=self.ax, label="Count")
             return True
 
-        for x_data, y_data in prepared:
-            self.ax.scatter(x_data, y_data, **scatter_kwargs)
-            if draw_line:
-                self.ax.plot(x_data, y_data, **line_kwargs)
+        # One call for all chunks: one colour from the cycle and one
+        # unbroken line
+        x_data = np.concatenate([x for x, _ in prepared])
+        y_data = np.concatenate([y for _, y in prepared])
+        self.ax.scatter(x_data, y_data, **scatter_kwargs)
+        if draw_line:
+            self.ax.plot(x_data, y_data, **line_kwargs)
 
         return True
 

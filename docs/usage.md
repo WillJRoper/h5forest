@@ -89,7 +89,7 @@ Enter  Expand/collapse the selected group
 When you select a group, you'll see a variety of metadata telling you about its contents:
 
 ```
-Group:              /simulation/particles
+Group:              /snapshot/simulation/particles
 N_children:         5
 N_attrs:            2
 Depth:              2
@@ -102,7 +102,7 @@ Groups primarily serve as organizational containers.
 Dataset metadata includes comprehensive information about the data stored at that location:
 
 ```
-Dataset:            /simulation/particles/positions
+Dataset:            /snapshot/simulation/particles/positions
 Shape:              (1000000, 3)
 Datatype:           float64
 Memory:             24.0 MB

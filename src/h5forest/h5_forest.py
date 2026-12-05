@@ -860,9 +860,11 @@ class H5Forest:
             """Return whether anything is shown in the right-hand panel."""
             return (
                 self.flag_values_visible
-                or self.flag_plotting_mode
+                # The raw flags: a panel stays shown while one of its rows
+                # is edited in the input line
+                or self._flag_plotting_mode
                 or len(self.scatter_plotter) > 0
-                or self.flag_hist_mode
+                or self._flag_hist_mode
                 or len(self.histogram_plotter) > 0
                 or self.flag_expanded_attrs
             )
@@ -976,7 +978,7 @@ class H5Forest:
             ),
             filter=Condition(
                 lambda: (
-                    self.flag_plotting_mode or len(self.scatter_plotter) > 0
+                    self._flag_plotting_mode or len(self.scatter_plotter) > 0
                 )
             ),
         )
@@ -988,7 +990,7 @@ class H5Forest:
                 title="[5] Histogram",
             ),
             filter=Condition(
-                lambda: self.flag_hist_mode or len(self.histogram_plotter) > 0
+                lambda: self._flag_hist_mode or len(self.histogram_plotter) > 0
             ),
         )
 
@@ -1136,6 +1138,15 @@ class H5Forest:
         if self._queued_prompts and not self._prompt_active():
             self._queued_prompts.pop(0)()
 
+    def _prompt_ended(self):
+        """Open the next queued prompt, then show held messages.
+
+        In that order: a queued prompt that opens holds the messages again,
+        rather than overwriting them with its own text.
+        """
+        self._run_queued_prompt()
+        self._show_pending_message()
+
     def _show_pending_message(self):
         """Show a message held back while the user was typing."""
         if self._pending_message is not None:
@@ -1236,8 +1247,7 @@ class H5Forest:
                     self.app.layout.has_focus(self.mini_buffer_content)
                 ):
                     self.shift_focus(current_focus)
-                self._show_pending_message()
-                self._run_queued_prompt()
+                self._prompt_ended()
 
         def on_esc(event):
             """Return to normal mode."""
@@ -1250,8 +1260,7 @@ class H5Forest:
                 self._flag_normal_mode = False
                 self._flag_plotting_mode, self._flag_hist_mode = modes
             self.shift_focus(current_focus)
-            self._show_pending_message()
-            self._run_queued_prompt()
+            self._prompt_ended()
 
         # Add temporary keybindings for Enter/Escape for this input action
         has_focus = Condition(
@@ -1301,26 +1310,25 @@ class H5Forest:
             for handler in handlers_to_remove:
                 self.kb.remove(handler)
             self.input_buffer_content.text = ""
-            self._show_pending_message()
             self.app.invalidate()
 
         def handle_yes(event):
             """Handle 'y' keypress."""
             cleanup()
             on_yes()
-            self._run_queued_prompt()
+            self._prompt_ended()
 
         def handle_no(event):
             """Handle 'n' keypress."""
             cleanup()
             on_no()
-            self._run_queued_prompt()
+            self._prompt_ended()
 
         def handle_escape(event):
             """Handle escape key (cancel, which defaults to 'no')."""
             cleanup()
             (on_cancel or on_no)()
-            self._run_queued_prompt()
+            self._prompt_ended()
 
         # Add temporary keybindings for y/n/escape with filter
         # These bindings are ONLY active when _flag_in_prompt is True
@@ -1424,7 +1432,10 @@ class H5Forest:
         @error_handler
         def perform_search():
             """Filter on the UI thread so tree state is never shared."""
-            from h5forest.bindings.search_funcs import finish_pending_accept
+            from h5forest.bindings.search_funcs import (
+                finish_pending_accept,
+                report_index_error,
+            )
 
             # The user may have accepted or cancelled while this timer was
             # pending; filtering now would overwrite their result
@@ -1432,6 +1443,7 @@ class H5Forest:
                 return
             filtered_text = self.tree.filter_tree(self.search_content.text)
             self._update_search_display(filtered_text)
+            report_index_error(self)
             finish_pending_accept(self)
 
         # An attribute ("@") index finishing later re-runs the search

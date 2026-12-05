@@ -684,13 +684,11 @@ class TestScatterPlotter:
 
         # Verify scatter was called
         mock_ax.scatter.assert_called_once()
-        mock_ax.plot.assert_called_once_with(
-            x_data,
-            y_data,
-            linestyle="--",
-            color="blue",
-            linewidth=2,
-        )
+        mock_ax.plot.assert_called_once()
+        args, kwargs = mock_ax.plot.call_args
+        np.testing.assert_array_equal(args[0], x_data)
+        np.testing.assert_array_equal(args[1], y_data)
+        assert kwargs == {"linestyle": "--", "color": "blue", "linewidth": 2}
 
         # Verify labels and scales were set
         mock_ax.set_xlabel.assert_called_once_with("X Values")
@@ -798,8 +796,9 @@ class TestScatterPlotter:
 
         plotter._plot(text, use_chunks=True)
 
-        # Shape (10,) with chunks (5,) is two chunks, one scatter call each
-        assert mock_ax.scatter.call_count == 2
+        # Shape (10,) with chunks (5,) is two chunks, drawn in one call
+        assert mock_ax.scatter.call_count == 1
+        assert len(mock_ax.scatter.call_args[0][0]) == 10
 
     @patch("h5forest.plotting.Figure")
     @patch("h5forest.plotting.h5py.File")

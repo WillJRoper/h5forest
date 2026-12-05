@@ -50,9 +50,8 @@ def show_values(event):
     # Get the value string
     text = node.get_value_text()
 
-    # Ensure there's something to draw
-    if len(text) == 0:
-        return
+    # An empty string value would show as nothing at all
+    text = text or "''"
 
     app.value_title.update_title(f"Values: {escape_controls(node.path)}")
 
@@ -100,9 +99,8 @@ def show_values_in_range(event):
         # Get the value string
         text = node.get_value_text(index=index)
 
-        # Ensure there's something to draw
-        if len(text) == 0:
-            return
+        # An empty string value would show as nothing at all
+        text = text or "''"
 
         app.value_title.update_title(f"Values: {escape_controls(node.path)}")
 
@@ -346,17 +344,23 @@ def copy_snippet(event):
     app = H5Forest()
     node = app.tree.get_current_node(app.current_row)
     if node.is_group:
-        app.print(f"{node.path} is not a Dataset")
+        app.print(f"{escape_controls(node.path)} is not a Dataset")
         return
 
     # json.dumps quotes and escapes (e.g. Windows backslashes) validly for
     # Python too
     key = "/" + node.path.lstrip("/")
+    # A name that is not valid UTF-8 can only be opened by its raw bytes
+    literal = (
+        repr(node.h5path)
+        if isinstance(node.h5path, bytes)
+        else json.dumps(key)
+    )
     path = json.dumps(os.path.abspath(node.filepath))
     snippet = (
         "import h5py\n"
         f'with h5py.File({path}, "r") as f:\n'
-        f"    data = f[{json.dumps(key)}][...]\n"
+        f"    data = f[{literal}][...]\n"
     )
     copy_and_report(
         app, snippet, event.app.output, f"a snippet for {escape_controls(key)}"

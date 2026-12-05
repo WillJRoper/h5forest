@@ -39,7 +39,7 @@ Histogram Mode is designed for:
 
 | Key     | Action              | Description                               |
 | ------- | ------------------- | ----------------------------------------- |
-| **`q`**/**`Esc`** | Exit Histogram Mode | Return to Normal Mode (when in tree view) |
+| **`q`**/**`Esc`** | Exit Histogram Mode | Return to Normal Mode |
 
 ## Entering Histogram Mode
 
