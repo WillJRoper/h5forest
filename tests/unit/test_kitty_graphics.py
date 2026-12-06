@@ -156,7 +156,7 @@ class TestCellPixels:
         """A stream without a terminal behind it gives the default."""
         import io
 
-        monkeypatch.setattr(sys, "stdout", io.StringIO())
+        monkeypatch.setattr(sys, "__stdout__", io.StringIO())
 
         assert (
             kitty_graphics.cell_pixels() == kitty_graphics.DEFAULT_CELL_PIXELS
@@ -164,8 +164,11 @@ class TestCellPixels:
 
     def test_reads_the_reported_size(self, monkeypatch):
         """The window's pixel size is divided by its size in cells."""
+        import io
+
         fcntl = pytest.importorskip("fcntl")
-        monkeypatch.setattr(sys, "stdout", sys.__stdout__)
+        # sys.stdout is silenced while the UI runs: the terminal is asked
+        monkeypatch.setattr(sys, "stdout", io.StringIO())
         monkeypatch.setattr(
             fcntl,
             "ioctl",

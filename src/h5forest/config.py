@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import copy
 import math
+import re
 import warnings
 from importlib import resources as importlib_resources
 from pathlib import Path
@@ -43,6 +44,11 @@ from h5forest.styles import make_style
 # histogram draws every bar, so huge counts would eat memory or freeze the UI
 MAX_HIST_BINS = 10_000
 MAX_DENSITY_BINS = 2_000
+
+
+def _release(version):
+    """Return the (major, minor, patch) numbers of a version string."""
+    return tuple(int(n) for n in re.findall(r"\d+", str(version))[:3])
 
 
 class ConfigManager:
@@ -244,16 +250,24 @@ class ConfigManager:
 
         # Merge missing keys from default into user config.
         changed = self._add_missing_keys(user_doc, default_doc)
-        changed |= self._drop_obsolete_keymaps(user_doc, default_doc)
+
+        # A config written by a newer h5forest (another environment) is
+        # used as it is: its keymaps are not obsolete, just unknown here,
+        # and rewriting it would lose them
+        newer = _release(user_doc.get("version")) > _release(__version__)
+        if not newer:
+            changed |= self._drop_obsolete_keymaps(user_doc, default_doc)
 
         # Update version if it differs and flag that the config has changed.
-        if str(user_doc.get("version")) != str(default_doc.get("version")):
+        if not newer and (
+            str(user_doc.get("version")) != str(default_doc.get("version"))
+        ):
             user_doc["version"] = default_doc["version"]
             changed = True
 
         # If we made any changes, write back to disk including the new keys
         # and updated version.
-        if changed:
+        if changed and not newer:
             try:
                 with self._config_path.open("w", encoding="utf-8") as f:
                     self._yaml.dump(user_doc, f)

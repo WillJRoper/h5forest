@@ -203,7 +203,8 @@ class TestPlotter:
         """Test save method with file path input."""
         # Setup mocks
         mock_cwd.return_value = Mock(__str__=Mock(return_value="/tmp"))
-        mock_forest = Mock()
+        mock_forest = Mock(flag_help_visible=False)
+        mock_forest.flag_plot_view_visible = False
         mock_forest.user_input = "/tmp/test.png"
         mock_forest_class.return_value = mock_forest
 

@@ -1349,3 +1349,16 @@ def test_config_that_is_not_a_regular_file_is_not_opened(mock_home_dir):
     with pytest.warns(UserWarning, match="not a regular file"):
         config = ConfigManager()
     assert config.get_keymap("normal_mode", "quit") == "q"
+
+
+def test_newer_config_is_left_alone(mock_home_dir):
+    """A config from a newer h5forest keeps its unknown keymaps on disk."""
+    config_path = mock_home_dir / ".h5forest" / "config.yaml"
+    text = (
+        'version: "99.0.0"\n'
+        "keymaps:\n  normal_mode:\n    quit: c-q\n    future_action: z\n"
+    )
+    config_path.write_text(text)
+    config = ConfigManager()
+    assert config_path.read_text() == text
+    assert config.get_keymap("normal_mode", "quit") == "c-q"

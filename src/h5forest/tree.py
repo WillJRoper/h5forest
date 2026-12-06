@@ -395,11 +395,23 @@ class Tree:
 
         self.paths_initialized = True
         self.index_building = True
+        if self.index_error and self.index_error.startswith("cannot open"):
+            self.index_error = None  # retrying after the file failed to open
 
         def run_in_thread():
             """Walk the file in the background to build the search index."""
             try:
-                with h5py.File(self.filepath, "r") as hdf:
+                hdf = h5py.File(self.filepath, "r")
+            except Exception as e:
+                # e.g. the file is now locked by a writer, or was deleted:
+                # report it (each time) and try again on the next search
+                self.index_error = f"cannot open the file: {e}"
+                self.index_error_reported = False
+                self.paths_initialized = False
+                self.index_building = False
+                return
+            try:
+                with hdf:
                     for name, _ in self._walk(hdf):
                         with self.all_node_paths_lock:
                             self.all_node_paths.append(name)
@@ -513,6 +525,9 @@ class Tree:
                         except Exception as e:
                             # A damaged attribute list: index the rest
                             self._index_failed(e)
+            except Exception as e:
+                # The file could not be opened (e.g. locked by a writer)
+                self._index_failed(e)
             finally:
                 with self.all_node_paths_lock:
                     self.attr_names, self.attr_values = names, values
@@ -525,7 +540,7 @@ class Tree:
 
     def search_ready(self, query):
         """Return whether the index ``query`` needs has been built."""
-        if not query or query == "@":
+        if not query.strip("/ ") or query == "@":
             return True
         if query.startswith("@"):
             return self.attrs_ready
@@ -547,6 +562,10 @@ class Tree:
             str:
                 The filtered tree text, or empty string if no query.
         """
+        # Paths are shown with a leading "/" but indexed without one
+        if not query.startswith("@"):
+            query = " ".join(term.lstrip("/") for term in query.split())
+
         # If query is empty (or a bare "@"), restore original tree
         if not query or query == "@":
             if self.original_tree_text is not None:
@@ -761,14 +780,16 @@ class Tree:
                     # Only the children on the way to a match: a huge group
                     # would otherwise build every child on the UI thread
                     prefix = f"{node_search_path}/" if node_search_path else ""
-                    node.open_node(
-                        only={
-                            path[len(prefix) :].split("/")[0]
-                            for path in paths_to_include
-                            if path.startswith(prefix) and path != prefix
-                        }
-                    )
-                    self.search_opened_nodes.append(node)
+                    wanted = {
+                        path[len(prefix) :].split("/")[0]
+                        for path in paths_to_include
+                        if path.startswith(prefix) and path != prefix
+                    }
+                    # A group matched itself (e.g. by an attribute) needs
+                    # none of its children
+                    if wanted:
+                        node.open_node(only=wanted)
+                        self.search_opened_nodes.append(node)
 
                 # Recursively process children
                 for child in node.children:

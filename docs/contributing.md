@@ -318,12 +318,12 @@ The documentation will automatically rebuild as you make changes to the markdown
 
 Before submitting a PR, ensure:
 
-- [ ] All tests pass (`pytest`)
-- [ ] Code passes linting (`ruff check .`)
-- [ ] Code is properly formatted (`ruff format .`)
-- [ ] New functionality includes tests
-- [ ] Documentation is updated if needed
-- [ ] Commit messages are descriptive
+- All tests pass (`pytest`)
+- Code passes linting (`ruff check .`)
+- Code is properly formatted (`ruff format .`)
+- New functionality includes tests
+- Documentation is updated if needed
+- Commit messages are descriptive
 
 ### Review Criteria
 
@@ -356,15 +356,15 @@ The binding system consists of:
 
 - **`H5KeyBindings` class** (`src/h5forest/bindings/bindings.py`): Central class that manages all key bindings
 - **Function modules** (`src/h5forest/bindings/*_funcs.py`): Contain the actual handler functions for each mode
-  - `normal_funcs.py` - Mode switching and core operations
-  - `tree_funcs.py` - Tree navigation operations
-  - `dataset_funcs.py` - Dataset inspection operations
-  - `hist_funcs.py` - Histogram mode operations
-  - `plot_funcs.py` - Scatter plot mode operations
-  - `jump_funcs.py` - Jump/goto operations
-  - `search_funcs.py` - Search operations
-  - `window_funcs.py` - Pane focus (`1`-`5`, `Tab`) and window mode resizing
-  - `utils.py` - Utility functions
+    - `normal_funcs.py` - Mode switching and core operations
+    - `tree_funcs.py` - Tree navigation operations
+    - `dataset_funcs.py` - Dataset inspection operations
+    - `hist_funcs.py` - Histogram mode operations
+    - `plot_funcs.py` - Scatter plot mode operations
+    - `jump_funcs.py` - Jump/goto operations
+    - `search_funcs.py` - Search operations
+    - `window_funcs.py` - Pane focus (`1`-`5`, `Tab`) and window mode resizing
+    - `utils.py` - Utility functions
 
 ### Steps to Add a New Binding
 

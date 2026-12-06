@@ -68,7 +68,9 @@ def _bin_edges(vmin, vmax, nbins, scale):
         edges[0], edges[-1] = vmin, vmax
         return edges
     if vmin == vmax:
-        vmin, vmax = vmin - 0.5, vmax + 0.5
+        # Relative to the value: +-0.5 is lost in rounding beyond 2**53
+        pad = max(0.5, abs(vmin) * 1e-6)
+        vmin, vmax = vmin - pad, vmax + pad
     return np.linspace(vmin, vmax, nbins + 1)
 
 
@@ -534,14 +536,23 @@ class Plotter:
                     f"cannot save {out_path}: {e.strerror or e}"
                 ) from None
 
-            H5Forest().print(f"Plot saved to {out_path}")
-            H5Forest().default_focus()
-            H5Forest().return_to_normal_mode()
+            app = H5Forest()
+            app.print(f"Plot saved to {out_path}")
+            # Over the help page or plot view (a save finishing in the
+            # background) the prompt gives focus back to it instead
+            if not (app.flag_help_visible or app.flag_plot_view_visible):
+                app.default_focus()
+                app.return_to_normal_mode()
 
+        try:
+            start = str(Path.cwd())
+        except OSError:
+            # The working directory was deleted meanwhile
+            start = str(Path.home())
         H5Forest().input(
             "Enter the filepath to save the plot: ",
             save_callback,
-            mini_buffer_text=str(Path.cwd()) + "/",
+            mini_buffer_text=start + "/",
         )
 
     def _prepare(self, text, use_chunks):
@@ -601,10 +612,19 @@ class Plotter:
             # Drop the result if the plotter was reset or re-pointed at new
             # data meanwhile. Validation failures return False with a
             # message already shown; then there is no figure to show/save.
-            if generation == self.generation and (draw or self._draw)(
-                text, prepared
-            ):
+            if generation != self.generation:
+                return
+            try:
+                drawn = (draw or self._draw)(text, prepared)
+            except Exception:
+                # A half-built pyplot figure would pop up with the next
+                # plt.show (the other plotter's)
+                self.close()
+                raise
+            if drawn:
                 then()
+            else:
+                self.close()
 
         @error_handler
         def work():

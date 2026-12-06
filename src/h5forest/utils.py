@@ -1,5 +1,6 @@
 """A module containing utility functions and classes for the HDF5 viewer."""
 
+import os
 import re
 import shutil
 import threading
@@ -41,6 +42,17 @@ class DynamicTitle:
             new_title (str): The new title to display.
         """
         self.title = new_title
+
+
+def start_dir():
+    """Return the directory to suggest saving in (the working directory).
+
+    The home directory if the working directory was deleted meanwhile.
+    """
+    try:
+        return os.getcwd()
+    except OSError:
+        return os.path.expanduser("~")
 
 
 def get_window_size():

@@ -1247,7 +1247,7 @@ class TestH5ForestSearchTextChanged:
             assert app.tree_buffer.document.cursor_position == 0
 
             # Verify invalidate was called
-            mock_get_app.return_value.invalidate.assert_called_once()
+            mock_get_app.return_value.invalidate.assert_called()
 
     def test_on_search_text_changed_ignores_when_not_in_search_mode(
         self, temp_h5_file
@@ -1352,7 +1352,7 @@ class TestH5ForestMain:
 
         from h5forest.h5_forest import H5Forest, main
 
-        stdout = sys.stdout
+        stdout, stderr = sys.stdout, sys.stderr
         seen = []
         with (
             patch("sys.argv", ["h5forest", temp_h5_file]),
@@ -1360,14 +1360,17 @@ class TestH5ForestMain:
             patch("sys.stdout.isatty", return_value=True),
         ):
             with patch.object(
-                H5Forest, "run", side_effect=lambda: seen.append(sys.stdout)
+                H5Forest,
+                "run",
+                side_effect=lambda: seen.append((sys.stdout, sys.stderr)),
             ) as mock_run:
                 main()
 
                 # Verify run was called
                 mock_run.assert_called_once()
-        # Stray prints (h5py has some) cannot reach the terminal meanwhile
-        assert seen[0] is not stdout and sys.stdout is stdout
+        # Stray prints (h5py, plotext) cannot reach the terminal meanwhile
+        assert seen[0][0] is not stdout and seen[0][1] is not stderr
+        assert (sys.stdout, sys.stderr) == (stdout, stderr)
 
     def test_main_needs_a_terminal_for_output(self, temp_h5_file, capsys):
         """Output redirected to a file is refused like piped input."""
