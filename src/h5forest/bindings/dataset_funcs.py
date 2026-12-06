@@ -23,7 +23,7 @@ from h5forest.dataset_prompts import prompt_for_dataset_operation
 from h5forest.errors import PluginError, error_handler, handle_plugins
 from h5forest.node import escape_controls, selection_label
 from h5forest.progress import start_worker
-from h5forest.utils import parse_index
+from h5forest.utils import parse_index, start_dir
 
 
 @error_handler
@@ -319,7 +319,7 @@ def export_values(event):
             "Export to (.npy, .csv or .txt):",
             lambda: _write_selection(app, node, index),
             mini_buffer_text=os.path.join(
-                os.getcwd(), f"{escape_controls(node.name)}.npy"
+                start_dir(), f"{escape_controls(node.name)}.npy"
             ),
         )
 
@@ -350,7 +350,13 @@ def copy_snippet(event):
         if isinstance(node.h5path, bytes)
         else json.dumps(key, ensure_ascii=False)
     )
-    path = json.dumps(os.path.abspath(node.filepath), ensure_ascii=False)
+    path = os.path.abspath(node.filepath)
+    try:
+        path.encode("utf-8")
+        path = json.dumps(path, ensure_ascii=False)
+    except UnicodeEncodeError:
+        # A file name that is not valid UTF-8 (Linux) opens by its bytes
+        path = repr(os.fsencode(path))
     snippet = (
         "import h5py\n\n"
         f'with h5py.File({path}, "r") as f:\n'

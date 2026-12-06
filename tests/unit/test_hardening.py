@@ -1217,3 +1217,260 @@ def test_plotting_with_an_axis_missing_says_so(temp_h5_file):
 
     app = _run(temp_h5_file, start, "D")
     assert "Please select both" in app.mini_buffer_content.text
+
+
+# --- Round 6 ---------------------------------------------------------------
+
+
+def test_non_utf8_links_that_cannot_be_opened_are_link_rows(tmp_path):
+    from h5forest.h5_forest import file_problem
+
+    path = str(tmp_path / "links.h5")
+    with h5py.File(path, "w") as hdf:
+        hdf.id.links.create_soft(b"d\xe9mo", b"/nope")
+        group = hdf.create_group("grp")
+        group.create_group("a")
+        group.id.links.create_external(b"r\xe9s", b"missing.h5", b"/x")
+    assert file_problem(path) is None
+    root = _root(path)
+    assert _child(root, "d�mo").kind == "Broken link"
+    group = _child(root, "grp")
+    assert _child(group, "r�s").kind == "Broken link"
+    assert _child(group, "a").kind == "Group"
+
+
+def test_attribute_names_differing_in_invalid_bytes_are_all_shown(tmp_path):
+    path = str(tmp_path / "attrs.h5")
+    with h5py.File(path, "w") as hdf:
+        for name in (b"bad\xff1", b"bad\xfe1"):
+            h5py.h5a.create(
+                hdf.id, name, h5py.h5t.NATIVE_INT32, h5py.h5s.create(0)
+            )
+    assert len(_root(path).attrs) == 2
+
+
+def test_field_labels_stay_on_one_line():
+    assert selection_label("/c", "y\n") == '/c["y\\n"]'
+
+
+@patch("h5forest.node.ProgressBar", MagicMock())
+def test_summary_sample_is_not_tied_to_seed_zero_data(tmp_path):
+    path = str(tmp_path / "r.h5")
+    with h5py.File(path, "w") as hdf:
+        data = np.random.default_rng(0).random(1_000_000)
+        hdf.create_dataset("r", data=data, chunks=(10_000,))
+    summary = _child(_root(path), "r").get_summary(use_chunks=True)
+    assert abs(summary["median"] - 0.5) < 0.02
+
+
+def test_long_strings_are_clipped_when_shown(tmp_path):
+    path = str(tmp_path / "s.h5")
+    with h5py.File(path, "w") as hdf:
+        hdf.create_dataset(
+            "s", data=["y" * 5000] * 3, dtype=h5py.string_dtype()
+        )
+        hdf.create_dataset("o", data=np.full(3, 7.0))
+        hdf["thousand"] = np.arange(1000)
+    root = _root(path)
+    assert len(_child(root, "s").get_value_text()) < 4000
+    assert "…" in _child(root, "s").get_value_text()
+    assert "Showing" not in _child(root, "thousand").get_value_text()
+
+    from h5forest.node import _clip_strings
+
+    clipped = _clip_strings(np.array([b"ab" * 600], dtype=object))
+    assert clipped[0].endswith(b"...")
+
+
+class TestIndexOpenFailure:
+    def test_paths_are_retried_after_a_failed_open(self, temp_h5_file):
+        tree = Tree(temp_h5_file)
+        locked = OSError("unable to lock file")
+        with patch("h5forest.tree.h5py.File", side_effect=locked):
+            tree.get_all_paths()
+            tree.unpack_thread.join()
+        assert tree.index_error.startswith("cannot open the file")
+        assert not tree.paths_initialized and not tree.all_node_paths
+        tree.get_all_paths()
+        tree.unpack_thread.join()
+        assert tree.all_node_paths and tree.index_error is None
+
+    def test_attribute_index_reports_a_failed_open(self, temp_h5_file):
+        tree = Tree(temp_h5_file)
+        with patch("h5forest.tree.h5py.File", side_effect=OSError("gone")):
+            tree.get_all_attrs()
+            tree.attr_thread.join()
+        assert tree.attrs_ready and tree.index_error == "gone"
+
+
+def test_search_ignores_leading_slashes(tmp_path):
+    tree = _two_children(tmp_path)
+    tree.filter_tree("/g/alpha")
+    assert tree.matched_paths == {"/g/alpha"}
+    assert tree.search_ready("/")
+
+
+def test_group_matched_by_its_attribute_is_left_to_the_user(tmp_path):
+    path = str(tmp_path / "a.h5")
+    with h5py.File(path, "w") as hdf:
+        hdf.create_group("alpha/c1")
+        hdf["alpha"].attrs["unit"] = 1
+    tree = Tree(path)
+    tree.get_all_attrs()
+    tree.attr_thread.join()
+    tree.get_all_paths()
+    tree.unpack_thread.join()
+    tree.filter_tree("@unit")
+    assert tree.matched_paths == {"/alpha"}
+    assert all(n.name != "alpha" for n in tree.search_opened_nodes)
+
+
+def test_constant_huge_values_get_distinct_bin_edges():
+    from h5forest.plotting import _bin_edges
+
+    edges = _bin_edges(2.0**60, 2.0**60, 3, "linear")
+    assert np.all(np.diff(edges) > 0)
+
+
+class TestFailedDraw:
+    @staticmethod
+    def _plot(draw):
+        from h5forest.plotting import ScatterPlotter
+
+        plotter = ScatterPlotter()
+        plotter._prepare = Mock(return_value="data")
+        plotter.close = Mock()
+        then = Mock()
+        with (
+            patch("h5forest.h5_forest.H5Forest") as forest,
+            patch("h5forest.utils.WaitIndicator", MagicMock()),
+            patch(
+                "h5forest.plotting.start_worker",
+                lambda target, **kwargs: target(),
+            ),
+        ):
+            forest.return_value.call_in_ui = lambda f, *a: f(*a)
+            plotter._plot_in_background("", False, then, draw=draw)
+        return plotter, then
+
+    def test_raising_draw_closes_the_figure(self):
+        plotter, then = self._plot(Mock(side_effect=ValueError("bad")))
+        plotter.close.assert_called_once()
+        then.assert_not_called()
+
+    def test_refused_draw_closes_the_figure(self):
+        plotter, then = self._plot(Mock(return_value=False))
+        plotter.close.assert_called_once()
+
+    def test_drawn_plot_is_kept(self):
+        plotter, then = self._plot(Mock(return_value=True))
+        plotter.close.assert_not_called()
+        then.assert_called_once()
+
+
+class TestStartDirectory:
+    def test_falls_back_to_home(self):
+        from h5forest.utils import start_dir
+
+        with patch("os.getcwd", side_effect=FileNotFoundError):
+            assert start_dir() == os.path.expanduser("~")
+
+    @patch("h5forest.h5_forest.H5Forest")
+    def test_plot_save_falls_back_to_home(self, forest):
+        from pathlib import Path
+
+        from h5forest.plotting import Plotter
+
+        with patch("h5forest.plotting.Path.cwd", side_effect=OSError):
+            Plotter().save()
+        start = forest.return_value.input.call_args[1]["mini_buffer_text"]
+        assert start == str(Path.home()) + "/"
+
+
+def test_save_over_help_leaves_focus_to_the_prompt():
+    from h5forest.plotting import Plotter
+
+    plotter = Plotter()
+    plotter.fig = Mock()
+    with patch("h5forest.h5_forest.H5Forest") as forest:
+        app = forest.return_value
+        app.flag_help_visible = True
+        app.user_input = "x.png"
+        plotter.save()
+        app.input.call_args[0][1]()
+    app.default_focus.assert_not_called()
+
+
+def test_copy_snippet_opens_non_utf8_file_paths_by_bytes():
+    from h5forest.bindings.dataset_funcs import copy_snippet
+
+    app = MagicMock()
+    app.tree.get_current_node.return_value = Mock(
+        is_group=False, path="/d", h5path="/d", filepath="/tmp/r\udce9s.h5"
+    )
+    with (
+        patch("h5forest.h5_forest.H5Forest", return_value=app),
+        patch("h5forest.bindings.dataset_funcs.copy_and_report") as copy,
+    ):
+        copy_snippet(MagicMock())
+    assert "h5py.File(b'/tmp/r\\xe9s.h5'" in copy.call_args[0][1]
+
+
+def test_empty_file_argument():
+    from h5forest.h5_forest import file_problem
+
+    assert file_problem("") == "no file given"
+
+
+class TestFocusAfterSearchEnds:
+    def test_queued_items_after_a_plot_view_still_open(self, temp_h5_file):
+        seen = []
+
+        def start(app):
+            app._queued_prompts = [
+                lambda: seen.append("view"),
+                lambda: app.input("Save to:", lambda: None),
+            ]
+            app._run_queued_prompt()
+            seen.append(app._prompt_active())
+            app.app.exit()
+
+        _run(temp_h5_file, start)
+        assert seen == ["view", True]
+
+    def test_hidden_search_box_is_never_focused(self, temp_h5_file):
+        seen = []
+
+        def start(app):
+            app.shift_focus(app.search_content)
+            seen.append(app.app.layout.has_focus(app.tree_content))
+            app.app.exit()
+
+        _run(temp_h5_file, start)
+        assert seen == [True]
+
+    def test_index_finishing_leaves_an_open_prompt_alone(self, temp_h5_file):
+        seen = []
+        walk = Tree._walk
+
+        def slow_walk(self, hdf):
+            import time
+
+            time.sleep(0.6)
+            yield from walk(self, hdf)
+
+        def start(app):
+            def ask():
+                long_prompt = "Field of /d (" + ", ".join(["f"] * 80) + "):"
+                app.input(long_prompt, lambda: None)
+                _later(app, 1.2, check)
+
+            def check():
+                seen.append(app.app.layout.has_focus(app.mini_buffer_content))
+                app.app.exit()
+
+            _later(app, 0.2, ask)
+
+        with patch.object(Tree, "_walk", slow_walk):
+            _run(temp_h5_file, start, "s", timeout=4)
+        assert seen == [True]

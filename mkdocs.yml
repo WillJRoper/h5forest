@@ -47,6 +47,10 @@ theme:
   icon:
     repo: fontawesome/brands/github
 
+exclude_docs: |
+  demo/*.tape
+  demo/*.sh
+
 markdown_extensions:
   - pymdownx.highlight:
       anchor_linenums: true

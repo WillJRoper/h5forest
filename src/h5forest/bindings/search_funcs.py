@@ -65,12 +65,9 @@ def search_leader_mode(event):
             if not app._flag_search_mode:
                 return
 
-            # Clear the spinner (or say why the index is incomplete)
-            app.print("")
+            # Say why the index is incomplete (the spinner clears itself).
+            # Focus is left alone: a prompt or the plot view may have it
             report_index_error(app)
-
-            # Ensure focus is back on search content
-            app.shift_focus(app.search_content)
 
             query = app.search_content.text
             if query:  # Only update if there's a query
@@ -179,8 +176,10 @@ def accept_search_results(event):
     # Clear the search buffer (safe now that we're not in search mode)
     app.search_content.text = ""
 
-    # Shift focus to the tree content (keeping filtered view)
-    app.shift_focus(app.tree_content)
+    # Shift focus to the tree content (keeping filtered view), unless a
+    # prompt or the plot view took it (an accept that was pending)
+    if app.app.layout.has_focus(app.search_content):
+        app.shift_focus(app.tree_content)
 
     # Update tree buffer to reflect current position
     app.tree_buffer.set_document(

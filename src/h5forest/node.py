@@ -89,7 +89,7 @@ def selection_label(path, select=None):
         return path
     if isinstance(select, int):
         return f"{path}[:, {select}]"
-    return f'{path}["{select}"]'
+    return f'{path}["{escape_controls(select)}"]'
 
 
 try:
@@ -137,6 +137,37 @@ def _has_tagged_opaque(tid):
             for i in range(tid.get_nmembers())
         )
     return False
+
+
+def _clip_strings(data, limit=1000):
+    """Cut long variable-length strings so showing them stays cheap.
+
+    NumPy formats every element in full: 500 strings of 200k characters
+    took seconds and gigabytes.
+    """
+    if getattr(data, "dtype", None) != np.dtype(object):
+        return data
+    clipped = [
+        x[:limit] + ("…" if isinstance(x, str) else b"...")
+        if isinstance(x, (str, bytes)) and len(x) > limit
+        else x
+        for x in np.ravel(data).tolist()
+    ]
+    out = np.empty(len(clipped), dtype=object)
+    out[:] = clipped
+    return out.reshape(np.shape(data))
+
+
+def _link(group, key):
+    """Return the link object for ``key``, or None if even that fails.
+
+    h5py cannot look up some links by a non-UTF-8 name; None still shows
+    the row as a broken link.
+    """
+    try:
+        return group.get(key, getlink=True)
+    except Exception:
+        return None
 
 
 class Node:
@@ -377,6 +408,9 @@ class Node:
                     if isinstance(raw, bytes)
                     else raw
                 )
+                # Names differing only in their invalid bytes decode alike
+                if key in out:
+                    key = repr(raw)
                 try:
                     out[key] = attrs[raw]
                 except Exception as e:
@@ -445,14 +479,13 @@ class Node:
         except Exception:
             # e.g. RuntimeError: a soft link loop ("too many links"), or
             # UnicodeDecodeError: an external link to a non-UTF-8 path
-            child = group.get(key, getlink=True)
+            child = _link(group, key)
         try:
             return Node(key, child, self.filepath, parent=self)
         except Exception:
             # The object opened but cannot be listed (e.g. an external link
             # to a damaged file): show the link rather than hide siblings
-            link = group.get(key, getlink=True)
-            return Node(key, link, self.filepath, parent=self)
+            return Node(key, _link(group, key), self.filepath, parent=self)
 
     def _external_to_special_file(self, group, key):
         """Return whether ``key`` is an external link to e.g. a FIFO.
@@ -728,7 +761,7 @@ class Node:
                     truncated += "."
 
                 # If the dataset is small enough we can just read everything
-                elif dataset.size < max_count:
+                elif dataset.size <= max_count:
                     data_subset = dataset[...]
                     truncated = ""
 
@@ -746,7 +779,7 @@ class Node:
                     )
 
                 # An empty string value would show as nothing at all
-                return (str(data_subset) or "''") + truncated
+                return (str(_clip_strings(data_subset)) or "''") + truncated
 
     @handle_plugins
     def get_min_max(self, use_chunks=True, select=None):
@@ -856,8 +889,10 @@ class Node:
         scale = 0.0
         # Chunked: bottom-k sampling keeps the values with the smallest
         # random keys, a uniform sample without replacement in bounded memory.
-        # Seeded so the same dataset always gives the same summary
-        rng = np.random.default_rng(0)
+        # Seeded so the same dataset always gives the same summary. Not
+        # default_rng(0): data made with it (common in demos) would equal
+        # its keys, so the sample kept would be the smallest values
+        rng = np.random.Generator(np.random.Philox(0))
         keys = np.empty(0)
         sample = np.empty(0)
 

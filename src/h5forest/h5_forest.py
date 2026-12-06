@@ -968,7 +968,11 @@ class H5Forest:
         self.input_buffer = ConditionalContainer(
             Frame(
                 self.input_buffer_content,
-                height=3,
+                # A long prompt (many field names, the chunking question)
+                # wraps rather than hiding its end
+                height=lambda: min(
+                    12, self._message_lines(self.input_buffer_content.text) + 2
+                ),
             ),
             filter=Condition(lambda: len(self.input_buffer_content.text) > 0),
         )
@@ -1110,13 +1114,13 @@ class H5Forest:
             )
         )
 
-    def _message_lines(self):
-        """Return how many screen lines the message box text wraps to."""
+    def _message_lines(self, text=None):
+        """Return how many screen lines the message box text (or ``text``)
+        wraps to."""
+        if text is None:
+            text = self.mini_buffer_content.text
         width = max(1, get_window_size()[1] - 2)  # inside the frame border
-        return sum(
-            max(1, -(-len(line) // width))
-            for line in self.mini_buffer_content.text.split("\n")
-        )
+        return sum(max(1, -(-len(line) // width)) for line in text.split("\n"))
 
     def print(self, *args):
         """Print a single line to the mini buffer.
@@ -1156,7 +1160,8 @@ class H5Forest:
 
     def _run_queued_prompt(self):
         """Open the next prompt that was waiting for the last one to end."""
-        if self._queued_prompts and not self._prompt_active():
+        # A queued plot view is not a prompt: carry on past it
+        while self._queued_prompts and not self._prompt_active():
             self._queued_prompts.pop(0)()
 
     def _prompt_ended(self):
@@ -1417,6 +1422,14 @@ class H5Forest:
             focused_area (TextArea):
                 The text area to focus on.
         """
+        # Focus remembered from a search that has since ended (accepted or
+        # cancelled behind a prompt or the plot view) would be on the
+        # hidden search box
+        if not self._flag_search_mode and focused_area in (
+            self.search_content,
+            self.search_content.window,
+        ):
+            focused_area = self.tree_content
         self.app.layout.focus(focused_area)
 
     def update_hotkeys_panel(self):
@@ -1495,6 +1508,9 @@ class H5Forest:
             Document(text=filtered_text, cursor_position=0),
             bypass_readonly=True,
         )
+        # The cursor may already have been at 0, when no cursor event
+        # fires to refill the metadata and attributes
+        self.cursor_moved_action(None)
         get_app().invalidate()
 
     def refresh(self, app):
@@ -1520,6 +1536,8 @@ def file_problem(path):
 
 def _file_problem(path):
     """Return why path cannot be opened as an HDF5 file, or None."""
+    if not path:
+        return "no file given"
     if not os.path.exists(path):
         return f"{path}: no such file"
     if os.path.isdir(path):
@@ -1589,10 +1607,12 @@ def main():
     app = H5Forest(args.filepath, use_default_config=args.use_default_config)
 
     # Lets get going! The UI keeps its own handle on the terminal; anything
-    # else printing (h5py does for some unreadable types) would garble it
+    # else printing (h5py does for some unreadable types, plotext warns on
+    # stderr) would garble it
     with (
         open(os.devnull, "w") as devnull,
         contextlib.redirect_stdout(devnull),
+        contextlib.redirect_stderr(devnull),
     ):
         app.run()
 

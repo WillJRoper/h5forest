@@ -143,9 +143,12 @@ def cell_pixels():
 
         rows, cols, width, height = struct.unpack(
             "HHHH",
-            fcntl.ioctl(sys.stdout.fileno(), termios.TIOCGWINSZ, b"\0" * 8),
+            # The real terminal: sys.stdout is silenced while the UI runs
+            fcntl.ioctl(
+                sys.__stdout__.fileno(), termios.TIOCGWINSZ, b"\0" * 8
+            ),
         )
-    except (ImportError, OSError, ValueError):
+    except (ImportError, OSError, ValueError, AttributeError):
         return DEFAULT_CELL_PIXELS
     if not (rows and cols and width and height):
         return DEFAULT_CELL_PIXELS
