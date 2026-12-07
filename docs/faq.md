@@ -249,7 +249,7 @@ h5forest /path/to/file.h5
 
 **A:** Help resources:
 
-- **Built-in help:** Press `?` for a page listing every mode's key bindings; the hotkey display shows the current mode's commands
+- **Built-in help:** Press `?` for a page listing every mode's key bindings, your key changes and your setup (config, terminal and versions, handy for bug reports); the hotkey display shows the current mode's commands
 - **Documentation:** Complete mode references and examples
 - **GitHub Issues:** Report bugs and request features
 - **Community:** Check existing issues for similar problems

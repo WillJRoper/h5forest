@@ -6,7 +6,11 @@ module should not be called directly, but are intended to be used by the main
 application.
 """
 
+import os
+import platform
+
 from prompt_toolkit.filters import Condition
+from prompt_toolkit.output import ColorDepth
 from prompt_toolkit.widgets import Label
 
 from h5forest.bindings.dataset_funcs import (
@@ -1379,7 +1383,50 @@ class H5KeyBindings:
             lines.append(mode)
             lines += [f"  {getattr(e, 'text', e)}" for e in entries]
             lines.append("")
+        lines += self._help_key_changes() + self._help_setup()
         return "\n".join(lines).rstrip()
+
+    def _help_key_changes(self):
+        """Help lines listing the keys the config file has changed."""
+        if self.config.using_defaults:
+            return []
+        k = translate_key_label
+        changes = [
+            f"  {mode}.{action}: {k(default)} → {k(key)}"
+            for mode, action, default, key in self.config.changed_keymaps()
+        ]
+        return ["Your key changes"] + (changes or ["  (none)"]) + [""]
+
+    def _help_setup(self):
+        """Help lines describing the config, terminal and versions in use."""
+        import h5py
+
+        from h5forest import __version__
+
+        config = self.config
+        output = self.app.app.output
+        size = output.get_size()
+        depth = {
+            ColorDepth.DEPTH_1_BIT: "monochrome",
+            ColorDepth.DEPTH_4_BIT: "16 colours",
+            ColorDepth.DEPTH_8_BIT: "256 colours",
+            ColorDepth.DEPTH_24_BIT: "true colour",
+        }[output.get_default_color_depth()]
+        if config.using_defaults:
+            source = "packaged defaults (user config not used)"
+        else:
+            source = str(config.config_path)
+        return [
+            "Setup",
+            f"  Config: {source}",
+            f"  Plot backend: {config.get_plotting_backend()}",
+            f"  Vim keys: {'on' if self.vim_mode_enabled else 'off'}",
+            f"  Terminal: {os.environ.get('TERM', 'unknown')}, "
+            f"{size.columns}x{size.rows}, {depth}",
+            f"  Versions: h5forest {__version__}, h5py {h5py.__version__}, "
+            f"HDF5 {h5py.version.hdf5_version}, "
+            f"Python {platform.python_version()}",
+        ]
 
     def get_mode_title(self):
         """Get the current mode title based on application state."""

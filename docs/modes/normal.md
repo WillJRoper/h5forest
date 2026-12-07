@@ -62,6 +62,18 @@ These work in any mode while you are not typing (see
 | **`?`**      | Help              | Show every mode's key bindings, from any mode (`?`, `q` or `Esc` closes it) |
 | **`q`**      | Quit              | Exit application                                                   |
 
+## The Help Page
+
+`?` opens a page listing every mode's key bindings, as currently configured.
+Opened from a mode (for example Plot Mode), it starts at that mode's keys.
+At the end of the page:
+
+- **Your key changes**: each key your config file sets away from its
+  default, e.g. `dataset_mode.view_values: v → z`
+- **Setup**: the config file in use, the plot backend, whether vim keys are
+  on, the terminal (`TERM`, size and colour support) and the h5forest, h5py,
+  HDF5 and Python versions. Include this when reporting a problem
+
 ## Basic Usage
 
 - **Movement**: Use arrow keys or `j`/`k` to navigate

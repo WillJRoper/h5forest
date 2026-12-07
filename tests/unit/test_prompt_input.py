@@ -1,7 +1,7 @@
 """End-to-end tests for typing into prompts via real key presses."""
 
 import re
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, PropertyMock, patch
 
 import pytest
 from prompt_toolkit.application import create_app_session
@@ -766,6 +766,68 @@ def test_help_page_shows_live_keys_and_blocks_mode_keys(temp_h5_file):
         assert f"\n{mode}\n" in text
     assert "z → Show Values" in text
     assert "ESC/Ctrl+C → Cancel" in text
+    # The remap is listed against its default, and the setup is reported
+    assert "\nYour key changes\n  dataset_mode.view_values: v → z\n" in text
+    setup = text.split("\nSetup\n")[1]
+    assert f"Config: {ConfigManager().config_path}" in setup
+    assert "Plot backend: terminal" in setup
+    assert "Versions: h5forest " in setup
+
+
+@pytest.mark.parametrize(
+    "keys, section",
+    [("?", None), ("p?", "Plot"), ("H?", "Histogram"), ("g?", "Goto")],
+)
+def test_help_page_opens_at_the_current_modes_keys(
+    temp_h5_file, keys, section
+):
+    """From a mode, help starts with that mode's section on screen."""
+    seen = []
+
+    def check(app):
+        text = app.help_content.text
+        pos = app.help_content.buffer.cursor_position
+        info = app.help_content.window.render_info
+        seen.append(
+            (
+                text[pos:].split("\n")[0] if section else pos,
+                info.first_visible_line(),
+                text.count("\n", 0, pos),
+                info.last_visible_line(),
+                text.count("\n"),
+            )
+        )
+
+    _run(temp_h5_file, lambda app: _check_after(app, 0.5, check), keys)
+    ((first, top, line, bottom, last),) = seen
+    assert first == (section or 0)
+    # At the top, unless the page ends first
+    assert top == line or (top < line and bottom == last)
+
+
+def test_help_page_with_default_config(temp_h5_file):
+    """With the defaults in use there are no key changes to list."""
+    with patch.object(
+        ConfigManager, "using_defaults", new_callable=PropertyMock
+    ) as defaults:
+        defaults.return_value = True
+        app = _run(temp_h5_file, lambda app: app.app.exit(), "")
+        text = app.bindings.get_help_text()
+    assert "Your key changes" not in text
+    assert "Config: packaged defaults (user config not used)" in text
+
+
+def test_help_page_with_no_key_changes(temp_h5_file):
+    with (
+        patch.object(
+            ConfigManager, "using_defaults", new_callable=PropertyMock
+        ) as defaults,
+        patch.object(ConfigManager, "changed_keymaps", return_value=[]),
+    ):
+        defaults.return_value = False
+        app = _run(temp_h5_file, lambda app: app.app.exit(), "")
+        text = app.bindings.get_help_text()
+    assert "\nYour key changes\n  (none)\n" in text
 
 
 @pytest.mark.parametrize("close_key", ["?", "q", "\x1b"])

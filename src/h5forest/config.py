@@ -938,6 +938,26 @@ class ConfigManager:
         return self._config_path
 
     @property
+    def using_defaults(self) -> bool:
+        """Whether the packaged defaults are in use instead of the file."""
+        return self._use_default
+
+    def changed_keymaps(self) -> list:
+        """Return the keys the user has set away from their default.
+
+        Returns:
+            list: ``(mode, action, default, current)`` tuples.
+        """
+        return [
+            (mode, action, key, self.get_keymap(mode, action))
+            for mode, actions in self._defaults_plain.get(
+                "keymaps", {}
+            ).items()
+            for action, key in actions.items()
+            if self.get_keymap(mode, action) != key
+        ]
+
+    @property
     def config(self) -> Dict[str, Any]:
         """A shallow copy of the full configuration dictionary.
 

@@ -102,9 +102,29 @@ def show_help(event):
     from h5forest.h5_forest import H5Forest
 
     app = H5Forest()
+    # Opened from a mode, the page starts at that mode's keys
+    section = next(
+        (
+            name
+            for flag, name in (
+                (app.flag_jump_mode, "Goto"),
+                (app.flag_dataset_mode, "Dataset"),
+                (app.flag_window_mode, "Window"),
+                (app.flag_plotting_mode, "Plot"),
+                (app.flag_hist_mode, "Histogram"),
+            )
+            if flag
+        ),
+        None,
+    )
     # Opened from a leader mode, closing the help lands back in normal mode
     app.return_to_normal_mode()
-    app.help_content.text = app.bindings.get_help_text()
+    text = app.bindings.get_help_text()
+    app.help_content.text = text
+    start = text.index(f"\n{section}\n") + 1 if section else 0
+    app.help_content.buffer.cursor_position = start
+    # At the top of the pane, not just scrolled into view at its bottom
+    app.help_content.window.vertical_scroll = text.count("\n", 0, start)
     app.flag_help_visible = True
     app.shift_focus(app.help_content)
 
