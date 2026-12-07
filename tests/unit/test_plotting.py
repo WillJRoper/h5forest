@@ -3460,10 +3460,8 @@ def test_fraction_handles_integer_and_bool_data(values):
     expected = (values.astype(float) - values.min()) / np.ptp(
         values.astype(float)
     )
-    np.testing.assert_allclose(_fraction(values, "linear"), expected)
-    np.testing.assert_allclose(
-        _fraction(values, "linear", flip=True), 1 - expected
-    )
+    np.testing.assert_allclose(_fraction(values), expected)
+    np.testing.assert_allclose(_fraction(values, flip=True), 1 - expected)
 
 
 def test_bin_edges_for_float16_with_a_wide_range():
