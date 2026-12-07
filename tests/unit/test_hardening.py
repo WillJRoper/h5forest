@@ -1189,9 +1189,10 @@ def test_string_attribute_values_and_full_chunks_are_shown(tmp_path):
 def test_start_up_errors_escape_the_path(tmp_path):
     from h5forest.h5_forest import file_problem
 
-    assert file_problem(str(tmp_path / "x\x1b[2J")).endswith(
-        "x\\x1b[2J: no such file"
-    )
+    # The reason varies (Windows refuses the name itself); the control
+    # character must not reach the terminal
+    problem = file_problem(str(tmp_path / "x\x1b[2J"))
+    assert "x\\x1b[2J: " in problem and "\x1b" not in problem
     assert file_problem(str(tmp_path)).endswith("is a directory")
 
 
@@ -1411,6 +1412,7 @@ def test_save_over_help_leaves_focus_to_the_prompt():
     app.default_focus.assert_not_called()
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX paths and errors")
 def test_copy_snippet_opens_non_utf8_file_paths_by_bytes():
     from h5forest.bindings.dataset_funcs import copy_snippet
 
@@ -1776,7 +1778,7 @@ def test_vlen_types_are_found_inside_arrays_and_compounds():
     assert not _holds_vlen(tid([("a", "f4", (2,))]))
 
 
-@pytest.mark.skipif(not hasattr(os, "symlink"), reason="needs symlinks")
+@pytest.mark.skipif(os.name == "nt", reason="POSIX paths and errors")
 def test_symlink_loop_is_named(tmp_path):
     from h5forest.h5_forest import file_problem
 
@@ -2024,6 +2026,7 @@ def test_closed_stdin_gets_a_one_line_error(temp_h5_file):
     assert exit_info.value.code == 1
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX paths and errors")
 def test_other_path_errors_are_named(tmp_path):
     from h5forest.h5_forest import file_problem
 
