@@ -1692,8 +1692,15 @@ def test_newer_config_with_an_unknown_empty_mode_loads(tmp_path, monkeypatch):
         'version: "99.0.0"\nconfiguration:\n  vim_mode: true\n'
         "keymaps:\n  future_mode:\n  normal_mode:\n    future: [1]\n"
     )
-    with patch("h5forest.config.Path.home", return_value=tmp_path):
-        ConfigManager()
+    # A real release: a build without git tags has no comparable version,
+    # and would prune the unknown entries instead
+    with (
+        patch("h5forest.config.Path.home", return_value=tmp_path),
+        patch("h5forest.config.__version__", "2.1.1"),
+    ):
+        config = ConfigManager()
+    # Unknown entries are kept, not used
+    assert config._config["keymaps"]["normal_mode"]["future"] == [1]
 
 
 @pytest.mark.usefixtures("fresh_config")
