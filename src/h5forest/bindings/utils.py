@@ -151,7 +151,6 @@ def select_dataset(app, assign, content, then=None):
         return
 
     def done(select):
-        # Data ranges are computed asynchronously in the background
         """Assign the chosen dataset (or column/field) to the panel."""
         content.text = assign(node, select)
         if then is not None:

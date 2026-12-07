@@ -187,7 +187,7 @@ drawn, with an error giving the offending minimum value.
 
 **Data Range Validation**
 
-- Drawing the plot needs the data ranges, which are worked out in the background once you select datasets with **`x`** and **`y`**; plotting waits for them to finish
+- Drawing the plot needs the data ranges, which are read when you first plot the selected datasets (a failed read is tried again on the next plot)
 - Density maps need finite data, and `density bins` must be a whole number from 1 to 2,000
 
 **Logarithmic Scale Errors**

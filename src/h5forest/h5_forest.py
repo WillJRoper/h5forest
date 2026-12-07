@@ -908,6 +908,13 @@ class H5Forest:
             height = self.bottom_panel_height or default_bottom_panel_height()
             return max(3, (height + 1) // 2) if is_stacked() else height
 
+        def info_height():
+            """Return the info panes' height, shrinking in a short terminal
+            (a long message shown, or the row grown in a taller terminal)
+            rather than overflowing it."""
+            height = bottom_height()
+            return Dimension(min=min(3, height), preferred=height, max=height)
+
         def tree_width():
             """Return the width of the tree."""
             # If values, hist, or plot are visible, the tree shares the width
@@ -930,13 +937,13 @@ class H5Forest:
         self.metadata_frame = Frame(
             self.metadata_content,
             title="Metadata",
-            height=bottom_height,
+            height=info_height,
         )
         self.attrs_frame = ConditionalContainer(
             Frame(
                 self.attributes_content,
                 title="[2] Attributes",
-                height=bottom_height,
+                height=info_height,
                 width=half_width,
             ),
             filter=Condition(lambda: not self.flag_expanded_attrs),
@@ -964,7 +971,9 @@ class H5Forest:
                 self.mini_buffer_content,
                 # Grow for multi-line (and wrapped) messages, but never take
                 # over the screen
-                height=lambda: min(12, self._message_lines() + 2),
+                height=lambda: min(
+                    self._message_box_max(), self._message_lines() + 2
+                ),
             ),
             # Shown empty too while it has focus: a fresh prompt's input line
             filter=Condition(
@@ -980,7 +989,8 @@ class H5Forest:
                 # A long prompt (many field names, the chunking question)
                 # wraps rather than hiding its end
                 height=lambda: min(
-                    12, self._message_lines(self.input_buffer_content.text) + 2
+                    self._message_box_max(),
+                    self._message_lines(self.input_buffer_content.text) + 2,
                 ),
             ),
             filter=Condition(lambda: len(self.input_buffer_content.text) > 0),
@@ -1067,9 +1077,12 @@ class H5Forest:
         wide_top = VSplit(
             [
                 self.tree_frame,
+                # Allowed to shrink below its panes' minimum: a short
+                # terminal then squeezes this column, not the whole screen
                 HSplit(
                     right_panes,
                     width=lambda: Dimension(min=0, max=right_width()),
+                    height=Dimension(min=0),
                 ),
             ]
         )
@@ -1086,7 +1099,7 @@ class H5Forest:
                     HSplit(
                         right_panes,
                         height=lambda: Dimension(
-                            weight=self.right_panel_percent
+                            min=0, weight=self.right_panel_percent
                         ),
                     ),
                     filter=Condition(right_visible),
@@ -1122,6 +1135,15 @@ class H5Forest:
                 ]
             )
         )
+
+    @staticmethod
+    def _message_box_max():
+        """Return the tallest the message (or input) box may grow.
+
+        At most 12 lines, and a third of the terminal, so the panes keep
+        enough room to be drawn.
+        """
+        return max(3, min(12, get_window_size()[0] // 3))
 
     def _message_lines(self, text=None):
         """Return how many screen lines the message box text (or ``text``)
@@ -1297,14 +1319,27 @@ class H5Forest:
             self.input_buffer_content.text = ""
             self.mini_buffer_content.text = ""
             remove_bindings()
+            # Only modes still on: one may have ended behind the prompt
+            # (e.g. a search accepted once its index was built)
+            restored = tuple(
+                was and now
+                for was, now in zip(
+                    modes,
+                    (
+                        self._flag_plotting_mode,
+                        self._flag_hist_mode,
+                        self._flag_search_mode,
+                    ),
+                )
+            )
             self.return_to_normal_mode()
-            if any(modes):
+            if any(restored):
                 self._flag_normal_mode = False
                 (
                     self._flag_plotting_mode,
                     self._flag_hist_mode,
                     self._flag_search_mode,
-                ) = modes
+                ) = restored
             self.shift_focus(current_focus)
             self._prompt_ended()
 
@@ -1556,9 +1591,10 @@ def _file_problem(path):
         # e.g. a directory on the way without search permission
         return f"{path}: permission denied"
     except OSError as e:
-        if e.errno == errno.ELOOP:
-            return f"{path}: too many levels of symbolic links"
-        return f"{path}: no such file"
+        if e.errno == errno.ENOENT:
+            return f"{path}: no such file"
+        # e.g. a symlink loop, a name too long, a file used as a directory
+        return f"{path}: {(e.strerror or str(e)).lower()}"
     if os.path.isdir(path):
         return f"{path}: is a directory"
     if not os.path.isfile(path):
@@ -1619,7 +1655,10 @@ def main():
     problem = file_problem(args.filepath)
     if problem:
         parser.exit(1, f"h5forest: error: {problem}\n")
-    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+    # Closed (h5forest f.h5 <&-) they are None
+    if not (
+        sys.stdin and sys.stdin.isatty() and sys.stdout and sys.stdout.isatty()
+    ):
         parser.exit(1, "h5forest: error: needs to run in a terminal\n")
 
     # Set up the app
