@@ -2365,3 +2365,21 @@ def test_unreadable_storage_layout_is_not_a_special_file():
     dataset = MagicMock()
     dataset.id.get_create_plist.side_effect = RuntimeError("damaged")
     assert _storage_in_special_file(dataset) is False
+
+
+def test_release_numbers_ignore_dev_and_local_parts():
+    from h5forest.config import _release
+
+    assert _release("0.1.dev1+gc56346d4c") == (0, 1)
+    assert _release("2.1.1.dev3+g123") == (2, 1, 1)
+    assert _release("v2.0.0") == (2, 0, 0)
+    assert _release(None) == ()
+
+
+def test_a_build_without_tags_still_updates_old_configs():
+    from h5forest.config import _is_newer_config
+
+    with patch("h5forest.config.__version__", "0.1.dev1+gc56346d4c"):
+        assert not _is_newer_config("2.0.0")
+    with patch("h5forest.config.__version__", "2.1.1"):
+        assert _is_newer_config("9.0.0") and not _is_newer_config("2.0.0")

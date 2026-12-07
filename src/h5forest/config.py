@@ -57,8 +57,24 @@ def _umask() -> int:
 
 
 def _release(version):
-    """Return the (major, minor, patch) numbers of a version string."""
-    return tuple(int(n) for n in re.findall(r"\d+", str(version))[:3])
+    """Return the (major, minor, patch) numbers of a version string.
+
+    Only the leading release numbers count ("2.1.1.dev3+g..." is 2.1.1,
+    not the dev number).
+    """
+    match = re.match(r"\s*v?(\d+(?:\.\d+){0,2})", str(version))
+    return tuple(int(n) for n in match.group(1).split(".")) if match else ()
+
+
+def _is_newer_config(version):
+    """Return whether a config was written by a newer h5forest.
+
+    Without git tags (e.g. a shallow clone) setuptools_scm calls this
+    build 0.1.dev...: its real version is unknown, so nothing is newer.
+    """
+    if str(__version__).startswith("0.1.dev"):
+        return False
+    return _release(version) > _release(__version__)
 
 
 class ConfigManager:
@@ -316,7 +332,7 @@ class ConfigManager:
         # A config written by a newer h5forest (another environment) is
         # used as it is: its keymaps are not obsolete, just unknown here,
         # and rewriting it would lose them
-        newer = _release(user_doc.get("version")) > _release(__version__)
+        newer = _is_newer_config(user_doc.get("version"))
         if not newer:
             changed |= self._drop_obsolete_keymaps(user_doc, default_doc)
 

@@ -1360,6 +1360,8 @@ def test_newer_config_is_left_alone(mock_home_dir):
         "keymaps:\n  normal_mode:\n    quit: c-q\n    future_action: z\n"
     )
     config_path.write_text(text)
-    config = ConfigManager()
+    # A real release: a build without git tags has no comparable version
+    with patch("h5forest.config.__version__", "2.1.1"):
+        config = ConfigManager()
     assert config_path.read_text() == text
     assert config.get_keymap("normal_mode", "quit") == "c-q"
