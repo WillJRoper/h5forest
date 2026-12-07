@@ -478,6 +478,9 @@ class Tree:
     def _index_failed(self, error):
         """Remember the first error that left the search index incomplete."""
         if self.index_error is None:
+            # str() of a KeyError would add quotes around the message
+            if isinstance(error, KeyError) and error.args:
+                error = error.args[0]
             self.index_error = str(error)
 
     def stop_index_threads(self):

@@ -25,9 +25,12 @@ Dependencies
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import math
+import os
 import re
+import tempfile
 import warnings
 from importlib import resources as importlib_resources
 from pathlib import Path
@@ -44,6 +47,13 @@ from h5forest.styles import make_style
 # histogram draws every bar, so huge counts would eat memory or freeze the UI
 MAX_HIST_BINS = 10_000
 MAX_DENSITY_BINS = 2_000
+
+
+def _umask() -> int:
+    """Return the process umask (it can only be read by setting it)."""
+    mask = os.umask(0)
+    os.umask(mask)
+    return mask
 
 
 def _release(version):
@@ -155,9 +165,43 @@ class ConfigManager:
             OSError: If the file cannot be written.
         """
         self._ensure_config_dir_exists()
-        tmpl = self._load_default_template()
-        with self._config_path.open("w", encoding="utf-8") as f:
-            self._yaml.dump(tmpl, f)
+        self._write_doc(self._load_default_template())
+
+    def _write_doc(self, doc: Any) -> None:
+        """Write ``doc`` to the config file in one step.
+
+        It goes to a temporary file that then replaces the config, so a
+        failed write (full disk, quota) or another h5forest starting at the
+        same time never sees a half-written file. A config the user made
+        read-only is left alone.
+
+        Raises:
+            OSError: If the file cannot be written.
+        """
+        # Through a symlink (dotfile managers) replace the target
+        target = self._config_path.resolve()
+        if target.exists() and not os.access(target, os.W_OK):
+            return
+        f = tempfile.NamedTemporaryFile(
+            "w",
+            encoding="utf-8",
+            dir=target.parent,
+            suffix=".tmp",
+            delete=False,
+        )
+        tmp = f.name
+        try:
+            with f:
+                self._yaml.dump(doc, f)
+            if target.exists():
+                os.chmod(tmp, target.stat().st_mode)
+            else:
+                os.chmod(tmp, 0o666 & ~_umask())
+            os.replace(tmp, target)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.remove(tmp)
+            raise
 
     def _read_user_config(self) -> Any:
         """Return the user's config document, creating or replacing it.
@@ -269,8 +313,7 @@ class ConfigManager:
         # and updated version.
         if changed and not newer:
             try:
-                with self._config_path.open("w", encoding="utf-8") as f:
-                    self._yaml.dump(user_doc, f)
+                self._write_doc(user_doc)
             except Exception as exc:
                 warnings.warn(f"Failed to write updated config: {exc}")
 
@@ -380,16 +423,18 @@ class ConfigManager:
             return
 
         violations: List[str] = []
-        # Sections are mappings here: _add_missing_keys replaced any that
-        # were not with the defaults
+        # Known sections are mappings here: _add_missing_keys replaced any
+        # that were not with the defaults. Modes and actions this version
+        # does not know (a config from a newer h5forest) are not used here
         keymaps = self._config.get("keymaps", {})
+        defaults = self._defaults_plain.get("keymaps", {})
         for mode, bindings in keymaps.items():
+            if mode not in defaults:
+                continue
             for action, key in bindings.items():
-                default_for_action = (
-                    self._defaults_plain.get("keymaps", {})
-                    .get(mode, {})
-                    .get(action)
-                )
+                if action not in defaults[mode]:
+                    continue
+                default_for_action = defaults[mode][action]
                 if (
                     isinstance(key, str)
                     and key in self.VIM_RESERVED_KEYS
@@ -417,8 +462,13 @@ class ConfigManager:
         defaults = self._defaults_plain.get("keymaps", {})
         bad: List[str] = []
         for mode, bindings in self._config.get("keymaps", {}).items():
+            # Unknown modes and actions (a config from a newer h5forest)
+            # are not used here
+            if mode not in defaults:
+                continue
             for action, key in bindings.items():
-                if key is None:
+                # None: the default is used
+                if key is None or action not in defaults[mode]:
                     continue
                 # An unquoted digit (focus_tree: 1) is a YAML int
                 if isinstance(key, int) and not isinstance(key, bool):
@@ -654,6 +704,9 @@ class ConfigManager:
         # A huge DPI makes saving run out of memory
         if key == ("save", "dpi"):
             return cls._is_number(value) and 0 < value <= 1200
+        # Likewise a huge kitty image
+        if key == ("kitty", "text_scale"):
+            return cls._is_number(value) and 0 < value <= 10
         if key in positive_numbers:
             return cls._is_number(value) and value > 0
 

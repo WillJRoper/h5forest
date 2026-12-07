@@ -157,3 +157,21 @@ def test_statistics_honour_load_all(tmp_path):
         progress.assert_not_called()
         node.get_summary(use_chunks=True)
         progress.assert_called_once()
+
+
+def test_large_unchunked_plot_data_asks_before_loading():
+    app, cb = FakeApp(), MagicMock()
+    prompt_for_chunking_preference(app, [make_node(chunked=False)], cb)
+    assert "Proceed with load?" in app.prompts[0][0]
+    app.answer("n")
+    cb.assert_not_called()
+    assert app.messages == ["Operation aborted."]
+    prompt_for_chunking_preference(app, [make_node(chunked=False)], cb)
+    app.answer("y")
+    cb.assert_called_once_with(use_chunks=False)
+
+
+def test_zero_limit_never_asks_about_chunks_for_unchunked_data():
+    app, cb = FakeApp(large_gb=0), MagicMock()
+    prompt_for_chunking_preference(app, [make_node(chunked=False)], cb)
+    assert "chunk" not in app.prompts[0][0].lower()

@@ -151,7 +151,8 @@ Example:
 @pytest.fixture
 def my_test_file():
     """Fixture providing path to specialized test file."""
-    return os.path.join(FIXTURES_DIR, "my_test.h5")
+    fixtures_dir = os.path.join(os.path.dirname(__file__), "fixtures")
+    return os.path.join(fixtures_dir, "my_test.h5")
 ```
 
 ## Continuous Integration

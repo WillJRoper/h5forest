@@ -388,6 +388,10 @@ class Plotter:
         thread = getattr(self, name)
         if thread is None:
             return
+        if thread.ident is None:
+            # Range reads wait until a plot is asked for (and a large read
+            # confirmed): selecting a 10 GB dataset should not read it
+            start_worker(thread=thread)
         try:
             thread.join()
         finally:
@@ -538,9 +542,12 @@ class Plotter:
 
             app = H5Forest()
             app.print(f"Plot saved to {out_path}")
-            # Over the help page or plot view (a save finishing in the
-            # background) the prompt gives focus back to it instead
-            if not (app.flag_help_visible or app.flag_plot_view_visible):
+            # Leave the mode the save started from. A save finishing in the
+            # background may find the user elsewhere (searching, over the
+            # help page or plot view...): the prompt gives focus back there
+            if (app._flag_plotting_mode or app._flag_hist_mode) and not (
+                app.flag_help_visible or app.flag_plot_view_visible
+            ):
                 app.default_focus()
                 app.return_to_normal_mode()
 
@@ -845,8 +852,8 @@ class ScatterPlotter(Plotter):
 
         # Set before it starts: the worker checks it is still the current one
         thread = PlotThread(target=run_in_thread, daemon=True)
+        # Started when the plot needs the range (see _join_thread)
         setattr(self, f"assign{axis}_thread", thread)
-        start_worker(thread=thread)
 
         return self.plot_text
 
@@ -1111,7 +1118,7 @@ class ScatterPlotter(Plotter):
         with h5py.File(x_node.filepath, "r") as hdf:
             x_dset = hdf[x_node.h5path]
             y_dset = hdf[y_node.h5path]
-            if not use_chunks or chunked is None:
+            if not use_chunks or chunked is None or not x_node.shape[0]:
                 yield x_dset[_index(..., x_col)], y_dset[_index(..., y_col)]
                 return
 
@@ -1361,10 +1368,10 @@ class HistogramPlotter(Plotter):
             if self.assign_data_thread is thread:
                 self.x_min, self.x_max = vmin, vmax
 
-        # Joined (in a worker) when the histogram needs the range
+        # Started (in a worker) when the histogram needs the range (see
+        # _join_thread)
         thread = PlotThread(target=run_in_thread, daemon=True)
         self.assign_data_thread = thread
-        start_worker(thread=thread)
 
         return self.plot_text
 

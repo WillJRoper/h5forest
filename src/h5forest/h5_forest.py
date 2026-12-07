@@ -10,6 +10,7 @@ Example Usage:
 
 import argparse
 import contextlib
+import errno
 import os
 import sys
 import threading
@@ -40,6 +41,7 @@ from prompt_toolkit.layout.dimension import Dimension
 from prompt_toolkit.layout.layout import Layout
 from prompt_toolkit.mouse_events import MouseEventType
 from prompt_toolkit.output import ColorDepth
+from prompt_toolkit.utils import get_cwidth
 from prompt_toolkit.widgets import Frame, TextArea
 
 from h5forest._version import __version__
@@ -314,6 +316,8 @@ class H5Forest:
         self._loaders_stopped = False
         # Prompts waiting for the current prompt to end (see input)
         self._queued_prompts = []
+        # Where the open text prompt returns focus, and its modes (see input)
+        self._prompt_return = (None, (False, False, False))
         self.progress_bar_content = None
         self.plot_content = None
         self.hist_content = None
@@ -341,6 +345,11 @@ class H5Forest:
         # Swallow an Esc nothing else wants (added first, so any other
         # active Esc binding wins)
         self.kb.add("escape")(lambda event: None)
+        # prompt_toolkit's default Emacs bindings would reset read-only
+        # panes (Ctrl-O), insert a raw control character (Ctrl-Z) or eat
+        # the next key (Ctrl-Q)
+        for key in ("c-o", "c-z", "c-q"):
+            self.kb.add(key)(lambda event: None)
         self.app = Application(
             layout=self.layout,
             key_bindings=self.kb,
@@ -1120,7 +1129,9 @@ class H5Forest:
         if text is None:
             text = self.mini_buffer_content.text
         width = max(1, get_window_size()[1] - 2)  # inside the frame border
-        return sum(max(1, -(-len(line) // width)) for line in text.split("\n"))
+        return sum(
+            max(1, -(-get_cwidth(line) // width)) for line in text.split("\n")
+        )
 
     def print(self, *args):
         """Print a single line to the mini buffer.
@@ -1222,20 +1233,21 @@ class H5Forest:
             )
             return
 
-        # Remember where focus was, to return it when the prompt ends. A
-        # prompt opened from another prompt's callback would otherwise record
-        # the input line itself and leave focus stuck there afterwards
-        current_focus = self.app.layout.current_window
-        if current_focus is self.mini_buffer_content.window:
-            current_focus = self.tree_content
-
+        # Remember where focus was, to return it when the prompt ends.
         # Plot, histogram and search modes survive a cancelled prompt: their
         # panels (where focus returns) are only shown in those modes
+        current_focus = self.app.layout.current_window
         modes = (
             self._flag_plotting_mode,
             self._flag_hist_mode,
             self._flag_search_mode,
         )
+        if current_focus is self.mini_buffer_content.window:
+            # Opened from another prompt's callback (the input line still
+            # has focus): return where that prompt would have
+            current_focus, modes = self._prompt_return
+            current_focus = current_focus or self.tree_content
+        self._prompt_return = (current_focus, modes)
 
         # Prepare to recieve an input
         self.user_input = None
@@ -1331,7 +1343,7 @@ class H5Forest:
         # Opened from a text prompt's callback: the input line still has
         # focus and would take the keys meant for this question
         if self.app.layout.has_focus(self.mini_buffer_content):
-            self.default_focus()
+            self.shift_focus(self._prompt_return[0] or self.tree_content)
 
         # Keep track of handlers to remove them later
         handlers_to_remove = []
@@ -1538,7 +1550,14 @@ def _file_problem(path):
     """Return why path cannot be opened as an HDF5 file, or None."""
     if not path:
         return "no file given"
-    if not os.path.exists(path):
+    try:
+        os.stat(path)
+    except PermissionError:
+        # e.g. a directory on the way without search permission
+        return f"{path}: permission denied"
+    except OSError as e:
+        if e.errno == errno.ELOOP:
+            return f"{path}: too many levels of symbolic links"
         return f"{path}: no such file"
     if os.path.isdir(path):
         return f"{path}: is a directory"
