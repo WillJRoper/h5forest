@@ -177,8 +177,10 @@ def _clip_strings(data, limit=1000):
         # Clip each field (compound fields may hold long strings too),
         # into object fields where needed: the fixed-width ones would pad
         # the clipped values out again
+        # np.asarray: a single row's (np.void) fields are plain values
         fields = {
-            name: _clip_strings(data[name], limit) for name in dtype.names
+            name: np.asarray(_clip_strings(data[name], limit))
+            for name in dtype.names
         }
         out = np.empty(
             np.shape(data),
@@ -231,20 +233,69 @@ def _leads_to_special_file(group, key, hops=0):
         if kind != h5py.h5l.TYPE_EXTERNAL:
             return False
         name, target = links.get_val(raw)
-        name = os.fsdecode(name)
-        # Where HDF5 looks: as given (or the current directory), then
-        # next to the file holding the link
-        here = os.path.join(os.path.dirname(group.file.filename), name)
-        for path in (name, here):
-            if os.path.exists(path):
-                if not os.path.isfile(path):
-                    return True
-                with h5py.File(path, "r") as other:
-                    return _path_leads_to_special_file(other, target, hops)
+        for path in _search_paths(
+            os.fsdecode(name), group.file.filename, "HDF5_EXT_PREFIX"
+        ):
+            if not os.path.exists(path):
+                continue
+            if not os.path.isfile(path):
+                # HDF5 would stop here, blocked opening it
+                return True
+            try:
+                other = h5py.File(path, "r")
+            except Exception:
+                continue  # HDF5 moves on to the next place too
+            with other:
+                return _path_leads_to_special_file(other, target, hops)
     except Exception:
         # Anything else unusual: opening it reports what is wrong
         return False
     return False
+
+
+def _search_paths(name, holder, env):
+    """Return where HDF5 looks for the file ``name`` named in ``holder``.
+
+    In HDF5's order: an absolute name as it is, then (its bare file name,
+    if absolute) under each directory in the ``env`` variable, next to
+    ``holder`` and in the current directory.
+    """
+    paths = []
+    if os.path.isabs(name):
+        paths.append(name)
+        name = os.path.basename(name)
+    prefixes = os.environ.get(env, "")
+    paths += [os.path.join(p, name) for p in prefixes.split(os.pathsep) if p]
+    paths += [os.path.join(os.path.dirname(holder), name), name]
+    return paths
+
+
+def _storage_in_special_file(dataset):
+    """Return whether ``dataset``'s data is in e.g. a FIFO.
+
+    External raw storage or a virtual dataset's source files: HDF5 would
+    block forever reading it.
+    """
+    try:
+        dcpl = dataset.id.get_create_plist()
+        holder = dataset.file.filename
+        names = [
+            (dcpl.get_external(i)[0], "HDF5_EXTFILE_PREFIX")
+            for i in range(dcpl.get_external_count())
+        ]
+        if dcpl.get_layout() == h5py.h5d.VIRTUAL:
+            names += [
+                (dcpl.get_virtual_filename(i), "HDF5_VDS_PREFIX")
+                for i in range(dcpl.get_virtual_count())
+            ]
+        return any(
+            os.path.exists(path) and not os.path.isfile(path)
+            for name, env in names
+            if name not in (".", b".")
+            for path in _search_paths(os.fsdecode(name), holder, env)
+        )
+    except Exception:
+        return False
 
 
 def _path_leads_to_special_file(group, path, hops):
@@ -440,8 +491,9 @@ class Node:
                 self.datatype = str(obj.dtype)
                 self.fillvalue = obj.fillvalue
                 self.nbytes = obj.nbytes
-            except (TypeError, UnicodeDecodeError):
-                # A type NumPy has no equivalent for (e.g. an HDF5 time), or
+            except (TypeError, ValueError, UnicodeDecodeError):
+                # A type NumPy has no equivalent for (e.g. an HDF5 time, or
+                # an x86 long double on another platform: ValueError), or
                 # a compound with a field name that is not UTF-8:
                 # show the dataset, but as raw bytes nothing can use
                 itemsize = obj.id.get_type().get_size()
@@ -449,7 +501,10 @@ class Node:
                 self.datatype = "unsupported HDF5 type"
                 self.fillvalue = None
                 self.nbytes = itemsize * (self.size or 0)
+            # Data in e.g. a FIFO (external storage): reading it would hang
+            self.in_special_file = _storage_in_special_file(obj)
         else:
+            self.in_special_file = False
             self.shape = None
             self.size = None
             self.dtype = None
@@ -1022,9 +1077,12 @@ class Node:
                 chunk_mean = (values / n).sum()
             delta = chunk_mean / scale - mean / scale
             total = finite_count + n
-            # Moved towards the chunk's mean: weighting both means added
-            # rounding noise (9.499999999999998 for arange(20))
-            mean = mean + delta * (n / total) * scale
+            if finite_count == 0:
+                mean = chunk_mean
+            else:
+                # Moved towards the chunk's mean, in scaled units so it
+                # cannot overflow near the float maximum
+                mean = scale * (mean / scale + delta * (n / total))
             m2 += ((values / scale - chunk_mean / scale) ** 2).sum()
             m2 += delta**2 * finite_count * n / total
             finite_count = total

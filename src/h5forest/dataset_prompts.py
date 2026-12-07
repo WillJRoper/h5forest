@@ -91,25 +91,34 @@ def prompt_for_chunking_preference(app, nodes, operation_callback):
     unchunked = [node for node in nodes if not node.is_chunked]
     limit = app.config.large_dataset_gb()
     always_chunk = app.config.always_chunk_datasets()
-    if always_chunk or not chunked or _size_gb(chunked) < limit:
-        # Chunked data is read chunk by chunk without asking, or small
-        # enough to read in one go. Unchunked data is always read whole:
-        # ask first if it is large
+
+    def confirm_unchunked(use_chunks):
+        """Unchunked data is always read whole: ask first if it is large."""
         size = _size_gb(unchunked)
         if unchunked and size >= limit:
             app.prompt_yn(
                 f"This data is {size:.2f} GB uncompressed. "
                 "Proceed with load? [y/n]:",
-                lambda: operation_callback(use_chunks=always_chunk),
+                lambda: operation_callback(use_chunks=use_chunks),
                 lambda: app.print("Operation aborted."),
             )
         else:
-            operation_callback(use_chunks=always_chunk)
+            operation_callback(use_chunks=use_chunks)
+
+    if always_chunk or not chunked or _size_gb(chunked) < limit:
+        # Chunked data is read chunk by chunk without asking, or small
+        # enough to read in one go
+        confirm_unchunked(always_chunk)
     else:
+        # Loading it all at once is confirmed by the chunking questions
         _ask_chunking(
             app,
             nodes,
-            lambda use_chunks: operation_callback(use_chunks=use_chunks),
+            lambda use_chunks: (
+                confirm_unchunked(True)
+                if use_chunks
+                else operation_callback(use_chunks=False)
+            ),
             return_to_normal=False,
         )
 

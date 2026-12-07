@@ -167,6 +167,11 @@ def refuse_non_values(app, node):
         app.print(
             f"{escape_controls(node.path)} is empty (it has no dataspace)"
         )
+    elif getattr(node, "in_special_file", False) is True:
+        app.print(
+            f"{escape_controls(node.path)} stores its data in a file that "
+            "is not a regular file (e.g. a pipe), which cannot be read"
+        )
     elif node.datatype == "unsupported HDF5 type":
         app.print(
             f"{escape_controls(node.path)} has a datatype h5forest cannot read"
@@ -205,8 +210,10 @@ def prompt_select(app, node, done):
         # The field as typed, or as shown (control characters escaped),
         # with or without surrounding spaces
         typed = {app.user_input, app.user_input.strip()}
+        # Exactly as typed first (fields "a" and " a" both exist)
         name = next(
-            (f for f in fields if typed & {f, escape_controls(f)}), None
+            (f for f in fields if f == app.user_input),
+            next((f for f in fields if typed & {f, escape_controls(f)}), None),
         )
         if name is None:
             app.print(

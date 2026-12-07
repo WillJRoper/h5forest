@@ -1558,6 +1558,9 @@ class H5Forest:
         # The cursor may already have been at 0, when no cursor event
         # fires to refill the metadata and attributes
         self.cursor_moved_action(None)
+        from h5forest.bindings.search_funcs import watch_attr_index
+
+        watch_attr_index(self)
         get_app().invalidate()
 
     def refresh(self, app):
@@ -1662,7 +1665,12 @@ def main():
         parser.exit(1, "h5forest: error: needs to run in a terminal\n")
 
     # Set up the app
-    app = H5Forest(args.filepath, use_default_config=args.use_default_config)
+    # Absolute: the snippet (C) must find it even if the working directory
+    # is later deleted
+    app = H5Forest(
+        os.path.abspath(args.filepath),
+        use_default_config=args.use_default_config,
+    )
 
     # Lets get going! The UI keeps its own handle on the terminal; anything
     # else printing (h5py does for some unreadable types, plotext warns on

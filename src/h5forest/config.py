@@ -117,11 +117,7 @@ class ConfigManager:
         # Are we forcing default config load?
         self._use_default = use_default
 
-        # Paths and YAML loader configured for round-trip behavior.
-        self._yaml = YAML(typ="rt")
-        self._yaml.preserve_quotes = True
-        self._yaml.indent(mapping=2, sequence=4, offset=2)
-
+        # Paths (see _yaml for the round-trip loader)
         self._config_dir = Path.home() / ".h5forest"
         self._config_path = self._config_dir / "config.yaml"
         self._template_path = importlib_resources.files("h5forest").joinpath(
@@ -140,7 +136,22 @@ class ConfigManager:
 
     def _ensure_config_dir_exists(self) -> None:
         """Create the config directory if it does not exist."""
-        self._config_dir.mkdir(parents=True, exist_ok=True)
+        # Not parents: a HOME that does not exist is not ours to create
+        self._config_dir.mkdir(exist_ok=True)
+
+    @property
+    def _yaml(self) -> YAML:
+        """Return a fresh round-trip YAML loader/dumper.
+
+        A fresh one each time: loading a document with a ``%YAML 1.1``
+        directive switches the instance to YAML 1.1, which would then read
+        the template's ``n``/``y`` keys as booleans (and write the header
+        into the config).
+        """
+        yaml = YAML(typ="rt")
+        yaml.preserve_quotes = True
+        yaml.indent(mapping=2, sequence=4, offset=2)
+        return yaml
 
     def _load_default_template(self) -> Any:
         """Load the packaged default YAML template as a round-trip document.

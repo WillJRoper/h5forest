@@ -75,7 +75,8 @@ text) are searchable; larger array attributes are matched by name only.
 
 **Cancel Search (Escape or Ctrl+C)**:
 
-- Restores the tree to its state before search
+- Restores the full tree as it was before your first search (an
+  earlier accepted filtered view is not kept)
 - Returns to Normal Mode
 - Maintains any previously expanded nodes
 

@@ -49,9 +49,20 @@ PANES = (
 )
 
 
+def _pane_drawn(app, pane):
+    """Return whether the pane was drawn last time the screen was.
+
+    A short terminal can squeeze the right-hand panes out of the screen
+    while they are open. The tree always counts as drawn.
+    """
+    shown = list(app.app.layout.visible_windows)
+    content = getattr(app, PANES[pane][0])
+    return pane == 0 or not shown or content.window in shown
+
+
 def _pane_visible(app, pane):
     """Return whether the pane (an index into PANES) is on screen."""
-    return PANES[pane][1](app)
+    return PANES[pane][1](app) and _pane_drawn(app, pane)
 
 
 @error_handler
@@ -69,8 +80,15 @@ def focus_pane(pane, require_visible=True):
     app = H5Forest()
     content, _, mode, hidden_msg = PANES[pane]
 
-    if require_visible and not _pane_visible(app, pane):
-        app.print(hidden_msg)
+    shown = PANES[pane][1](app)
+    if (require_visible and not shown) or (
+        shown and not _pane_drawn(app, pane)
+    ):
+        app.print(
+            hidden_msg
+            if not shown
+            else "The terminal is too small to show that pane"
+        )
         if app._flag_window_mode:
             app.return_to_normal_mode()
         return
