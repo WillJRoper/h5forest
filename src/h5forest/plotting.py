@@ -108,15 +108,14 @@ def _math_safe(label):
     return label
 
 
-def _fraction(values, scale, flip=False):
+def _fraction(values, flip=False):
     """Place values along a plotext 6 axis: 0 at its start, 1 at its end.
 
-    The limits are the data extremes and the y-axis runs downwards.
+    The limits are the data extremes and the y-axis runs downwards. A log
+    axis is passed as log10 values (see ``ScatterPlotter._log_axes``).
     """
     # Integers would wrap (or bools refuse) when subtracted in their own type
     values = np.asarray(values, dtype=float)
-    if scale == "log":
-        values = np.log10(values)
     lo, hi = values.min(), values.max()
     if flip:
         lo, hi = hi, lo
@@ -986,8 +985,8 @@ class ScatterPlotter(Plotter):
         # per braille dot it would light. The extreme points alone fix the
         # limits, ticks and so the canvas size: build once to learn it
         if self._fractions is None:
-            fx = _fraction(x, "linear")
-            fy = _fraction(y, "linear", flip=True)
+            fx = _fraction(x)
+            fy = _fraction(y, flip=True)
             ends = [fx.argmin(), fx.argmax(), fy.argmin(), fy.argmax()]
             self._fractions = (fx, fy, ends)
         fx, fy, ends = self._fractions

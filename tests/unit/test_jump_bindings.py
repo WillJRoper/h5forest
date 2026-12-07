@@ -151,9 +151,9 @@ class TestJumpBindings:
         mock_app.current_column = 5
         mock_app.current_position = 20
         mock_app.tree.tree_text_split = ["line1", "line2", "line3"]
-        mock_app.tree.get_current_node = MagicMock(
-            side_effect=[node, MagicMock(), parent]
-        )
+        mock_app.tree.get_current_node = MagicMock(return_value=node)
+        # The parent is two rows up
+        mock_app.tree.nodes_by_row = [parent, MagicMock(), node]
         bindings = [
             b
             for b in mock_app.kb.bindings
@@ -161,11 +161,10 @@ class TestJumpBindings:
         ]
         handler = bindings[0].handler
         handler(mock_event)
-        # Verify set_cursor_position was called with non-negative position
         mock_app.set_cursor_position.assert_called_once()
         call_args = mock_app.set_cursor_position.call_args[0]
-        # Position should be clamped to 0 if negative
-        assert call_args[1] >= 0
+        # The start of the parent's row: 20 - 5, less two 6 character rows
+        assert call_args[1] == 3
         # Goto mode stays open after a jump
         mock_app.return_to_normal_mode.assert_not_called()
 

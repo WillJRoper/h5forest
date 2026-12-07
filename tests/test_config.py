@@ -813,15 +813,6 @@ class TestConfigErrorHandling:
         assert config.get("configuration.vim_mode") is False
         assert config.get_keymap("normal_mode", "quit") == "q"
 
-
-def test_unquoted_digit_keymap_is_used(mock_home_dir, recwarn):
-    """An unquoted digit (a YAML int) is the key, without a warning."""
-    config_path = mock_home_dir / ".h5forest" / "config.yaml"
-    config_path.write_text("keymaps:\n  normal_mode:\n    quit: 1\n")
-    config = ConfigManager()
-    assert config.get_keymap("normal_mode", "quit") == "1"
-    assert not [w for w in recwarn if "quit" in str(w.message)]
-
     def test_null_config_file(self, mock_home_dir):
         """Test handling of null/empty config file content."""
         config_path = mock_home_dir / ".h5forest" / "config.yaml"
@@ -983,6 +974,25 @@ def test_unquoted_digit_keymap_is_used(mock_home_dir, recwarn):
             {"keymaps": {"normal_mode": "oops"}},
             {"keymaps": {"normal_mode": {"quit": "q"}}},
         )
+
+
+def test_unquoted_digit_keymap_is_used(mock_home_dir, recwarn):
+    """An unquoted digit (a YAML int) is the key, without a warning."""
+    config_path = mock_home_dir / ".h5forest" / "config.yaml"
+    config_path.write_text("keymaps:\n  normal_mode:\n    quit: 1\n")
+    config = ConfigManager()
+    assert config.get_keymap("normal_mode", "quit") == "1"
+    assert not [w for w in recwarn if "quit" in str(w.message)]
+
+
+def test_non_string_keymap_is_refused(mock_home_dir):
+    """A keymap value that is not a string cannot be bound."""
+    config = ConfigManager()
+    config._config["keymaps"]["normal_mode"]["quit"] = ["q"]
+    # Reported (like any error from a key action), not raised
+    with patch("h5forest.h5_forest.H5Forest") as forest:
+        assert config.get_keymap("normal_mode", "quit") is None
+    assert "not a string" in forest.return_value.print.call_args[0][0]
 
 
 class TestConfigReloadMethod:
