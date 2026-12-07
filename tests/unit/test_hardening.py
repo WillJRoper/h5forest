@@ -528,8 +528,9 @@ class TestReselectingAnAxis:
         plotter.set_x_key(self._node((1.0, 2.0)))
         plotter._join_thread("assignx_thread")
         gate.set()
-        with pytest.raises(ValueError):
-            old.join(5)  # its error stays with the dropped thread
+        # Range reads only start when a plot needs them: the replaced
+        # selection's never runs (nor reports its error)
+        assert old.ident is None
         assert (plotter.x_min, plotter.x_max) == (1.0, 2.0)
 
     @patch("h5forest.h5_forest.H5Forest")
@@ -543,7 +544,7 @@ class TestReselectingAnAxis:
         plotter.set_data_key(self._node((1.0, 2.0)))
         plotter._join_thread("assign_data_thread")
         gate.set()
-        old.join(5)
+        assert old.ident is None
         assert (plotter.x_min, plotter.x_max) == (1.0, 2.0)
 
     @patch("h5forest.h5_forest.H5Forest")
@@ -816,7 +817,7 @@ class TestIndexWalk:
                 h5py.Group, "__getitem__", side_effect=KeyError("gone")
             ):
                 assert list(tree._walk(hdf)) == []
-        assert tree.index_error == "'gone'"
+        assert tree.index_error == "gone"
         tree.index_error = None
         with patch(
             "h5forest.tree.attr_value_text", side_effect=OSError("bad attr")
@@ -1474,3 +1475,302 @@ class TestFocusAfterSearchEnds:
         with patch.object(Tree, "_walk", slow_walk):
             _run(temp_h5_file, start, "s", timeout=4)
         assert seen == [True]
+
+
+# --- Round 7 ---------------------------------------------------------------
+
+
+def test_damaged_child_list_is_a_clean_error(tmp_path):
+    path = str(tmp_path / "g.h5")
+    with h5py.File(path, "w") as hdf:
+        hdf.create_group("links").create_group("a")
+    group = _child(_root(path), "links")
+    with patch.object(h5py.Group, "keys", side_effect=OSError("checksum")):
+        with pytest.raises(ValueError, match="cannot list the children"):
+            group.open_node()
+
+
+def test_utf8_in_ascii_fixed_strings_is_shown(tmp_path):
+    path = str(tmp_path / "s.h5")
+    with h5py.File(path, "w") as hdf:
+        hdf["s"] = np.array(["héllo".encode()], dtype="S10")
+    assert "héllo" in _child(_root(path), "s").get_value_text()
+
+
+def test_vlen_of_compounds_holding_vlen_data_is_unsupported(tmp_path):
+    path = str(tmp_path / "v.h5")
+    inner = [("s", h5py.string_dtype()), ("i", "i4")]
+    with h5py.File(path, "w") as hdf:
+        hdf.create_dataset("bad", (2,), h5py.vlen_dtype(np.dtype(inner)))
+        hdf.create_dataset(
+            "ok", (2,), h5py.vlen_dtype(np.dtype([("a", "f4"), ("i", "i4")]))
+        )
+    root = _root(path)
+    assert _child(root, "bad").datatype == "unsupported HDF5 type"
+    assert _child(root, "ok").datatype != "unsupported HDF5 type"
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs FIFOs")
+def test_fifo_link_next_to_a_linked_file_is_not_opened(tmp_path):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    os.mkfifo(tmp_path / "b" / "pipe.h5")
+    with h5py.File(tmp_path / "b" / "B.h5", "w") as hdf:
+        hdf["to_pipe"] = h5py.ExternalLink("pipe.h5", "/x")
+    path = str(tmp_path / "a" / "A.h5")
+    with h5py.File(path, "w") as hdf:
+        hdf["toB"] = h5py.ExternalLink(str(tmp_path / "b" / "B.h5"), "/")
+    linked = _child(_root(path), "toB")
+    assert _child(linked, "to_pipe").kind == "Broken link"
+
+
+def test_long_compound_and_opaque_values_are_clipped():
+    from h5forest.node import _clip_strings
+
+    rows = np.empty(2, dtype=[("i", "i4"), ("s", h5py.string_dtype())])
+    rows["s"] = ["x" * 5000, "y"]
+    assert len(str(_clip_strings(rows))) < 1200
+    assert _clip_strings(np.zeros((2, 2), "V2000")).shape == (2, 2)
+    assert len(str(_clip_strings(np.zeros(2, "V2000")))) < 9000
+
+
+def test_message_box_counts_wide_characters(temp_h5_file):
+    seen = []
+
+    def start(app):
+        with patch(
+            "h5forest.h5_forest.get_window_size", return_value=(24, 42)
+        ):
+            seen.append(app._message_lines("中" * 30))
+        app.app.exit()
+
+    _run(temp_h5_file, start)
+    assert seen == [2]
+
+
+def test_prompt_opened_from_a_prompt_returns_focus(temp_h5_file):
+    seen = []
+
+    def start(app):
+        app.shift_focus(app.metadata_content)
+        app.input("first", lambda: app.input("second", lambda: None))
+        _later(app, 0.5, check)
+
+    def check():
+        from h5forest.h5_forest import H5Forest
+
+        app = H5Forest()
+        seen.append(app.app.layout.has_focus(app.metadata_content))
+        app.app.exit()
+
+    _run(temp_h5_file, start, "\r\r")
+    assert seen == [True]
+
+
+@patch("h5forest.plotting.Path.cwd")
+@patch("h5forest.h5_forest.H5Forest")
+def test_save_finishing_while_searching_keeps_the_search(forest, cwd):
+    from h5forest.plotting import Plotter
+
+    cwd.return_value = "/tmp"
+    app = forest.return_value
+    app.configure_mock(
+        user_input="/tmp/x.png",
+        flag_help_visible=False,
+        flag_plot_view_visible=False,
+        _flag_plotting_mode=False,
+        _flag_hist_mode=False,
+        _flag_search_mode=True,
+    )
+    plotter = Plotter()
+    plotter.fig = Mock()
+    plotter.save()
+    app.input.call_args[0][1]()
+    app.return_to_normal_mode.assert_not_called()
+
+
+def test_ctrl_o_leaves_the_tree_alone(temp_h5_file):
+    seen = []
+
+    def start(app):
+        text = app.tree_buffer.text
+
+        def check():
+            seen.append(app.tree_buffer.text == text)
+            app.app.exit()
+
+        _later(app, 0.5, check)
+
+    _run(temp_h5_file, start, "\x0f\x1a\x11")
+    assert seen == [True]
+
+
+class TestLargeUnchunkedPlots:
+    def test_range_is_read_only_when_the_plot_needs_it(self):
+        from h5forest.plotting import HistogramPlotter
+
+        node = Mock(ndim=1, shape=(5,), path="/n")
+        node.get_min_max = Mock(return_value=(1.0, 2.0))
+        with patch("h5forest.h5_forest.H5Forest"):
+            plotter = HistogramPlotter()
+            plotter.set_data_key(node)
+        node.get_min_max.assert_not_called()
+        plotter._join_thread("assign_data_thread")
+        assert (plotter.x_min, plotter.x_max) == (1.0, 2.0)
+
+    def test_empty_chunked_scatter_reads_one_empty_pair(self, tmp_path):
+        from h5forest.plotting import ScatterPlotter
+
+        path = str(tmp_path / "e.h5")
+        with h5py.File(path, "w") as hdf:
+            hdf.create_dataset(
+                "e", data=np.zeros(0), chunks=(10,), maxshape=(None,)
+            )
+        node = _child(_root(path), "e")
+        with patch("h5forest.h5_forest.H5Forest"):
+            plotter = ScatterPlotter()
+            plotter.plot_params = {"x": (node, None), "y": (node, None)}
+            pairs = list(plotter._read_pairs(use_chunks=True))
+        assert [len(x) for x, _ in pairs] == [0]
+
+
+def test_float32_summary_has_no_float64_noise():
+    from h5forest.bindings.dataset_funcs import _describe_summary
+
+    low, high = np.float32(0.1), np.float32(0.3)
+    text = _describe_summary(
+        {
+            "approximate": False,
+            "count": 2,
+            "nan": 0,
+            "+inf": 0,
+            "-inf": 0,
+            "zero": 0,
+            "min": low,
+            "max": high,
+            "mean": float(low),
+            "std": 0.1,
+            "p5": float(low),
+            "median": float(low),
+            "p95": 0.3,
+        }
+    )
+    assert "Min = 0.1,  Max = 0.3" in text
+    assert "Mean = 0.1," in text
+
+
+@pytest.fixture
+def fresh_config():
+    """Let ConfigManager (a singleton) load again, and reset it after."""
+    from h5forest.config import ConfigManager
+
+    ConfigManager._instance = None
+    ConfigManager._initialized = False
+    yield
+    ConfigManager._instance = None
+    ConfigManager._initialized = False
+
+
+@pytest.mark.usefixtures("fresh_config")
+def test_newer_config_with_an_unknown_empty_mode_loads(tmp_path, monkeypatch):
+    from h5forest.config import ConfigManager
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / ".h5forest").mkdir()
+    (tmp_path / ".h5forest" / "config.yaml").write_text(
+        'version: "99.0.0"\nconfiguration:\n  vim_mode: true\n'
+        "keymaps:\n  future_mode:\n  normal_mode:\n    future: [1]\n"
+    )
+    with patch("h5forest.config.Path.home", return_value=tmp_path):
+        ConfigManager()
+
+
+@pytest.mark.usefixtures("fresh_config")
+class TestConfigWrite:
+    def _manager(self, tmp_path, text):
+        from h5forest.config import ConfigManager
+
+        (tmp_path / ".h5forest").mkdir()
+        path = tmp_path / ".h5forest" / "config.yaml"
+        path.write_text(text)
+        return ConfigManager, path
+
+    def test_failed_write_leaves_the_file_whole(self, tmp_path):
+        manager, path = self._manager(
+            tmp_path,
+            'version: "2.0.0"\nkeymaps:\n  plot_mode:\n    show_plot: o\n',
+        )
+        before = path.read_text()
+        with (
+            patch("h5forest.config.Path.home", return_value=tmp_path),
+            patch("ruamel.yaml.YAML.dump", side_effect=OSError("full")),
+            pytest.warns(UserWarning, match="Failed to write"),
+        ):
+            manager()
+        assert path.read_text() == before
+        assert os.listdir(path.parent) == ["config.yaml"]
+
+    @pytest.mark.skipif(os.name == "nt", reason="POSIX permissions")
+    def test_read_only_config_is_not_rewritten(self, tmp_path):
+        manager, path = self._manager(tmp_path, 'version: "2.0.0"\n')
+        path.chmod(0o444)
+        before = path.read_text()
+        with patch("h5forest.config.Path.home", return_value=tmp_path):
+            manager()
+        assert path.read_text() == before
+
+
+def test_text_scale_is_capped():
+    from h5forest.config import ConfigManager
+
+    assert not ConfigManager._is_plotting_value_valid(
+        "kitty", "text_scale", 1000
+    )
+    assert ConfigManager._is_plotting_value_valid("kitty", "text_scale", 2)
+
+
+@pytest.mark.skipif(
+    os.name == "nt" or getattr(os, "geteuid", lambda: 0)() == 0,
+    reason="POSIX permissions",
+)
+def test_unsearchable_directory_says_permission_denied(tmp_path):
+    from h5forest.h5_forest import file_problem
+
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    (locked / "f.h5").write_bytes(b"")
+    locked.chmod(0)
+    try:
+        assert "permission denied" in file_problem(str(locked / "f.h5"))
+    finally:
+        locked.chmod(0o755)
+
+
+def test_export_with_no_file_name_says_so(tmp_path):
+    from tests.unit.test_export import _export, _message
+
+    path = str(tmp_path / "d.h5")
+    with h5py.File(path, "w") as hdf:
+        hdf["d"] = np.arange(3.0)
+    app, _ = _export(_child(_root(path), "d"), "", "  ")
+    assert _message(app) == "Export cancelled: no file name given"
+
+
+def test_vlen_types_are_found_inside_arrays_and_compounds():
+    from h5forest.node import _holds_vlen
+
+    def tid(dtype):
+        return h5py.h5t.py_create(np.dtype(dtype), logical=True)
+
+    assert _holds_vlen(tid([("v", h5py.vlen_dtype("i4"))]))
+    assert _holds_vlen(tid([("a", h5py.string_dtype(), (2,))]))
+    assert not _holds_vlen(tid([("a", "f4", (2,))]))
+
+
+@pytest.mark.skipif(not hasattr(os, "symlink"), reason="needs symlinks")
+def test_symlink_loop_is_named(tmp_path):
+    from h5forest.h5_forest import file_problem
+
+    os.symlink(tmp_path / "b", tmp_path / "a")
+    os.symlink(tmp_path / "a", tmp_path / "b")
+    assert "symbolic links" in file_problem(str(tmp_path / "a"))

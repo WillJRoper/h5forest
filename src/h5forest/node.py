@@ -119,7 +119,8 @@ def _is_tagged_opaque(dataset):
     """Return whether ``dataset``'s type is or holds a tagged opaque.
 
     h5py shows these as void, like untagged opaque data, but cannot read
-    them (nor vlen, array or compound types built from them).
+    them (nor vlen, array or compound types built from them, nor a vlen
+    of compounds holding vlen data).
     """
     return _has_tagged_opaque(dataset.id.get_type())
 
@@ -129,11 +130,34 @@ def _has_tagged_opaque(tid):
     cls = tid.get_class()
     if cls == h5py.h5t.OPAQUE:
         return bool(tid.get_tag())
-    if cls in (h5py.h5t.VLEN, h5py.h5t.ARRAY):
+    if cls == h5py.h5t.VLEN:
+        sup = tid.get_super()
+        # h5py cannot convert a vlen of compounds holding vlen data
+        if sup.get_class() == h5py.h5t.COMPOUND and _holds_vlen(sup):
+            return True
+        return _has_tagged_opaque(sup)
+    if cls == h5py.h5t.ARRAY:
         return _has_tagged_opaque(tid.get_super())
     if cls == h5py.h5t.COMPOUND:
         return any(
             _has_tagged_opaque(tid.get_member_type(i))
+            for i in range(tid.get_nmembers())
+        )
+    return False
+
+
+def _holds_vlen(tid):
+    """Return whether the HDF5 type ``tid`` holds variable-length data."""
+    cls = tid.get_class()
+    if cls == h5py.h5t.VLEN:
+        return True
+    if cls == h5py.h5t.STRING:
+        return tid.is_variable_str()
+    if cls == h5py.h5t.ARRAY:
+        return _holds_vlen(tid.get_super())
+    if cls == h5py.h5t.COMPOUND:
+        return any(
+            _holds_vlen(tid.get_member_type(i))
             for i in range(tid.get_nmembers())
         )
     return False
@@ -145,7 +169,19 @@ def _clip_strings(data, limit=1000):
     NumPy formats every element in full: 500 strings of 200k characters
     took seconds and gigabytes.
     """
-    if getattr(data, "dtype", None) != np.dtype(object):
+    dtype = getattr(data, "dtype", None)
+    if dtype is not None and dtype.names:
+        # Clip each field (compound fields may hold long strings too)
+        data = np.array(data, copy=True)
+        for name in dtype.names:
+            data[name] = _clip_strings(data[name], limit)
+        return data
+    if dtype is not None and dtype.kind == "V" and dtype.itemsize > limit:
+        # Long opaque values: show their first bytes
+        values = np.empty(np.shape(data), dtype=object)
+        values[...] = np.vectorize(bytes, otypes=[object])(data)
+        data = values
+    elif dtype != np.dtype(object):
         return data
     clipped = [
         x[:limit] + ("…" if isinstance(x, str) else b"...")
@@ -498,7 +534,7 @@ class Node:
         name = group.get(key, getlink=True).filename
         # Where HDF5 looks: as given (or the current directory), then
         # next to the file holding the link
-        here = os.path.join(os.path.dirname(self.filepath), name)
+        here = os.path.join(os.path.dirname(group.file.filename), name)
         return any(
             os.path.exists(path) and not os.path.isfile(path)
             for path in (name, here)
@@ -523,7 +559,14 @@ class Node:
             return
         with h5py.File(self.filepath, "r") as hdf:
             group = hdf[self.h5path]
-            keys = list(group.keys())
+            try:
+                keys = list(group.keys())
+            except Exception as e:
+                # e.g. a damaged link table (start-up reports the root's)
+                raise ValueError(
+                    f"cannot list the children of "
+                    f"{escape_controls(self.path)}: {e}"
+                ) from e
             if only is not None:
                 keys = [
                     k
@@ -709,7 +752,7 @@ class Node:
 
                 # Read strings as text rather than bytes (b'...')
                 if h5py.check_string_dtype(dataset.dtype):
-                    dataset = dataset.asstr(errors="replace")
+                    dataset = dataset.asstr(encoding="utf-8", errors="replace")
 
                 # How many values roughly can we show maximally?
                 max_count = 1000

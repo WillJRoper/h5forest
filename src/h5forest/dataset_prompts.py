@@ -83,11 +83,22 @@ def prompt_for_chunking_preference(app, nodes, operation_callback):
             where use_chunks is True to use chunked processing.
     """
     chunked = [node for node in nodes if node.is_chunked]
+    unchunked = [node for node in nodes if not node.is_chunked]
+    limit = app.config.large_dataset_gb()
     if app.config.always_chunk_datasets():
         operation_callback(use_chunks=True)
-    elif _size_gb(chunked) < app.config.large_dataset_gb():
+    elif not chunked or _size_gb(chunked) < limit:
         # Nothing chunked, or small enough to read in one go
-        operation_callback(use_chunks=False)
+        size = _size_gb(unchunked)
+        if unchunked and size >= limit:
+            app.prompt_yn(
+                f"This data is {size:.2f} GB uncompressed. "
+                "Proceed with load? [y/n]:",
+                lambda: operation_callback(use_chunks=False),
+                lambda: app.print("Operation aborted."),
+            )
+        else:
+            operation_callback(use_chunks=False)
     else:
         _ask_chunking(
             app,

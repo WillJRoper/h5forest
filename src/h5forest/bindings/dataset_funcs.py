@@ -197,14 +197,22 @@ def _run_statistic(compute, describe):
 def _describe_summary(s):
     """Format the result of Node.get_summary as a compact message."""
     approx = "~" if s["approximate"] else ""
+    s = dict(s)
+    # float32/float16 data: show results at its precision, not with
+    # float64 noise (0.10000000149011612 for a float32 0.1)
+    low = s["min"]
+    if isinstance(low, np.floating) and low.dtype.itemsize < 8:
+        for key in ("min", "max", "mean", "std", "p5", "median", "p95"):
+            if isinstance(s[key], (float, np.floating)):
+                s[key] = type(low)(s[key])
     return (
         f"{s['count']} values\n"
         f"NaN = {s['nan']},  +inf = {s['+inf']},  -inf = {s['-inf']},  "
         f"zero = {s['zero']}\n"
-        f"Min = {s['min']},  Max = {s['max']}\n"
-        f"Mean = {s['mean']},  Std = {s['std']}\n"
-        f"5% = {approx}{s['p5']},  Median = {approx}{s['median']},  "
-        f"95% = {approx}{s['p95']}"
+        f"Min = {s['min']!s},  Max = {s['max']!s}\n"
+        f"Mean = {s['mean']!s},  Std = {s['std']!s}\n"
+        f"5% = {approx}{s['p5']!s},  Median = {approx}{s['median']!s},  "
+        f"95% = {approx}{s['p95']!s}"
     )
 
 
@@ -236,7 +244,9 @@ def _write_selection(app, node, index):
     path = os.path.normpath(os.path.expanduser(app.user_input.strip()))
     ext = os.path.splitext(path)[1].lower()
     ndim = len(np.broadcast_to(0, node.shape)[index].shape)
-    if ext not in (".npy", ".csv", ".txt"):
+    if not app.user_input.strip():
+        app.print("Export cancelled: no file name given")
+    elif ext not in (".npy", ".csv", ".txt"):
         app.print(f"Cannot export to {path}: use .npy, .csv or .txt")
     elif ext != ".npy" and (
         node.dtype.names or not _is_numeric(node.dtype) or ndim not in (1, 2)

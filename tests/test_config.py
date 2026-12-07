@@ -758,7 +758,8 @@ class TestConfigErrorHandling:
         original_dump = YAML.dump
 
         def mock_dump(self, data, stream):
-            if hasattr(stream, "name") and "config.yaml" in str(stream.name):
+            # Written to a temporary file next to config.yaml
+            if hasattr(stream, "name") and ".h5forest" in str(stream.name):
                 raise PermissionError("Cannot write to file")
             return original_dump(self, data, stream)
 

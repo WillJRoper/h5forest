@@ -240,7 +240,7 @@ def prompt_column(app, node, done):
     def column_callback():
         """Pass on the chosen column, refusing anything out of range."""
         text = app.user_input.strip()
-        if not (text.isdecimal() and int(text) < ncols):
+        if not (text.isascii() and text.isdecimal() and int(text) < ncols):
             app.print(
                 f"Invalid column '{text}': expected an integer "
                 f"from 0 to {ncols - 1}"

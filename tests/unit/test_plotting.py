@@ -452,7 +452,7 @@ class TestScatterPlotter:
 
         # Wait for thread to complete
         if plotter.assignx_thread is not None:
-            plotter.assignx_thread.join()
+            plotter._join_thread("assignx_thread")
 
         # Verify min/max were set
         assert plotter.x_min == 0.0
@@ -533,7 +533,7 @@ class TestScatterPlotter:
 
         # Wait for thread to complete
         if plotter.assigny_thread is not None:
-            plotter.assigny_thread.join()
+            plotter._join_thread("assigny_thread")
 
         # Verify min/max were set
         assert plotter.y_min == 5.0
@@ -1661,7 +1661,7 @@ class TestHistogramPlotter:
 
         # Wait for thread to complete
         if plotter.assign_data_thread is not None:
-            plotter.assign_data_thread.join()
+            plotter._join_thread("assign_data_thread")
 
         # Verify min/max were set
         assert plotter.x_min == 0.0
@@ -2058,9 +2058,9 @@ class TestPlotterIntegration:
 
         # Wait for threads
         if plotter.assignx_thread:
-            plotter.assignx_thread.join()
+            plotter._join_thread("assignx_thread")
         if plotter.assigny_thread:
-            plotter.assigny_thread.join()
+            plotter._join_thread("assigny_thread")
 
         # Create plot
         text = plotter.plot_text
@@ -2103,7 +2103,7 @@ class TestPlotterIntegration:
 
         # Wait for thread
         if plotter.assign_data_thread:
-            plotter.assign_data_thread.join()
+            plotter._join_thread("assign_data_thread")
 
         # Create histogram text
         text = (
@@ -2240,7 +2240,7 @@ class TestChunkedHistogramComputation:
 
         # Wait for assign_data_thread to complete
         if plotter.assign_data_thread:
-            plotter.assign_data_thread.join(timeout=5)
+            plotter._join_thread("assign_data_thread")
 
         # Prepare plot text with nbins explicitly set
         text = (
@@ -2320,7 +2320,7 @@ class TestChunkedHistogramComputation:
 
         # Wait for assign_data_thread to complete
         if plotter.assign_data_thread:
-            plotter.assign_data_thread.join(timeout=5)
+            plotter._join_thread("assign_data_thread")
 
         # Prepare plot text with log scale
         text = (
