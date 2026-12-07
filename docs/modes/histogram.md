@@ -63,7 +63,7 @@ From Normal Mode, press **`H`** to enter Histogram Mode.
 - When focused on a dataset in the tree view, press **`Enter`** to select it
 - A 2D dataset asks for a column and a 1D compound (table) dataset for a
   field name; non-numeric data is refused
-- Sets default binning, labels, and scales (linear x and y, configured bin count, key as x-label)
+- Sets the data and x-label rows to the selected key (the bin count and scales keep their current values)
 - Displays configuration in the histogram panel
 
 ### Weighted Histograms

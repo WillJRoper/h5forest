@@ -168,7 +168,7 @@ h5forest uses a modal interface (similar to Vim) where different keyboard shortc
 | **`p`**     | Plotting Mode  | Create scatter plots                |
 | **`H`**     | Histogram Mode | Generate histograms                 |
 
-Press **`q`** or **`Esc`** to exit any mode and return to Normal Mode, and **`?`** for every key. The hotkeys panel at the bottom always shows what's available in your current mode.
+Press **`Esc`** (or **`q`**, except while typing a search) to exit any mode and return to Normal Mode, and **`?`** for every key. The hotkeys panel at the bottom always shows what's available in your current mode.
 
 ## Quick Reference
 

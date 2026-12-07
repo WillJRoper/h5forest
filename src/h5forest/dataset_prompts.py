@@ -9,16 +9,21 @@ memory, so they are simply loaded in one go.
 import math
 
 
+def _unique(nodes):
+    """Drop repeats (x and y may be two columns of one dataset)."""
+    return list({id(node): node for node in nodes}.values())
+
+
 def _size_gb(nodes):
     """Return the total uncompressed size of the nodes in GB."""
-    return sum(node.nbytes for node in nodes) / 10**9
+    return sum(node.nbytes for node in _unique(nodes)) / 10**9
 
 
 def _n_chunks(nodes):
     """Return the total number of chunks across the chunked nodes."""
     return sum(
         math.prod(-(-s // c) for s, c in zip(node.shape, node.chunks))
-        for node in nodes
+        for node in _unique(nodes)
         if node.is_chunked
     )
 
@@ -85,20 +90,21 @@ def prompt_for_chunking_preference(app, nodes, operation_callback):
     chunked = [node for node in nodes if node.is_chunked]
     unchunked = [node for node in nodes if not node.is_chunked]
     limit = app.config.large_dataset_gb()
-    if app.config.always_chunk_datasets():
-        operation_callback(use_chunks=True)
-    elif not chunked or _size_gb(chunked) < limit:
-        # Nothing chunked, or small enough to read in one go
+    always_chunk = app.config.always_chunk_datasets()
+    if always_chunk or not chunked or _size_gb(chunked) < limit:
+        # Chunked data is read chunk by chunk without asking, or small
+        # enough to read in one go. Unchunked data is always read whole:
+        # ask first if it is large
         size = _size_gb(unchunked)
         if unchunked and size >= limit:
             app.prompt_yn(
                 f"This data is {size:.2f} GB uncompressed. "
                 "Proceed with load? [y/n]:",
-                lambda: operation_callback(use_chunks=False),
+                lambda: operation_callback(use_chunks=always_chunk),
                 lambda: app.print("Operation aborted."),
             )
         else:
-            operation_callback(use_chunks=False)
+            operation_callback(use_chunks=always_chunk)
     else:
         _ask_chunking(
             app,
@@ -129,7 +135,7 @@ def prompt_for_dataset_operation(
         return_to_normal (bool):
             If True, return to normal mode when the user aborts.
     """
-    if app.config.always_chunk_datasets():
+    if app.config.always_chunk_datasets() and node.is_chunked:
         operation_callback(use_chunks=True)
         return
 

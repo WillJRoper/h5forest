@@ -154,8 +154,8 @@ h5forest checks every plotting option when it starts, including that colors,
 markers, line styles, colormaps and style names are ones `matplotlib`
 accepts. Invalid values produce a warning and fall back to the packaged
 default. Numbers must be finite, and some have limits: `histogram.bins` is 1
-to 10,000, `density.bins` is 1 to 2,000, `save.dpi` is at most 1200 and
-`save.bbox_inches` is `tight` or `null`.
+to 10,000, `density.bins` is 1 to 2,000, `save.dpi` is at most 1200,
+`kitty.text_scale` is at most 10 and `save.bbox_inches` is `tight` or `null`.
 
 #### Image plots (kitty)
 

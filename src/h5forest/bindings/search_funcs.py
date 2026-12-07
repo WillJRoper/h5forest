@@ -126,8 +126,10 @@ def exit_search_mode(event):
     # cursor event fires to refill the metadata and attributes
     app.cursor_moved_action(None)
 
-    # Shift focus back to the tree
-    app.shift_focus(app.tree_content)
+    # Shift focus back to the tree, unless the search ended behind a
+    # prompt (an accept finishing once the index is built)
+    if app.app.layout.has_focus(app.search_content):
+        app.shift_focus(app.tree_content)
 
     # Invalidate to refresh display
     event.app.invalidate()

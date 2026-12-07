@@ -185,7 +185,7 @@ For large datasets, statistics can be computed in chunks with a progress bar:
 ████████████████████████████████ | 100.00% (40/40) [Summary]
 ```
 
-For a chunked dataset of at least `configuration.large_dataset_gb` (1 GB by default), `h5forest` asks whether to process it chunk by chunk or load it all at once. Smaller datasets fit comfortably in memory, so they are loaded in one go without asking. Set `large_dataset_gb` to change the threshold, or `configuration.always_chunk: true` to always process chunk by chunk without asking.
+For a chunked dataset of at least `configuration.large_dataset_gb` (1 GB by default), `h5forest` asks whether to process it chunk by chunk or load it all at once. An unchunked dataset that large can only be read whole, so `h5forest` asks before loading it ("Proceed with load?"). Smaller datasets fit comfortably in memory, so they are loaded in one go without asking. Set `large_dataset_gb` to change the threshold, or `configuration.always_chunk: true` to always process chunked data chunk by chunk without asking.
 
 This approach:
 

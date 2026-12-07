@@ -169,15 +169,29 @@ def _clip_strings(data, limit=1000):
     NumPy formats every element in full: 500 strings of 200k characters
     took seconds and gigabytes.
     """
+    if isinstance(data, (str, bytes)):
+        # A single element (e.g. V on a scalar string)
+        return _clip_strings(np.array([data], dtype=object), limit)[0]
     dtype = getattr(data, "dtype", None)
     if dtype is not None and dtype.names:
-        # Clip each field (compound fields may hold long strings too)
-        data = np.array(data, copy=True)
-        for name in dtype.names:
-            data[name] = _clip_strings(data[name], limit)
-        return data
-    if dtype is not None and dtype.kind == "V" and dtype.itemsize > limit:
-        # Long opaque values: show their first bytes
+        # Clip each field (compound fields may hold long strings too),
+        # into object fields where needed: the fixed-width ones would pad
+        # the clipped values out again
+        fields = {
+            name: _clip_strings(data[name], limit) for name in dtype.names
+        }
+        out = np.empty(
+            np.shape(data),
+            dtype=[
+                (name, f.dtype, f.shape[np.ndim(data) :])
+                for name, f in fields.items()
+            ],
+        )
+        for name, field in fields.items():
+            out[name] = field
+        return out
+    if dtype is not None and dtype.kind in "SV" and dtype.itemsize > limit:
+        # Long fixed-width bytes or opaque values: show their first bytes
         values = np.empty(np.shape(data), dtype=object)
         values[...] = np.vectorize(bytes, otypes=[object])(data)
         data = values
@@ -192,6 +206,64 @@ def _clip_strings(data, limit=1000):
     out = np.empty(len(clipped), dtype=object)
     out[:] = clipped
     return out.reshape(np.shape(data))
+
+
+def _leads_to_special_file(group, key, hops=0):
+    """Return whether opening ``key`` of ``group`` would open e.g. a FIFO.
+
+    HDF5 blocks forever opening one, so every external link on the way
+    is checked: one at ``key``, or reached through a soft link or inside
+    another file.
+    """
+    if hops > 16:
+        # A link loop: HDF5 refuses it itself ("too many links")
+        return False
+    raw = key if isinstance(key, bytes) else key.encode()
+    try:
+        links = group.id.links
+        if not links.exists(raw):
+            return False
+        kind = links.get_info(raw).type
+        if kind == h5py.h5l.TYPE_SOFT:
+            target = links.get_val(raw)
+            start = group.file if target.startswith(b"/") else group
+            return _path_leads_to_special_file(start, target, hops)
+        if kind != h5py.h5l.TYPE_EXTERNAL:
+            return False
+        name, target = links.get_val(raw)
+        name = os.fsdecode(name)
+        # Where HDF5 looks: as given (or the current directory), then
+        # next to the file holding the link
+        here = os.path.join(os.path.dirname(group.file.filename), name)
+        for path in (name, here):
+            if os.path.exists(path):
+                if not os.path.isfile(path):
+                    return True
+                with h5py.File(path, "r") as other:
+                    return _path_leads_to_special_file(other, target, hops)
+    except Exception:
+        # Anything else unusual: opening it reports what is wrong
+        return False
+    return False
+
+
+def _path_leads_to_special_file(group, path, hops):
+    """Return whether following ``path`` (bytes) from ``group`` would open
+    e.g. a FIFO (see ``_leads_to_special_file``)."""
+    for part in [p for p in path.split(b"/") if p]:
+        if _leads_to_special_file(group, part, hops + 1):
+            return True
+        group = group.get(part)
+        if not isinstance(group, h5py.Group):
+            return False
+    return False
+
+
+def _error_text(error):
+    """Return an error's message (str() of a KeyError adds quotes)."""
+    if isinstance(error, KeyError) and error.args:
+        return str(error.args[0])
+    return str(error)
 
 
 def _link(group, key):
@@ -427,7 +499,7 @@ class Node:
                     # The object or its attribute list cannot be opened
                     # (damaged file, file gone): not cached, so a later
                     # look tries again
-                    return {"<unreadable>": str(e)}
+                    return {"<unreadable>": _error_text(e)}
         return self._attrs
 
     def _read_attrs(self):
@@ -450,7 +522,7 @@ class Node:
                 try:
                     out[key] = attrs[raw]
                 except Exception as e:
-                    out[key] = f"<unreadable: {e}>"
+                    out[key] = f"<unreadable: {_error_text(e)}>"
         return out
 
     @property
@@ -509,7 +581,7 @@ class Node:
         # A dangling soft link or missing external file cannot be opened;
         # show the link itself rather than aborting the expansion half way
         try:
-            if self._external_to_special_file(group, key):
+            if _leads_to_special_file(group, key):
                 raise OSError("not a regular file")
             child = group[key]
         except Exception:
@@ -522,23 +594,6 @@ class Node:
             # The object opened but cannot be listed (e.g. an external link
             # to a damaged file): show the link rather than hide siblings
             return Node(key, _link(group, key), self.filepath, parent=self)
-
-    def _external_to_special_file(self, group, key):
-        """Return whether ``key`` is an external link to e.g. a FIFO.
-
-        HDF5 would block forever opening it.
-        """
-        raw = key if isinstance(key, bytes) else key.encode()
-        if group.id.links.get_info(raw).type != h5py.h5l.TYPE_EXTERNAL:
-            return False
-        name = group.get(key, getlink=True).filename
-        # Where HDF5 looks: as given (or the current directory), then
-        # next to the file holding the link
-        here = os.path.join(os.path.dirname(group.file.filename), name)
-        return any(
-            os.path.exists(path) and not os.path.isfile(path)
-            for path in (name, here)
-        )
 
     def open_node(self, limit=None, only=None):
         """Open the node of the HDF5 file.
@@ -748,11 +803,12 @@ class Node:
             return ""
         else:
             with h5py.File(self.filepath, "r") as hdf:
-                dataset = hdf[self.h5path]
+                raw = dataset = hdf[self.h5path]
 
-                # Read strings as text rather than bytes (b'...')
-                if h5py.check_string_dtype(dataset.dtype):
-                    dataset = dataset.asstr(encoding="utf-8", errors="replace")
+                # Read strings as text rather than bytes (b'...'). The
+                # wrapper only has size, shape and ndim from h5py 3.13
+                if h5py.check_string_dtype(raw.dtype):
+                    dataset = raw.asstr(encoding="utf-8", errors="replace")
 
                 # How many values roughly can we show maximally?
                 max_count = 1000
@@ -762,11 +818,9 @@ class Node:
                     # Resolve each index to an in-bounds int or range so we
                     # know the selection's size before reading anything
                     index = tuple(index) + (slice(None),) * (
-                        dataset.ndim - len(index)
+                        raw.ndim - len(index)
                     )
-                    sel = [
-                        range(dim)[i] for dim, i in zip(dataset.shape, index)
-                    ]
+                    sel = [range(dim)[i] for dim, i in zip(raw.shape, index)]
                     lengths = [len(r) for r in sel if isinstance(r, range)]
                     selected = int(np.prod(lengths))
                     if selected > max_count:
@@ -794,8 +848,7 @@ class Node:
                         for r in sel
                     )
                     truncated = (
-                        f"\n\nShowing {shown}/{dataset.size} "
-                        f"elements ([{label}])"
+                        f"\n\nShowing {shown}/{raw.size} elements ([{label}])"
                     )
                     if shown < selected:
                         truncated += (
@@ -804,21 +857,20 @@ class Node:
                     truncated += "."
 
                 # If the dataset is small enough we can just read everything
-                elif dataset.size <= max_count:
+                elif raw.size <= max_count:
                     data_subset = dataset[...]
                     truncated = ""
 
                 else:
                     slices = tuple(
                         slice(0, take)
-                        for take in _share_count(dataset.shape, max_count)
+                        for take in _share_count(raw.shape, max_count)
                     )
                     data_subset = dataset[slices]
 
                     # Flag in the header we are only showing a truncated view
                     truncated = (
-                        f"\n\nShowing {data_subset.size}/{dataset.size} "
-                        "elements."
+                        f"\n\nShowing {data_subset.size}/{raw.size} elements."
                     )
 
                 # An empty string value would show as nothing at all
@@ -970,7 +1022,9 @@ class Node:
                 chunk_mean = (values / n).sum()
             delta = chunk_mean / scale - mean / scale
             total = finite_count + n
-            mean = mean * (finite_count / total) + chunk_mean * (n / total)
+            # Moved towards the chunk's mean: weighting both means added
+            # rounding noise (9.499999999999998 for arange(20))
+            mean = mean + delta * (n / total) * scale
             m2 += ((values / scale - chunk_mean / scale) ** 2).sum()
             m2 += delta**2 * finite_count * n / total
             finite_count = total

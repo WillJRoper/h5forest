@@ -2,6 +2,7 @@
 
 import os
 import threading
+import warnings
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock, patch
 
@@ -1301,7 +1302,15 @@ class TestIndexOpenFailure:
         with patch("h5forest.tree.h5py.File", side_effect=OSError("gone")):
             tree.get_all_attrs()
             tree.attr_thread.join()
-        assert tree.attrs_ready and tree.index_error == "gone"
+        assert tree.attrs_ready
+        assert tree.index_error == "cannot open the file: gone"
+        # The next search builds it again
+        tree.get_all_paths()
+        tree.unpack_thread.join()
+        assert tree.index_error is None and not tree.attrs_ready
+        tree.get_all_attrs()
+        tree.attr_thread.join()
+        assert tree.attrs_ready and tree.index_error is None
 
 
 def test_search_ignores_leading_slashes(tmp_path):
@@ -1774,3 +1783,306 @@ def test_symlink_loop_is_named(tmp_path):
     os.symlink(tmp_path / "b", tmp_path / "a")
     os.symlink(tmp_path / "a", tmp_path / "b")
     assert "symbolic links" in file_problem(str(tmp_path / "a"))
+
+
+# --- Round 8 ---------------------------------------------------------------
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs FIFOs")
+def test_links_reaching_a_fifo_another_way_are_not_opened(tmp_path):
+    os.mkfifo(tmp_path / "fifo.h5")
+    with h5py.File(tmp_path / "other.h5", "w") as hdf:
+        hdf.create_group("g")
+    path = str(tmp_path / "soft.h5")
+    with h5py.File(path, "w") as hdf:
+        hdf["ext"] = h5py.ExternalLink("fifo.h5", "/")
+        hdf["soft_to_ext"] = h5py.SoftLink("/ext")
+        group = hdf.create_group("g")
+        group["e"] = h5py.ExternalLink("fifo.h5", "/")
+        group["s"] = h5py.SoftLink("e")
+        hdf["good"] = h5py.ExternalLink("other.h5", "/g")
+        hdf["soft_good"] = h5py.SoftLink("/good")
+        hdf.id.links.create_external(b"bad\xff", b"other.h5", b"/")
+    chain = str(tmp_path / "chain.h5")
+    with h5py.File(chain, "w") as hdf:
+        hdf["c"] = h5py.ExternalLink(path, "/soft_to_ext")
+        hdf["ok"] = h5py.ExternalLink(path, "/soft_good")
+    root = _root(path)
+    assert _child(root, "soft_to_ext").kind == "Broken link"
+    assert _child(_child(root, "g"), "s").kind == "Broken link"
+    assert _child(root, "soft_good").kind == "Group"
+    # A valid external link with a non-UTF-8 name is not called broken
+    assert _child(root, "bad�").kind == "Group"
+    chained = _root(chain)
+    assert _child(chained, "c").kind == "Broken link"
+    assert _child(chained, "ok").kind == "Group"
+
+
+def test_single_strings_and_fixed_width_fields_are_clipped():
+    from h5forest.node import _clip_strings
+
+    assert len(_clip_strings("c" * 5000)) == 1001
+    assert _clip_strings(b"c" * 5000).endswith(b"...")
+    rows = np.zeros(3, dtype=[("x", "f8"), ("s", "S5000"), ("v", "V5000")])
+    assert len(str(_clip_strings(rows))) < 30000
+
+
+class TestLargeUnchunkedWithAlwaysChunk:
+    def test_plot_asks(self):
+        from h5forest.dataset_prompts import prompt_for_chunking_preference
+        from tests.unit.test_dataset_prompts import FakeApp, make_node
+
+        app, cb = FakeApp(always_chunk=True), MagicMock()
+        prompt_for_chunking_preference(app, [make_node(chunked=False)], cb)
+        assert "Proceed with load?" in app.prompts[0][0]
+
+    def test_statistics_ask(self):
+        from h5forest.dataset_prompts import prompt_for_dataset_operation
+        from tests.unit.test_dataset_prompts import FakeApp, make_node
+
+        app, cb = FakeApp(always_chunk=True), MagicMock()
+        prompt_for_dataset_operation(app, make_node(chunked=False), cb)
+        assert "Proceed with load?" in app.prompts[0][0]
+
+    def test_one_dataset_on_both_axes_counts_once(self):
+        from h5forest.dataset_prompts import prompt_for_chunking_preference
+        from tests.unit.test_dataset_prompts import FakeApp, make_node
+
+        node = make_node(chunked=False, nbytes=6 * 10**8)
+        app, cb = FakeApp(), MagicMock()
+        prompt_for_chunking_preference(app, [node, node], cb)
+        cb.assert_called_once_with(use_chunks=False)
+
+
+@patch("h5forest.h5_forest.H5Forest")
+def test_failed_range_read_is_tried_again(forest):
+    from h5forest.plotting import HistogramPlotter
+
+    node = Mock(ndim=1, shape=(5,), path="/n")
+    node.get_min_max = Mock(side_effect=[OSError("locked"), (1.0, 2.0)])
+    plotter = HistogramPlotter()
+    plotter.set_data_key(node)
+    with pytest.raises(OSError):
+        plotter._join_thread("assign_data_thread")
+    plotter._join_thread("assign_data_thread")
+    assert (plotter.x_min, plotter.x_max) == (1.0, 2.0)
+
+
+@patch("h5forest.h5_forest.H5Forest")
+def test_stale_histogram_refusal_is_silent(forest):
+    from h5forest.plotting import HistogramPlotter
+
+    plotter = HistogramPlotter()
+    plotter.hist = np.zeros(3)
+    plotter.compute_hist_thread = Mock()
+
+    def reselect(name):
+        plotter.generation += 1
+
+    plotter._join_thread = reselect
+    text = "\n".join(["data: /d", "nbins: 5", "x-label: x", "x: linear"])
+    assert plotter._prepare(text + "\ny-scale:    log", False) is None
+    forest.return_value.print.assert_not_called()
+
+
+@patch("h5forest.plotting.Path.cwd")
+@patch("h5forest.h5_forest.H5Forest")
+def test_scatter_save_finishing_in_histogram_mode_keeps_it(forest, cwd):
+    from h5forest.plotting import ScatterPlotter
+
+    cwd.return_value = "/tmp"
+    app = forest.return_value
+    app.configure_mock(
+        user_input="/tmp/x.png",
+        flag_help_visible=False,
+        flag_plot_view_visible=False,
+        _flag_plotting_mode=False,
+        _flag_hist_mode=True,
+    )
+    plotter = ScatterPlotter()
+    plotter.fig = Mock()
+    plotter.save()
+    app.input.call_args[0][1]()
+    app.return_to_normal_mode.assert_not_called()
+
+
+def test_workers_started_together_are_all_tracked():
+    from h5forest import progress
+
+    gate = threading.Event()
+    starters = [
+        threading.Thread(
+            target=lambda: [
+                progress.start_worker(gate.wait) for _ in range(50)
+            ]
+        )
+        for _ in range(4)
+    ]
+    for t in starters:
+        t.start()
+    for t in starters:
+        t.join()
+    assert len([t for t in progress._workers if t.is_alive()]) == 200
+    gate.set()
+    progress.stop_workers()
+
+
+def test_quitting_joins_workers_started_by_workers():
+    from h5forest import progress
+
+    done = []
+
+    def inner():
+        import time
+
+        time.sleep(0.2)
+        done.append(1)
+
+    progress.start_worker(lambda: progress.start_worker(inner))
+    progress.stop_workers()
+    assert done == [1]
+
+
+def test_search_ended_behind_a_prompt_leaves_its_focus():
+    from h5forest.bindings.search_funcs import exit_search_mode
+
+    with patch("h5forest.h5_forest.H5Forest") as forest:
+        app = forest.return_value
+        app.app.layout.has_focus.return_value = False
+        exit_search_mode(MagicMock())
+    app.shift_focus.assert_not_called()
+
+
+def test_esc_on_a_prompt_does_not_bring_back_an_ended_search(temp_h5_file):
+    seen = []
+
+    def start(app):
+        app._flag_normal_mode = False
+        app._flag_search_mode = True
+        app.input("Save to:", lambda: None)
+        # The search is accepted behind the prompt
+        app._flag_search_mode = False
+        app._flag_normal_mode = True
+
+        def check():
+            seen.append(app._flag_search_mode)
+            app.app.exit()
+
+        _later(app, 0.6, check)
+
+    _run(temp_h5_file, start, "\x1b")
+    assert seen == [False]
+
+
+@pytest.mark.usefixtures("fresh_config")
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permissions")
+def test_writable_config_in_read_only_directory_is_updated(tmp_path):
+    from h5forest.config import ConfigManager
+
+    folder = tmp_path / ".h5forest"
+    folder.mkdir()
+    path = folder / "config.yaml"
+    path.write_text('version: "2.0.0"\n')
+    folder.chmod(0o555)
+    try:
+        with (
+            patch("h5forest.config.Path.home", return_value=tmp_path),
+            warnings.catch_warnings(),
+        ):
+            warnings.simplefilter("error")
+            ConfigManager()
+        assert 'version: "2.0.0"' not in path.read_text()
+    finally:
+        folder.chmod(0o755)
+
+
+def test_bare_at_with_spaces_is_not_an_attribute_search(tmp_path):
+    tree = _two_children(tmp_path)
+    assert tree.search_ready("@  ")
+    tree.filter_tree("@  ")
+    assert not tree.attrs_ready
+
+
+def test_hard_link_back_to_the_root_is_not_indexed(tmp_path):
+    path = str(tmp_path / "h.h5")
+    with h5py.File(path, "w") as hdf:
+        hdf.create_group("links")["root"] = hdf["/"]
+    tree = Tree(path)
+    with h5py.File(path, "r") as hdf:
+        assert [name for name, _ in tree._walk(hdf)] == ["links"]
+
+
+def test_closed_stdin_gets_a_one_line_error(temp_h5_file):
+    from h5forest.h5_forest import main
+
+    with (
+        patch("sys.argv", ["h5forest", temp_h5_file]),
+        patch("sys.stdin", None),
+        pytest.raises(SystemExit) as exit_info,
+    ):
+        main()
+    assert exit_info.value.code == 1
+
+
+def test_other_path_errors_are_named(tmp_path):
+    from h5forest.h5_forest import file_problem
+
+    (tmp_path / "f.h5").write_bytes(b"")
+    assert "not a directory" in file_problem(str(tmp_path / "f.h5" / "x"))
+
+
+@patch("h5forest.node.ProgressBar", MagicMock())
+def test_chunked_mean_has_no_rounding_noise(tmp_path):
+    path = str(tmp_path / "m.h5")
+    with h5py.File(path, "w") as hdf:
+        hdf.create_dataset("a", data=np.arange(20.0), chunks=(3,))
+        hdf.create_dataset("b", data=np.arange(14) % 2 == 0, chunks=(7,))
+    root = _root(path)
+    assert _child(root, "a").get_summary(use_chunks=True)["mean"] == 9.5
+    assert _child(root, "b").get_summary(use_chunks=True)["mean"] == 0.5
+
+
+def test_unreadable_attribute_message_has_no_quotes():
+    from h5forest.node import _error_text
+
+    assert _error_text(KeyError("Conversion failed")) == "Conversion failed"
+    assert _error_text(OSError("x")) == "x"
+
+
+def test_crowded_short_terminal_still_fits(temp_h5_file):
+    seen = []
+
+    def start(app):
+        app.flag_values_visible = True
+        app.flag_expanded_attrs = True
+        app.scatter_plotter.plot_params["x"] = 1
+        app.histogram_plotter.plot_params["data"] = 1
+        app.bottom_panel_height = 20
+        app.print("\n".join(f"line {i}" for i in range(9)))
+
+        def check():
+            seen.append(app.layout.container.preferred_height(80, 24).min)
+            app.app.exit()
+
+        _later(app, 0.3, check)
+
+    size = patch("h5forest.h5_forest.get_window_size", return_value=(24, 80))
+    with size, patch("h5forest.utils.get_window_size", return_value=(24, 80)):
+        _run(temp_h5_file, start)
+    assert seen[0] <= 24
+
+
+def test_quitting_ignores_a_failed_plot_worker():
+    from h5forest import progress
+    from h5forest.plotting import PlotThread
+
+    gate = threading.Event()
+
+    def fail():
+        gate.wait(5)
+        raise ValueError("bad")
+
+    progress.start_worker(fail, PlotThread)
+    gate.set()
+    progress.stop_workers()
+    assert progress._workers == []

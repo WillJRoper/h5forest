@@ -10,6 +10,7 @@ Example usage:
     print(tree.get_tree_text())
 """
 
+import contextlib
 import itertools
 import math
 import threading
@@ -154,6 +155,9 @@ class Tree:
         self.attr_values = {}
         self.attr_thread = None
         self.attrs_ready = False
+        # The attribute index failed to open the file: rebuilt on the next
+        # search (see get_all_paths)
+        self.attrs_open_failed = False
         self.on_attr_index_ready = None
         # Set when the app quits so background indexing stops promptly
         self.stop_indexing = False
@@ -389,6 +393,13 @@ class Tree:
 
     def get_all_paths(self):
         """Collect all the paths in the HDF5 file (lazy initialization)."""
+        # A search after the attribute index could not open the file
+        # tries that again too
+        if self.attrs_open_failed:
+            self.attrs_open_failed = False
+            self.attr_thread = None
+            self.attrs_ready = False
+
         # Only start the collection once
         if self.paths_initialized:
             return
@@ -438,7 +449,10 @@ class Tree:
         ``_index_failed`` and the rest is still walked. Stops early once
         ``stop_indexing`` is set.
         """
+        # The root too: a hard link back to it is not another object
         seen = set()
+        with contextlib.suppress(Exception):
+            seen.add(hash(h5py.h5o.open(hdf.id, b"/")))
         stack = [("", hdf)]
         while stack and not self.stop_indexing:
             path, group = stack.pop()
@@ -529,8 +543,11 @@ class Tree:
                             # A damaged attribute list: index the rest
                             self._index_failed(e)
             except Exception as e:
-                # The file could not be opened (e.g. locked by a writer)
-                self._index_failed(e)
+                # The file could not be opened (e.g. locked by a writer):
+                # report it (each time) and try again on the next search
+                self.index_error = f"cannot open the file: {e}"
+                self.index_error_reported = False
+                self.attrs_open_failed = True
             finally:
                 with self.all_node_paths_lock:
                     self.attr_names, self.attr_values = names, values
@@ -543,7 +560,7 @@ class Tree:
 
     def search_ready(self, query):
         """Return whether the index ``query`` needs has been built."""
-        if not query.strip("/ ") or query == "@":
+        if not query.strip("/ ") or query.rstrip() == "@":
             return True
         if query.startswith("@"):
             return self.attrs_ready
@@ -570,7 +587,7 @@ class Tree:
             query = " ".join(term.lstrip("/") for term in query.split())
 
         # If query is empty (or a bare "@"), restore original tree
-        if not query or query == "@":
+        if not query or query.rstrip() == "@":
             if self.original_tree_text is not None:
                 self.restore_tree()
             return self.tree_text

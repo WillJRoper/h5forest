@@ -182,13 +182,20 @@ class ConfigManager:
         target = self._config_path.resolve()
         if target.exists() and not os.access(target, os.W_OK):
             return
-        f = tempfile.NamedTemporaryFile(
-            "w",
-            encoding="utf-8",
-            dir=target.parent,
-            suffix=".tmp",
-            delete=False,
-        )
+        try:
+            f = tempfile.NamedTemporaryFile(
+                "w",
+                encoding="utf-8",
+                dir=target.parent,
+                suffix=".tmp",
+                delete=False,
+            )
+        except PermissionError:
+            # A read-only directory holding a writable file (e.g. a
+            # dotfiles setup): write it in place, as before
+            with target.open("w", encoding="utf-8") as f:
+                self._yaml.dump(doc, f)
+            return
         tmp = f.name
         try:
             with f:

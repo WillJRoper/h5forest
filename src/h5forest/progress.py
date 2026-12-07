@@ -26,6 +26,7 @@ class Cancelled(Exception):
 
 # Background reads (summaries, plots), joined when the app quits
 _workers = []
+_workers_lock = threading.Lock()
 
 
 def start_worker(target=None, thread_class=threading.Thread, thread=None):
@@ -36,11 +37,15 @@ def start_worker(target=None, thread_class=threading.Thread, thread=None):
     Returns:
         threading.Thread: The started thread.
     """
-    _workers[:] = [t for t in _workers if t.is_alive()]
     if thread is None:
         thread = thread_class(target=target, daemon=True)
-    _workers.append(thread)
-    thread.start()
+    # Workers also start workers (a plot starts its range reads)
+    with _workers_lock:
+        _workers[:] = [t for t in _workers if t.is_alive()]
+        _workers.append(thread)
+        # Started inside the lock: a thread not yet started is not alive,
+        # and another call would drop it from the list
+        thread.start()
     return thread
 
 
@@ -51,13 +56,19 @@ def stop_workers():
     deadlocks HDF5's clean up; a whole (unchunked) read has to finish.
     """
     CANCEL.set()
-    for thread in list(_workers):
-        try:
-            thread.join()
-        except Exception:
-            # A PlotThread passes its failure on; nobody to tell now
-            pass
-    _workers.clear()
+    # A worker may start another while we wait (a plot's range read)
+    while True:
+        with _workers_lock:
+            pending = [t for t in _workers if t.is_alive()]
+            if not pending:
+                _workers.clear()
+                break
+        for thread in pending:
+            try:
+                thread.join()
+            except Exception:
+                # A PlotThread passes its failure on; nobody to tell now
+                pass
     CANCEL.clear()
 
 

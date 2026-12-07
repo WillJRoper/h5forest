@@ -392,15 +392,44 @@ class Plotter:
             # Range reads wait until a plot is asked for (and a large read
             # confirmed): selecting a 10 GB dataset should not read it
             start_worker(thread=thread)
+        failed = True
         try:
             thread.join()
+            failed = False
         finally:
             # Do this even when join re-raises. Otherwise every later plot
             # would keep joining the same failed worker and could never retry.
+            # A failed range read is replaced by a fresh one, so the next
+            # plot reads it again (e.g. after a file lock was released).
             # A newer thread stored meanwhile (a reselection) is kept: it
             # only publishes its result while it is the stored one
             if getattr(self, name) is thread:
-                setattr(self, name, None)
+                retry = getattr(thread, "retry", None)
+                if failed and retry is not None:
+                    retry()
+                else:
+                    setattr(self, name, None)
+
+    def _range_thread(self, name, node, select, publish):
+        """Store (unstarted) a thread reading the data range of a selection.
+
+        It calls ``publish(vmin, vmax)`` while it is still the one stored
+        in attribute ``name``, and is started when the plot needs the
+        range (see _join_thread): selecting a 10 GB dataset should not read
+        it.
+        """
+
+        def run_in_thread():
+            """Compute the data range in the background."""
+            vmin, vmax = node.get_min_max(select=select)
+            # A worker replaced by a newer selection keeps its result (and
+            # any error) to itself: nobody joins it
+            if getattr(self, name) is thread:
+                publish(vmin, vmax)
+
+        thread = PlotThread(target=run_in_thread, daemon=True)
+        thread.retry = lambda: self._range_thread(name, node, select, publish)
+        setattr(self, name, thread)
 
     @staticmethod
     def _without_none(options):
@@ -545,7 +574,12 @@ class Plotter:
             # Leave the mode the save started from. A save finishing in the
             # background may find the user elsewhere (searching, over the
             # help page or plot view...): the prompt gives focus back there
-            if (app._flag_plotting_mode or app._flag_hist_mode) and not (
+            in_mode = (
+                app._flag_hist_mode
+                if isinstance(self, HistogramPlotter)
+                else app._flag_plotting_mode
+            )
+            if in_mode and not (
                 app.flag_help_visible or app.flag_plot_view_visible
             ):
                 app.default_focus()
@@ -796,8 +830,8 @@ class ScatterPlotter(Plotter):
         """
         Set the dataset (or a column/field of one) for one axis.
 
-        This sets the plot parameter, updates the plotting text and starts
-        computing the axis' data range in the background.
+        This sets the plot parameter, updates the plotting text and prepares
+        to read the axis' data range when a plot needs it.
 
         Args:
             axis (str):
@@ -841,19 +875,11 @@ class ScatterPlotter(Plotter):
         setattr(self, f"{axis}_min", None)
         setattr(self, f"{axis}_max", None)
 
-        def run_in_thread():
-            """Compute the axis data range in the background."""
-            vmin, vmax = node.get_min_max(select=select)
-            # A worker replaced by a newer selection keeps its result (and
-            # any error) to itself: nobody joins it
-            if getattr(self, f"assign{axis}_thread") is thread:
-                setattr(self, f"{axis}_min", vmin)
-                setattr(self, f"{axis}_max", vmax)
+        def publish(vmin, vmax):
+            setattr(self, f"{axis}_min", vmin)
+            setattr(self, f"{axis}_max", vmax)
 
-        # Set before it starts: the worker checks it is still the current one
-        thread = PlotThread(target=run_in_thread, daemon=True)
-        # Started when the plot needs the range (see _join_thread)
-        setattr(self, f"assign{axis}_thread", thread)
+        self._range_thread(f"assign{axis}_thread", node, select, publish)
 
         return self.plot_text
 
@@ -1360,18 +1386,10 @@ class HistogramPlotter(Plotter):
         self.x_min = None
         self.x_max = None
 
-        def run_in_thread():
-            """Compute the data range in the background."""
-            vmin, vmax = node.get_min_max(select=select)
-            # A worker replaced by a newer selection keeps its result (and
-            # any error) to itself: nobody joins it
-            if self.assign_data_thread is thread:
-                self.x_min, self.x_max = vmin, vmax
+        def publish(vmin, vmax):
+            self.x_min, self.x_max = vmin, vmax
 
-        # Started (in a worker) when the histogram needs the range (see
-        # _join_thread)
-        thread = PlotThread(target=run_in_thread, daemon=True)
-        self.assign_data_thread = thread
+        self._range_thread("assign_data_thread", node, select, publish)
 
         return self.plot_text
 
@@ -1573,6 +1591,14 @@ class HistogramPlotter(Plotter):
         """
         from h5forest.h5_forest import H5Forest
 
+        # Data reselected while we waited makes this plot stale: say nothing
+        generation = self.generation
+
+        def refuse(message):
+            """Report why the plot cannot be made (unless it is stale)."""
+            if generation == self.generation:
+                H5Forest().print(message)
+
         # Don't move on until the histogram is computed
         if self.compute_hist_thread is None:
             raise RuntimeError("histogram has not been computed")
@@ -1583,7 +1609,7 @@ class HistogramPlotter(Plotter):
         # Check that histogram was computed successfully
         # If None after joining thread, it means compute_hist failed
         if self.hist is None:
-            H5Forest().print(
+            refuse(
                 "Cannot plot histogram: histogram computation failed. "
                 "See error above for details."
             )
@@ -1594,7 +1620,7 @@ class HistogramPlotter(Plotter):
         # to stop when every bin is empty because then there is no finite value
         # that Matplotlib can display.
         if y_scale == "log" and not np.any(self.hist > 0):
-            H5Forest().print(
+            refuse(
                 "Cannot use log scale on y-axis: histogram contains no "
                 "positive counts"
             )

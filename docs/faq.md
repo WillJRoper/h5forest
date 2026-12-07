@@ -129,7 +129,8 @@ h5dump -H /path/to/your/file.h5
 - **"Cannot read dataset: it needs an HDF5 compression filter":** Install
   the `hdf5plugin` extra (see [Installation](installation.md))
 - **Memory limitations:** Very large datasets might exceed available
-  memory; for chunked datasets, choose to process them chunk by chunk
+  memory; for chunked datasets, choose to process them chunk by chunk.
+  Large unchunked datasets are read whole, so `h5forest` asks first
 
 ## Visualization
 
