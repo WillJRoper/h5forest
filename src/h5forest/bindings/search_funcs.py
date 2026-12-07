@@ -72,6 +72,7 @@ def search_leader_mode(event):
             query = app.search_content.text
             if query:  # Only update if there's a query
                 filtered_text = app.tree.filter_tree(query)
+                watch_attr_index(app)
                 app.tree_buffer.set_document(
                     Document(
                         filtered_text,
@@ -168,7 +169,14 @@ def accept_search_results(event):
     # so treat it as a cancel instead
     if not app.tree.nodes_by_row:
         exit_search_mode(event)
-        app.print("No matches found, search cancelled")
+        if app.tree.index_error is not None:
+            # Nothing found may just mean the index could not be built
+            app.print(
+                f"Search cancelled: search index incomplete: "
+                f"{app.tree.index_error}"
+            )
+        else:
+            app.print("No matches found, search cancelled")
         return
 
     # Return to normal mode BEFORE clearing buffer
@@ -199,6 +207,32 @@ def report_index_error(app):
     if tree.index_error is not None and not tree.index_error_reported:
         tree.index_error_reported = True
         app.print(f"Search index incomplete: {tree.index_error}")
+
+
+def watch_attr_index(app):
+    """Show a wait indicator while an "@" query waits for the attribute
+    index (built only after the path index, so it has its own)."""
+    thread = app.tree.attr_thread
+    if (
+        thread is None
+        or not thread.is_alive()
+        or getattr(app, "_attr_index_watched", None) is thread
+    ):
+        return
+    app._attr_index_watched = thread
+    indicator = WaitIndicator(
+        app,
+        "Indexing attributes...",
+        active=lambda: app._flag_search_mode,
+    )
+
+    def wait():
+        """Spin until the attribute index is built."""
+        indicator.start()
+        thread.join()
+        indicator.stop()
+
+    threading.Thread(target=wait, daemon=True).start()
 
 
 def finish_pending_accept(app):

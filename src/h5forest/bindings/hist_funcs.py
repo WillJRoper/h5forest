@@ -91,7 +91,11 @@ def _plot_hist(save):
         action = plotter.plot_and_save if save else plotter.plot_and_show
         action(app.hist_content.text, use_chunks=use_chunks)
 
-    prompt_for_chunking_preference(app, [plotter.plot_params["data"][0]], run)
+    # The weights are read too
+    nodes = [plotter.plot_params["data"][0]]
+    if plotter.plot_params.get("weights") is not None:
+        nodes.append(plotter.plot_params["weights"][0])
+    prompt_for_chunking_preference(app, nodes, run)
 
 
 @error_handler

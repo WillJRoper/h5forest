@@ -51,7 +51,7 @@ Goto Mode stays open after each jump, so you can make several in a row (for exam
 **Jump to Parent** (**`p`**)
 
 - Moves cursor to the parent group of the current item
-- For items at the root level, stays at current position
+- On the root itself, stays at current position (top-level items move to the root)
 - Maintains tree expansion state
 - Useful for moving up the hierarchy quickly
 

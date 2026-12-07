@@ -2589,9 +2589,22 @@ class TestTerminalScatter:
 
         linear = plotext.uncolorize(self._kept().render(70, 20))
         logged = plotext.uncolorize(self._kept("log", "log").render(70, 20))
-        # Decades up the y-axis, logarithmic steps along the x-axis
-        assert "1000┤" not in linear and " 1000┤" in logged
-        assert "46.4" not in linear and "46.4" in logged
+        # Decades up the y-axis, labelled in the original units
+        assert "1e+03┤" not in linear and "1e+03┤" in logged
+        assert " 100┤" in logged and " 10┤" in logged
+
+    def test_render_log_scale_of_constant_small_data(self):
+        """plotext's own log axes failed on e.g. a single 0.5 (it padded
+        the range below zero: "math domain error")."""
+        import plotext
+
+        plotter = ScatterPlotter()
+        plotter._keep(
+            self.TEXT.format("log", "log"),
+            [(np.array([0.5]), np.array([0.5, 0.5000001])[:1])],
+        )
+        text = plotext.uncolorize(plotter.render(60, 12))
+        assert "error" not in text and "0.5" in text
 
     def test_render_skips_infinite_points(self):
         """Infinite values are left out rather than breaking the render."""
@@ -2620,12 +2633,23 @@ class TestTerminalScatter:
         fig.clear()
         fig.plot_size(*size)
         fig.theme("colorless")
-        fig.ruler("x").scale(scales[0])
-        fig.ruler("y").scale(scales[1])
         fig.label("Mass", "x")
         fig.label("SFR", "y")
         fig.title("/sfr vs /mass")
-        fig.draw(fig.signal(x, y, marker="braille"))
+        # Log axes as log10 values on linear axes, labelled by decade
+        from h5forest.plotting import _log_ticks
+
+        ticks = {}
+        values = {"x": np.asarray(x, float), "y": np.asarray(y, float)}
+        for axis, scale in zip("xy", scales):
+            if scale == "log":
+                values[axis] = np.log10(values[axis])
+                ticks[axis] = _log_ticks(
+                    values[axis].min(), values[axis].max()
+                )
+        fig.draw(fig.signal(values["x"], values["y"], marker="braille"))
+        for axis, (positions, labels) in ticks.items():
+            fig.ruler(axis).ticks(positions, labels)
         return plotext.uncolorize(str(fig.build()))
 
     @pytest.mark.parametrize(

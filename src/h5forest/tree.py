@@ -399,6 +399,8 @@ class Tree:
             self.attrs_open_failed = False
             self.attr_thread = None
             self.attrs_ready = False
+        if self.index_error and self.index_error.startswith("cannot open"):
+            self.index_error = None  # retrying after the file failed to open
 
         # Only start the collection once
         if self.paths_initialized:
@@ -406,8 +408,6 @@ class Tree:
 
         self.paths_initialized = True
         self.index_building = True
-        if self.index_error and self.index_error.startswith("cannot open"):
-            self.index_error = None  # retrying after the file failed to open
 
         def run_in_thread():
             """Walk the file in the background to build the search index."""
@@ -558,8 +558,16 @@ class Tree:
         self.attr_thread = threading.Thread(target=run_in_thread, daemon=True)
         self.attr_thread.start()
 
+    @staticmethod
+    def _normalise_query(query):
+        """Drop leading "/" from a path query's terms (a pasted path)."""
+        if query.startswith("@"):
+            return query
+        return " ".join(term.lstrip("/") for term in query.split())
+
     def search_ready(self, query):
         """Return whether the index ``query`` needs has been built."""
+        query = self._normalise_query(query)
         if not query.strip("/ ") or query.rstrip() == "@":
             return True
         if query.startswith("@"):
@@ -583,8 +591,7 @@ class Tree:
                 The filtered tree text, or empty string if no query.
         """
         # Paths are shown with a leading "/" but indexed without one
-        if not query.startswith("@"):
-            query = " ".join(term.lstrip("/") for term in query.split())
+        query = self._normalise_query(query)
 
         # If query is empty (or a bare "@"), restore original tree
         if not query or query.rstrip() == "@":

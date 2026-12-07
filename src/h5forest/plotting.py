@@ -43,7 +43,10 @@ NON_INTERACTIVE_BACKENDS = {
 
 def _parse_bins(text, limit, what):
     """Return ``text`` as a bin count in [1, limit], or raise ValueError."""
-    if not text.isdecimal() or not 1 <= int(text) <= limit:
+    if (
+        not (text.isascii() and text.isdecimal())
+        or not 1 <= int(text) <= limit
+    ):
         raise ValueError(
             f"Invalid {what} '{text}': expected an integer from 1 to {limit}"
         )
@@ -66,7 +69,9 @@ def _bin_edges(vmin, vmax, nbins, scale):
         edges = np.logspace(np.log10(vmin), np.log10(vmax), nbins + 1)
         # The end edges can round just inside the data, dropping its extremes
         edges[0], edges[-1] = vmin, vmax
-        return edges
+        # Over a very narrow range (e.g. timestamps near 1.7e18) rounding
+        # can make neighbouring edges go backwards, which NumPy refuses
+        return np.maximum.accumulate(edges)
     if vmin == vmax:
         # Relative to the value: +-0.5 is lost in rounding beyond 2**53
         pad = max(0.5, abs(vmin) * 1e-6)
@@ -157,7 +162,8 @@ def _log_ticks(lo, hi, offset=0):
     """
     ticks = np.arange(np.ceil(lo), np.floor(hi) + 1)
     if ticks.size < 2:
-        ticks = np.linspace(lo, hi, 3)
+        # One tick for constant data, not three on top of each other
+        ticks = np.linspace(lo, hi, 3) if hi > lo else np.array([lo])
     return list(ticks - offset), [f"{10**t:.3g}" for t in ticks]
 
 
@@ -925,12 +931,36 @@ class ScatterPlotter(Plotter):
         rows = [row.split(": ")[1].strip() for row in text.split("\n")[:6]]
         x_key, y_key, x_label, y_label, x_scale, y_scale = rows
         fig = _terminal_figure(width, height)
-        fig.ruler("x").scale(x_scale)
-        fig.ruler("y").scale(y_scale)
+        # Log scales are drawn as log10 values on linear axes (see
+        # _log_axes): plotext's own log axes fail on a narrow range
         fig.label(x_label, "x")
         fig.label(y_label, "y")
         fig.title(f"{y_key} vs {x_key}{suffix}")
         return fig, x_scale, y_scale
+
+    @staticmethod
+    def _log_axes(fig, x, y, x_scale, y_scale):
+        """Return ``x`` and ``y`` as log10 values where their axis is log,
+        and a function labelling those axes in the original units.
+
+        plotext's log axes pad a narrow range (e.g. constant 0.5) to below
+        zero and then fail ("math domain error").
+        """
+        ticks = {}
+        values = {"x": x, "y": y}
+        for axis, scale in (("x", x_scale), ("y", y_scale)):
+            if scale == "log":
+                values[axis] = np.log10(np.asarray(values[axis], float))
+                ticks[axis] = _log_ticks(
+                    values[axis].min(), values[axis].max()
+                )
+
+        def label():
+            """Set the ticks (after drawing, which resets them)."""
+            for axis, (positions, labels) in ticks.items():
+                fig.ruler(axis).ticks(positions, labels)
+
+        return values["x"], values["y"], label
 
     def render(self, width, height):
         """Return the kept scatter plot as ANSI text of the given size.
@@ -950,16 +980,19 @@ class ScatterPlotter(Plotter):
 
         _, x, y = self.terminal_plot
         fig, x_scale, y_scale = self._terminal_axes(width, height)
+        x, y, label = self._log_axes(fig, x, y, x_scale, y_scale)
 
         # plotext takes ~10s per million points, so it only gets one point
         # per braille dot it would light. The extreme points alone fix the
         # limits, ticks and so the canvas size: build once to learn it
         if self._fractions is None:
-            fx, fy = _fraction(x, x_scale), _fraction(y, y_scale, flip=True)
+            fx = _fraction(x, "linear")
+            fy = _fraction(y, "linear", flip=True)
             ends = [fx.argmin(), fx.argmax(), fy.argmin(), fy.argmax()]
             self._fractions = (fx, fy, ends)
         fx, fy, ends = self._fractions
         fig.draw(fig.signal(x[ends], y[ends], marker="braille"))
+        label()  # the tick labels' width sizes the canvas too
         fig.build()
         cols, lines = fig._parts.canvas.size()
         dots = _dots(fx, cols, 2) * 4 * lines + _dots(fy, lines, 4)
@@ -967,6 +1000,7 @@ class ScatterPlotter(Plotter):
         point[dots] = np.arange(dots.size)  # any point in a dot will do
         point = point[point >= 0]
         fig.draw(fig.signal(x[point], y[point], marker="braille"))
+        label()
         self._rendered = ((width, height), str(fig.build()))
         return self._rendered[1]
 
@@ -982,10 +1016,15 @@ class ScatterPlotter(Plotter):
         fig, x_scale, y_scale = self._terminal_axes(
             width, height, " (density)"
         )
+        # The bins are even in (log) axis units: work in those
+        x_edges, y_edges, label = self._log_axes(
+            fig, x_edges, y_edges, x_scale, y_scale
+        )
 
         # Invisible points at the outer edges fix the limits to the map,
         # and so the canvas size: build once to learn it
         fig.draw(fig.signal(x_edges[[0, -1]], y_edges[[0, -1]], marker=" "))
+        label()  # the tick labels' width sizes the canvas too
         fig.build()
         cols, lines = fig._parts.canvas.size()
 
@@ -1002,20 +1041,16 @@ class ScatterPlotter(Plotter):
             np.minimum((fy * ny).astype(int), ny - 1)[None, :],
         ]
 
-        def place(fraction, edges, scale):
-            """Map axis fractions back to data values."""
-            if scale == "log":
-                lo, hi = np.log10(edges[[0, -1]])
-                return 10 ** (lo + fraction * (hi - lo))
+        def place(fraction, edges):
+            """Map axis fractions back to (log10) data values."""
             return edges[0] + fraction * (edges[-1] - edges[0])
 
         x, y = np.meshgrid(
-            place(fx, x_edges, x_scale),
-            place(fy, y_edges, y_scale),
-            indexing="ij",
+            place(fx, x_edges), place(fy, y_edges), indexing="ij"
         )
         filled = cell > 0
         if not filled.any():  # every filled bin fell between cell centres
+            label()
             return str(fig.build())
         x, y, value = x[filled], y[filled], cell[filled]
         if self.density_config["log_color"]:
@@ -1028,6 +1063,7 @@ class ScatterPlotter(Plotter):
             at = level == i
             if at.any():
                 fig.draw(fig.signal(x[at], y[at], marker=char))
+        label()
         return str(fig.build())
 
     def reset(self):

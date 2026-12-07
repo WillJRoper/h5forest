@@ -2086,3 +2086,282 @@ def test_quitting_ignores_a_failed_plot_worker():
     gate.set()
     progress.stop_workers()
     assert progress._workers == []
+
+
+# --- Round 9 ---------------------------------------------------------------
+
+needs_fifo = pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="FIFOs")
+
+
+class TestWhereHdf5LooksForLinkedFiles:
+    @needs_fifo
+    def test_absolute_link_falls_back_to_the_bare_name(self, tmp_path):
+        os.mkfifo(tmp_path / "pipe.h5")
+        path = str(tmp_path / "main.h5")
+        with h5py.File(path, "w") as hdf:
+            hdf["link"] = h5py.ExternalLink("/no/such/dir/pipe.h5", "/x")
+        assert _child(_root(path), "link").kind == "Broken link"
+
+    @needs_fifo
+    def test_the_holding_file_directory_comes_first(
+        self, tmp_path, monkeypatch
+    ):
+        (tmp_path / "sub").mkdir()
+        os.mkfifo(tmp_path / "sub" / "x.h5")
+        with h5py.File(tmp_path / "x.h5", "w") as hdf:
+            hdf.create_group("x")
+        path = str(tmp_path / "sub" / "main.h5")
+        with h5py.File(path, "w") as hdf:
+            hdf["rel"] = h5py.ExternalLink("x.h5", "/x")
+        monkeypatch.chdir(tmp_path)
+        assert _child(_root(path), "rel").kind == "Broken link"
+
+    @needs_fifo
+    def test_the_prefix_variable_is_searched(self, tmp_path, monkeypatch):
+        (tmp_path / "pre").mkdir()
+        os.mkfifo(tmp_path / "pre" / "y.h5")
+        path = str(tmp_path / "main.h5")
+        with h5py.File(path, "w") as hdf:
+            hdf["p"] = h5py.ExternalLink("y.h5", "/x")
+        monkeypatch.setenv("HDF5_EXT_PREFIX", str(tmp_path / "pre"))
+        assert _child(_root(path), "p").kind == "Broken link"
+
+    def test_an_unopenable_file_is_skipped_like_hdf5(self, tmp_path):
+        from h5forest.node import _leads_to_special_file
+
+        (tmp_path / "bad.h5").write_bytes(b"not hdf5")
+        path = str(tmp_path / "main.h5")
+        with h5py.File(path, "w") as hdf:
+            hdf["b"] = h5py.ExternalLink("bad.h5", "/x")
+        with h5py.File(path, "r") as hdf:
+            assert not _leads_to_special_file(hdf, "b")
+
+
+@needs_fifo
+def test_data_stored_in_a_fifo_is_refused(tmp_path):
+    from h5forest.bindings.utils import refuse_non_values
+
+    os.mkfifo(tmp_path / "raw.bin")
+    with h5py.File(tmp_path / "src.h5", "w") as hdf:
+        hdf["d"] = np.arange(4.0)
+    path = str(tmp_path / "f.h5")
+    with h5py.File(path, "w") as hdf:
+        hdf.create_dataset(
+            "ext", (10,), "f8", external=[(str(tmp_path / "raw.bin"), 0, 80)]
+        )
+        layout = h5py.VirtualLayout(shape=(4,), dtype="f8")
+        layout[:] = h5py.VirtualSource(str(tmp_path / "src.h5"), "d", (4,))
+        hdf.create_virtual_dataset("vds", layout)
+        hdf["ok"] = np.arange(3.0)
+    os.remove(tmp_path / "src.h5")
+    os.mkfifo(tmp_path / "src.h5")
+    root = _root(path)
+    app = MagicMock()
+    for name in ("ext", "vds"):
+        assert refuse_non_values(app, _child(root, name))
+    assert "not a regular file" in app.print.call_args[0][0]
+    assert not _child(root, "ok").in_special_file
+
+
+def test_long_double_from_another_platform_is_unsupported(tmp_path):
+    path = str(tmp_path / "ld.h5")
+    tid = h5py.h5t.IEEE_F64LE.copy()
+    tid.set_size(16)
+    tid.set_precision(80)
+    tid.set_fields(79, 64, 15, 0, 64)
+    with h5py.File(path, "w") as hdf:
+        h5py.h5d.create(hdf.id, b"ld", tid, h5py.h5s.create_simple((3,)))
+    with patch("h5py.Dataset.dtype", property(lambda self: _raise())):
+        node = _child(_root(path), "ld")
+    assert node.kind == "Dataset"
+    assert node.datatype == "unsupported HDF5 type"
+
+
+def _raise():
+    raise ValueError("Insufficient precision in available types")
+
+
+@patch("h5forest.node.ProgressBar", MagicMock())
+def test_summary_mean_is_exact_and_bounded(tmp_path):
+    path = str(tmp_path / "m.h5")
+    big = np.full(200, np.nan)
+    big[0], big[100:] = -1.7e308, 1.7e308
+    with h5py.File(path, "w") as hdf:
+        hdf["m"] = [1.0, 26.0]
+        hdf.create_dataset("big", data=big, chunks=(100,))
+    root = _root(path)
+    assert _child(root, "m").get_summary()["mean"] == 13.5
+    mean = _child(root, "big").get_summary(use_chunks=True)["mean"]
+    assert np.isfinite(mean) and mean > 1.6e308
+
+
+def test_one_compound_row_is_clipped_not_crashed():
+    from h5forest.node import _clip_strings
+
+    rows = np.array(
+        [(1, "hi")], dtype=[("a", "i4"), ("s", h5py.string_dtype())]
+    )
+    assert str(_clip_strings(rows[0])) == "(1, 'hi')"
+
+
+def test_unchunked_data_is_confirmed_after_choosing_chunks():
+    from h5forest.dataset_prompts import prompt_for_chunking_preference
+    from tests.unit.test_dataset_prompts import FakeApp, make_node
+
+    app, cb = FakeApp(), MagicMock()
+    nodes = [make_node(chunked=True), make_node(chunked=False)]
+    prompt_for_chunking_preference(app, nodes, cb)
+    app.answer("y")
+    assert "Proceed with load?" in app.prompts[0][0]
+    cb.assert_not_called()
+    app.answer("y")
+    cb.assert_called_once_with(use_chunks=True)
+
+
+def test_log_bin_edges_over_a_narrow_range_increase():
+    from h5forest.plotting import _bin_edges
+
+    data = 1.7e18 + np.arange(0, 10000, 100)
+    edges = _bin_edges(data.min(), data.max(), 50, "log")
+    assert np.all(np.diff(edges) >= 0)
+    np.histogram(data, edges)
+
+
+def test_bins_need_ascii_digits():
+    from h5forest.plotting import _parse_bins
+
+    with pytest.raises(ValueError):
+        _parse_bins("١٢", 100, "nbins")
+
+
+@pytest.mark.usefixtures("fresh_config")
+def test_yaml_11_directive_does_not_break_the_defaults(tmp_path):
+    from h5forest.config import ConfigManager
+
+    (tmp_path / ".h5forest").mkdir()
+    path = tmp_path / ".h5forest" / "config.yaml"
+    path.write_text("%YAML 1.1\n---\nconfiguration:\n  vim_mode: false\n")
+    with patch("h5forest.config.Path.home", return_value=tmp_path):
+        config = ConfigManager()
+    assert config.get("keymaps.normal_mode.next_match") == "n"
+    assert config.get("keymaps.plot_mode.select_y") == "y"
+    assert "%YAML" not in path.read_text()
+
+
+@pytest.mark.usefixtures("fresh_config")
+def test_missing_home_is_not_created(tmp_path):
+    from h5forest.config import ConfigManager
+
+    home = tmp_path / "nohome"
+    with (
+        patch("h5forest.config.Path.home", return_value=home),
+        warnings.catch_warnings(),
+    ):
+        warnings.simplefilter("ignore")
+        ConfigManager()
+    assert not home.exists()
+
+
+def test_attribute_index_has_its_own_indicator():
+    from h5forest.bindings.search_funcs import watch_attr_index
+
+    gate = threading.Event()
+    thread = threading.Thread(target=gate.wait)
+    thread.start()
+    app = MagicMock(_attr_index_watched=None)
+    app.tree.attr_thread = thread
+    with patch("h5forest.bindings.search_funcs.WaitIndicator") as indicator:
+        watch_attr_index(app)
+        watch_attr_index(app)
+        gate.set()
+        thread.join()
+    assert indicator.call_count == 1
+
+
+def test_failed_index_is_named_when_a_search_finds_nothing():
+    from h5forest.bindings.search_funcs import accept_search_results
+
+    with (
+        patch("h5forest.h5_forest.H5Forest") as forest,
+        patch("h5forest.bindings.search_funcs.exit_search_mode"),
+    ):
+        app = forest.return_value
+        app.search_timer = None
+        app.tree.search_ready.return_value = True
+        app.tree.nodes_by_row = []
+        app.tree.index_error = "cannot open the file: locked"
+        accept_search_results(MagicMock())
+    assert "locked" in app.print.call_args[0][0]
+
+
+def test_slash_before_at_waits_for_the_attribute_index(tmp_path):
+    tree = _two_children(tmp_path)
+    assert not tree.search_ready("/@redshift")
+
+
+def test_cannot_open_error_is_cleared_on_any_retry(tmp_path):
+    tree = _two_children(tmp_path)
+    tree.index_error = "cannot open the file: locked"
+    tree.get_all_paths()
+    assert tree.index_error is None
+
+
+def test_a_squeezed_out_pane_is_not_focused():
+    from h5forest.bindings import window_funcs
+
+    with patch("h5forest.h5_forest.H5Forest") as forest:
+        app = forest.return_value
+        app.flag_values_visible = True
+        app.values_frame.filter.return_value = True
+        app.app.layout.visible_windows = [app.tree_content.window]
+        window_funcs.focus_pane(2)
+    app.shift_focus.assert_not_called()
+    assert "too small" in app.print.call_args[0][0]
+
+
+def test_file_path_is_made_absolute_at_start(temp_h5_file, monkeypatch):
+    from h5forest.h5_forest import main
+
+    monkeypatch.chdir(os.path.dirname(temp_h5_file))
+    with (
+        patch("sys.argv", ["h5forest", os.path.basename(temp_h5_file)]),
+        patch("sys.stdin.isatty", return_value=True),
+        patch("sys.stdout.isatty", return_value=True),
+        patch("h5forest.h5_forest.H5Forest") as forest,
+    ):
+        main()
+    assert os.path.isabs(forest.call_args[0][0])
+
+
+def test_exact_field_name_wins():
+    from h5forest.bindings.utils import prompt_select
+
+    node = MagicMock(path="/c", dtype=np.dtype([("a", "f8"), (" a", "f8")]))
+    app, done = MagicMock(user_input=" a"), MagicMock()
+    prompt_select(app, node, done)
+    app.input.call_args[0][1]()
+    done.assert_called_once_with(" a")
+
+
+def test_histogram_weights_count_towards_the_large_read_size():
+    from h5forest.bindings import hist_funcs
+
+    app = MagicMock()
+    plotter = app.histogram_plotter
+    plotter.busy = False
+    data, weights = MagicMock(), MagicMock()
+    plotter.plot_params = {"data": (data, None), "weights": (weights, None)}
+    with (
+        patch.object(hist_funcs, "_app", return_value=app),
+        patch.object(hist_funcs, "prompt_for_chunking_preference") as ask,
+    ):
+        hist_funcs._plot_hist(save=False)
+    assert ask.call_args[0][1] == [data, weights]
+
+
+def test_unreadable_storage_layout_is_not_a_special_file():
+    from h5forest.node import _storage_in_special_file
+
+    dataset = MagicMock()
+    dataset.id.get_create_plist.side_effect = RuntimeError("damaged")
+    assert _storage_in_special_file(dataset) is False

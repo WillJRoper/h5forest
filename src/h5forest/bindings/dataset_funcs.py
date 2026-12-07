@@ -84,7 +84,10 @@ def show_values_in_range(event):
         try:
             index = parse_index(app.user_input, node.shape)
         except ValueError as e:
-            app.print(f"Invalid index ({app.user_input}): {e}")
+            # Pasted control characters would break the message line
+            app.print(
+                escape_controls(f"Invalid index ({app.user_input}): {e}")
+            )
 
             # Exit this attempt gracefully
             app.default_focus()
@@ -309,7 +312,7 @@ def export_values(event):
         try:
             index = parse_index(text, node.shape) if text else ()
         except ValueError as e:
-            app.print(f"Invalid index ({text}): {e}")
+            app.print(escape_controls(f"Invalid index ({text}): {e}"))
             app.return_to_normal_mode()
             return
 
