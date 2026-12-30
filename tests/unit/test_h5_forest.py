@@ -1338,7 +1338,7 @@ class TestH5ForestMain:
         """Test main function with too many arguments."""
         from h5forest.h5_forest import main
 
-        with patch("sys.argv", ["h5forest", "file1.h5", "file2.h5"]):
+        with patch("sys.argv", ["h5forest", "file.h5", "/group", "extra"]):
             # argparse exits with code 2 on argument errors
             with pytest.raises(SystemExit) as exc_info:
                 main()
@@ -1362,7 +1362,9 @@ class TestH5ForestMain:
             with patch.object(
                 H5Forest,
                 "run",
-                side_effect=lambda: seen.append((sys.stdout, sys.stderr)),
+                side_effect=lambda *args: seen.append(
+                    (sys.stdout, sys.stderr)
+                ),
             ) as mock_run:
                 main()
 

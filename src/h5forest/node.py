@@ -699,6 +699,30 @@ class Node:
         """
         self.open_node(limit=CHILD_PRELOAD)
 
+    def load_named_child(self, name):
+        """Find a child of an open group, loading it if still deferred.
+
+        Call before starting the background loader for this group. Only the
+        requested child is removed from the pending keys; its siblings remain
+        available for the usual lazy loading.
+        """
+        key_bytes = name.encode("utf-8", "surrogateescape")
+        for child in self.children:
+            path = child.h5path
+            if isinstance(path, str):
+                path = path.encode("utf-8")
+            if path.rsplit(b"/", 1)[-1] == key_bytes:
+                return child
+
+        for index, key in enumerate(self.unloaded_keys):
+            if key == name or key == key_bytes:
+                with h5py.File(self.filepath, "r") as hdf:
+                    child = self._make_child(hdf[self.h5path], key)
+                self.children.append(child)
+                self.unloaded_keys.pop(index)
+                return child
+        raise KeyError(name)
+
     def load_remaining_children(self, batch_size):
         """Build the children ``open_node(limit=...)`` left unloaded.
 

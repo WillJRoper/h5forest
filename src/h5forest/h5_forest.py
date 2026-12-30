@@ -393,20 +393,62 @@ class H5Forest:
         self.update_mode_title()
         self.app.invalidate()
 
-    def run(self):
-        """Run the application."""
+    def run(self, start_path=None):
+        """Run the application, optionally selecting an HDF5 path."""
         try:
-            self.app.run(
-                pre_run=lambda: self.load_children_in_background(
-                    self.tree.root
-                )
-            )
+            self.app.run(pre_run=lambda: self._prepare_startup(start_path))
         finally:
             self.stop_loaders()
             # Do not leave an image behind in the terminal's memory
             if self.flag_plot_view_visible:
                 self.plot_view_plotter.end_view()
                 self.app.output.flush()
+
+    def _prepare_startup(self, start_path):
+        """Select the starting node before any background loads begin."""
+        root = self.tree.root
+        node = root
+        opened = [root]
+
+        if start_path is not None:
+            component = "/"
+            try:
+                for name in start_path.split("/"):
+                    if name in ("", "."):
+                        continue
+                    component = name
+                    if node.has_children and not node.is_expanded:
+                        node.open_lazily()
+                        opened.append(node)
+                    node = node.load_named_child(name)
+                    if node.kind == "Broken link":
+                        raise KeyError(name)
+
+                if node.has_children and not node.is_expanded:
+                    node.open_lazily()
+                    opened.append(node)
+            except (KeyError, OSError, RuntimeError, ValueError):
+                for group in reversed(opened[1:]):
+                    group.close_node()
+                opened = [root]
+                node = root
+                self.print(
+                    f"Cannot open HDF5 path {escape_controls(start_path)!r}; "
+                    f"failed at {escape_controls(component)!r}; "
+                    "showing the root."
+                )
+
+            text = self.tree.get_tree_text()
+            row = self.tree.nodes_by_row.index(node)
+            position = sum(
+                len(line) + 1 for line in self.tree.tree_text_split[:row]
+            )
+            self.set_cursor_position(text, position)
+            # No cursor event is emitted if the position has not changed.
+            self.cursor_moved_action(None)
+
+        for group in opened:
+            self.load_children_in_background(group)
 
     def stop_loaders(self):
         """Stop background loads and indexing and wait for them to finish.
@@ -1641,6 +1683,11 @@ def main():
         help="Path to the HDF5 file to explore",
     )
     parser.add_argument(
+        "path",
+        nargs="?",
+        help="HDF5 group or dataset path to select on startup",
+    )
+    parser.add_argument(
         "--version",
         "-v",
         action="version",
@@ -1680,7 +1727,7 @@ def main():
         contextlib.redirect_stdout(devnull),
         contextlib.redirect_stderr(devnull),
     ):
-        app.run()
+        app.run(args.path)
 
 
 if __name__ == "__main__":
