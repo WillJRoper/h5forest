@@ -20,6 +20,18 @@ Open any HDF5 file:
 h5forest /path/to/your/file.hdf5
 ```
 
+To open a file at a particular group or dataset, pass its HDF5 path as
+a second argument:
+
+```bash
+h5forest /path/to/your/file.hdf5 /PartType0/Coordinates
+```
+
+The tree opens to the selected item (and expands it if it is a group).
+Paths are relative to the HDF5 root, not the filesystem. Quote a path
+containing spaces. If the path cannot be opened, an explanatory message
+is displayed and the tree starts at the root as usual.
+
 You'll see the interactive interface with several panels:
 
 - **Tree Panel** (left): Hierarchical view of your HDF5 file structure
