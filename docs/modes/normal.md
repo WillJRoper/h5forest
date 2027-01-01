@@ -59,8 +59,25 @@ These work in any mode while you are not typing (see
 | **`r`**      | Restore Tree      | Reset tree to initial state (collapses all, clears search results) |
 | **`n`/`N`**  | Next/Prev Match   | Jump between search matches (only while search results are shown)  |
 | **`Esc`**    | Dismiss Message   | Close the message box (messages stay until dismissed or replaced)  |
-| **`?`**      | Help              | Show every mode's key bindings, from any mode (`?`, `q` or `Esc` closes it) |
+| **`?`**      | Help              | Show every mode's key bindings over the panes, from any mode (`Tab` pages through, `?`, `q` or `Esc` closes it) |
 | **`q`**      | Quit              | Exit application                                                   |
+
+## The Help Page
+
+`?` opens the help over the tree and panes. It lists every key binding, as
+currently configured, in columns over four pages:
+
+- **General**: Normal mode, tree navigation, panes and search
+- **Modes**: Goto, Dataset and Window modes
+- **Plotting**: Plot and Histogram modes
+- **Setup**: each key your config file sets away from its default, then the
+  config file in use, the plot backend, whether vim keys are on, the
+  terminal (`TERM`, size and colour support) and the h5forest, h5py, HDF5
+  and Python versions. Include this when reporting a problem
+
+`Tab` and `Shift+Tab` (the pane keys) move between pages. Opened from a mode
+(for example Plot Mode), help starts on that mode's page. `?`, `q` or `Esc`
+closes it.
 
 ## Basic Usage
 

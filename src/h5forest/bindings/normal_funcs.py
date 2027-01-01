@@ -95,18 +95,74 @@ def exit_leader_mode(event):
     event.app.invalidate()
 
 
+def _show_help_page(app, index):
+    """Show a page of the help overlay (wrapping around the ends)."""
+    from h5forest.help_page import HELP_PAGES, layout_page
+
+    app.help_page = index % len(HELP_PAGES)
+    sections = app.bindings.get_help_sections()
+    names = HELP_PAGES[app.help_page][1]
+    lines = layout_page(
+        [(name, sections[name]) for name in names if name in sections],
+        app.help_width(),
+    )
+    app.help_lexer.lines = lines
+    app.help_content.text = "\n".join(
+        "".join(text for _, text in line) for line in lines
+    )
+    app.help_content.buffer.cursor_position = 0
+
+
 @error_handler
 def show_help(event):
-    """Open the help page listing every mode's key bindings."""
+    """Open the help overlay listing every mode's key bindings."""
+    # Avoid circular imports
+    from h5forest.h5_forest import H5Forest
+    from h5forest.help_page import HELP_PAGES
+
+    app = H5Forest()
+    # Opened from a mode, the overlay starts at the page with its keys
+    section = next(
+        (
+            name
+            for flag, name in (
+                (app.flag_jump_mode, "Goto"),
+                (app.flag_dataset_mode, "Dataset"),
+                (app.flag_window_mode, "Window"),
+                (app.flag_plotting_mode, "Plot"),
+                (app.flag_hist_mode, "Histogram"),
+            )
+            if flag
+        ),
+        "Normal",
+    )
+    # Opened from a leader mode, closing the help lands back in normal mode
+    app.return_to_normal_mode()
+    _show_help_page(
+        app, next(i for i, (_, s) in enumerate(HELP_PAGES) if section in s)
+    )
+    app.flag_help_visible = True
+    app.shift_focus(app.help_content)
+
+
+@error_handler
+def next_help_page(event):
+    """Show the next page of the help overlay."""
     # Avoid circular imports
     from h5forest.h5_forest import H5Forest
 
     app = H5Forest()
-    # Opened from a leader mode, closing the help lands back in normal mode
-    app.return_to_normal_mode()
-    app.help_content.text = app.bindings.get_help_text()
-    app.flag_help_visible = True
-    app.shift_focus(app.help_content)
+    _show_help_page(app, app.help_page + 1)
+
+
+@error_handler
+def prev_help_page(event):
+    """Show the previous page of the help overlay."""
+    # Avoid circular imports
+    from h5forest.h5_forest import H5Forest
+
+    app = H5Forest()
+    _show_help_page(app, app.help_page - 1)
 
 
 @error_handler

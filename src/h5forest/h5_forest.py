@@ -28,6 +28,8 @@ from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.layout import (
     ConditionalContainer,
     DynamicContainer,
+    Float,
+    FloatContainer,
     HSplit,
     VSplit,
 )
@@ -48,6 +50,7 @@ from h5forest._version import __version__
 from h5forest.bindings import H5KeyBindings
 from h5forest.config import ConfigManager
 from h5forest.errors import error_handler
+from h5forest.help_page import FragmentLexer, tab_bar
 from h5forest.node import escape_controls
 from h5forest.plotting import HistogramPlotter, ScatterPlotter
 from h5forest.progress import stop_workers
@@ -840,12 +843,16 @@ class H5Forest:
             self._on_search_text_changed
         )
 
-        # The help page (filled with the key bindings when it is opened)
+        # The help overlay (filled with a page of key bindings when opened)
+        self.help_page = 0
+        self.help_lexer = FragmentLexer()
         self.help_content = TextArea(
             text="",
             scrollbar=True,
             focusable=True,
             read_only=True,
+            wrap_lines=False,
+            lexer=self.help_lexer,
         )
 
         self.plot_content = TextArea(
@@ -1080,9 +1087,14 @@ class H5Forest:
             ),
         )
 
-        # The help page replaces the tree and its panels while open
+        # The help overlay floats over the panes, its title the page tabs
         self.help_frame = ConditionalContainer(
-            Frame(self.help_content, title="Help"),
+            Frame(
+                self.help_content,
+                title=lambda: tab_bar(self.help_page),
+                width=lambda: Dimension(preferred=self._help_size()[1]),
+                height=lambda: Dimension(preferred=self._help_size()[0]),
+            ),
             filter=Condition(lambda: self.flag_help_visible),
         )
         # The plot view does the same
@@ -1090,9 +1102,7 @@ class H5Forest:
             Frame(self.plot_view_content, title="Plot"),
             filter=Condition(lambda: self.flag_plot_view_visible),
         )
-        not_help = Condition(
-            lambda: not (self.flag_help_visible or self.flag_plot_view_visible)
-        )
+        not_plot_view = Condition(lambda: not self.flag_plot_view_visible)
 
         # Set up the progress bar and buffer conditional containers
         self.progress_frame = ConditionalContainer(
@@ -1156,20 +1166,36 @@ class H5Forest:
         self.layout = Layout(
             HSplit(
                 [
-                    ConditionalContainer(
-                        DynamicContainer(
-                            lambda: stacked_top if is_stacked() else wide_top
+                    FloatContainer(
+                        HSplit(
+                            [
+                                ConditionalContainer(
+                                    DynamicContainer(
+                                        lambda: (
+                                            stacked_top
+                                            if is_stacked()
+                                            else wide_top
+                                        )
+                                    ),
+                                    filter=not_plot_view,
+                                ),
+                                ConditionalContainer(
+                                    DynamicContainer(
+                                        lambda: (
+                                            stacked_info
+                                            if is_stacked()
+                                            else wide_info
+                                        )
+                                    ),
+                                    filter=not_plot_view
+                                    & Condition(
+                                        lambda: not self.flag_info_hidden
+                                    ),
+                                ),
+                            ]
                         ),
-                        filter=not_help,
+                        floats=[Float(self.help_frame)],
                     ),
-                    ConditionalContainer(
-                        DynamicContainer(
-                            lambda: stacked_info if is_stacked() else wide_info
-                        ),
-                        filter=not_help
-                        & Condition(lambda: not self.flag_info_hidden),
-                    ),
-                    self.help_frame,
                     self.plot_view_frame,
                     self.hotkeys_frame,
                     self.progress_frame,
@@ -1177,6 +1203,25 @@ class H5Forest:
                 ]
             )
         )
+
+    def help_width(self):
+        """Return the columns a help page may use inside the overlay."""
+        # The overlay leaves a margin each side; inside it the frame border,
+        # scrollbar and a space
+        return max(20, get_window_size()[1] - 10)
+
+    def _help_size(self):
+        """Return the (lines, columns) the help overlay wants."""
+
+        def width(fragments):
+            return sum(get_cwidth(text) for _, text in fragments)
+
+        lines = self.help_lexer.lines
+        rows, cols = get_window_size()
+        # Wide enough for the page and the tabs, inside the frame border
+        # and scrollbar
+        wanted = max([width(tab_bar(0)) + 4] + [width(x) for x in lines]) + 3
+        return (min(len(lines) + 2, max(3, rows - 8)), min(wanted, cols - 4))
 
     @staticmethod
     def _message_box_max():

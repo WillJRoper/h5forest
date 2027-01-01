@@ -6,7 +6,11 @@ module should not be called directly, but are intended to be used by the main
 application.
 """
 
+import os
+import platform
+
 from prompt_toolkit.filters import Condition
+from prompt_toolkit.output import ColorDepth
 from prompt_toolkit.widgets import Label
 
 from h5forest.bindings.dataset_funcs import (
@@ -45,7 +49,9 @@ from h5forest.bindings.normal_funcs import (
     exit_leader_mode,
     goto_leader_mode,
     hist_leader_mode,
+    next_help_page,
     plotting_leader_mode,
+    prev_help_page,
     restore_tree_to_initial,
     show_help,
     window_leader_mode,
@@ -97,6 +103,12 @@ from h5forest.bindings.window_funcs import (
     toggle_info_row,
 )
 from h5forest.utils import DynamicLabelLayout
+
+
+def _help_entry(text):
+    """Split a "key → description" label into a pair (other text as is)."""
+    key, sep, desc = text.partition(" → ")
+    return (key, desc) if sep else text
 
 
 class H5KeyBindings:
@@ -443,6 +455,10 @@ class H5KeyBindings:
         self.close_help_label = Label(
             f"{translate_key_label(self.help_key)}/"
             f"{translate_key_label(self.quit_key)}/ESC → Close Help"
+        )
+        self.help_pages_label = Label(
+            f"{translate_key_label(self.next_pane_key)}/"
+            f"{translate_key_label(self.prev_pane_key)} → Next/Previous Page"
         )
 
         self.close_plot_view_label = Label(
@@ -823,6 +839,9 @@ class H5KeyBindings:
         help_open = Condition(lambda: self.app.flag_help_visible) & ~typing
         for key in (self.help_key, self.quit_key, "escape"):
             self.app.kb.add(key, filter=help_open)(close_help)
+        # The pane keys page through it
+        self.app.kb.add(self.next_pane_key, filter=help_open)(next_help_page)
+        self.app.kb.add(self.prev_pane_key, filter=help_open)(prev_help_page)
 
         # Likewise only these keys close the terminal plot view
         plot_open = (
@@ -1167,7 +1186,9 @@ class H5KeyBindings:
 
         # While the help page is open only its close keys apply
         if self.app.flag_help_visible:
-            return DynamicLabelLayout([self.close_help_label])
+            return DynamicLabelLayout(
+                [self.help_pages_label, self.close_help_label]
+            )
         if self.app.flag_plot_view_visible:
             return DynamicLabelLayout([self.close_plot_view_label])
 
@@ -1291,8 +1312,13 @@ class H5KeyBindings:
         # short terminal
         return DynamicLabelLayout(hotkeys, pinned=2)
 
-    def get_help_text(self):
-        """Return the help page text: every mode's (live) key bindings."""
+    def get_help_sections(self):
+        """Return the help sections: every mode's (live) key bindings.
+
+        Returns:
+            dict: Section name to entries, each a (key, description) pair
+            or a line of text.
+        """
         k = translate_key_label
         move = (
             f"{k(self.move_up_key)}/{k(self.move_down_key)}/"
@@ -1371,15 +1397,68 @@ class H5KeyBindings:
             ],
             "Search": [self.accept_search_label, self.cancel_search_label],
         }
-        exit_mode = self.exit_mode_label.text
-        lines = []
         for mode, entries in sections.items():
             if mode not in ("Normal", "Tree navigation", "Panes", "Search"):
-                entries = entries + [exit_mode]
-            lines.append(mode)
-            lines += [f"  {getattr(e, 'text', e)}" for e in entries]
+                entries.append(self.exit_mode_label)
+            # "key → description" labels become (key, description) pairs
+            sections[mode] = [
+                _help_entry(getattr(e, "text", e)) for e in entries
+            ]
+        if not self.config.using_defaults:
+            sections["Your key changes"] = self._help_key_changes()
+        sections["Setup"] = self._help_setup()
+        return sections
+
+    def get_help_text(self):
+        """Return every help section as plain text."""
+        lines = []
+        for name, entries in self.get_help_sections().items():
+            lines.append(name)
+            lines += [
+                f"  {' → '.join(e) if isinstance(e, tuple) else e}"
+                for e in entries
+            ]
             lines.append("")
         return "\n".join(lines).rstrip()
+
+    def _help_key_changes(self):
+        """Help entries for the keys the config file has changed."""
+        k = translate_key_label
+        changes = [
+            (k(key), f"{mode}.{action} (default {k(default)})")
+            for mode, action, default, key in self.config.changed_keymaps()
+        ]
+        return changes or ["(none)"]
+
+    def _help_setup(self):
+        """Help lines describing the config, terminal and versions in use."""
+        import h5py
+
+        from h5forest import __version__
+
+        config = self.config
+        output = self.app.app.output
+        size = output.get_size()
+        depth = {
+            ColorDepth.DEPTH_1_BIT: "monochrome",
+            ColorDepth.DEPTH_4_BIT: "16 colours",
+            ColorDepth.DEPTH_8_BIT: "256 colours",
+            ColorDepth.DEPTH_24_BIT: "true colour",
+        }[output.get_default_color_depth()]
+        if config.using_defaults:
+            source = "packaged defaults (user config not used)"
+        else:
+            source = str(config.config_path)
+        return [
+            f"Config: {source}",
+            f"Plot backend: {config.get_plotting_backend()}",
+            f"Vim keys: {'on' if self.vim_mode_enabled else 'off'}",
+            f"Terminal: {os.environ.get('TERM', 'unknown')}, "
+            f"{size.columns}x{size.rows}, {depth}",
+            f"Versions: h5forest {__version__}, h5py {h5py.__version__}, "
+            f"HDF5 {h5py.version.hdf5_version}, "
+            f"Python {platform.python_version()}",
+        ]
 
     def get_mode_title(self):
         """Get the current mode title based on application state."""
