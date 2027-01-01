@@ -48,6 +48,7 @@ from h5forest._version import __version__
 from h5forest.bindings import H5KeyBindings
 from h5forest.config import ConfigManager
 from h5forest.errors import error_handler
+from h5forest.heatmap import HeatmapPlotter
 from h5forest.node import escape_controls
 from h5forest.plotting import HistogramPlotter, ScatterPlotter
 from h5forest.progress import stop_workers
@@ -154,6 +155,8 @@ class H5Forest:
             The scatter plotter for hexbin plots.
         histogram_plotter (HistogramPlotter):
             The histogram plotter for histogram plots.
+        heatmap_plotter (HeatmapPlotter):
+            A sampled two-dimensional dataset preview.
         tree_buffer (Buffer):
             The buffer for the tree text area.
         jump_keys (VSplit):
@@ -235,9 +238,9 @@ class H5Forest:
             self.config = ConfigManager(use_default=use_default_config)
 
             # Pull every plotting section through ConfigManager's validation
-            # before constructing either plotter. Both plotters receive the
+            # before constructing the plotters. They all receive the
             # same mapping because figure and save options are shared, while
-            # each subclass picks out its own scatter or histogram section.
+            # each subclass can use its own settings.
             # Keeping this plumbing here also means plotting.py never needs to
             # know where config files live.
             plotting_config = {
@@ -254,6 +257,7 @@ class H5Forest:
             plotting_config["backend"] = self.config.get_plotting_backend()
             self.scatter_plotter = ScatterPlotter(plotting_config)
             self.histogram_plotter = HistogramPlotter(plotting_config)
+            self.heatmap_plotter = HeatmapPlotter(plotting_config)
 
         # We do, set up the Tree with the file
         # This will parse the root of the HDF5 file ready to populate the

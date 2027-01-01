@@ -244,6 +244,8 @@ keymaps:
     summary: S
     export: E
     copy_snippet: C
+    heatmap: m
+    heatmap_log: M
 
   # Window mode - pane sizes (press 'w' to enter; focus panes with 1-5)
   window_mode:

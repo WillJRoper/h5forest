@@ -13,6 +13,8 @@ from h5forest.bindings.dataset_funcs import (
     close_values,
     copy_snippet,
     export_values,
+    show_heatmap,
+    show_heatmap_log,
     show_values,
     show_values_in_range,
     summary,
@@ -238,6 +240,14 @@ class H5KeyBindings:
         self.copy_snippet_key = self.config.get_keymap(
             "dataset_mode",
             "copy_snippet",
+        )
+        self.heatmap_key = self.config.get_keymap(
+            "dataset_mode",
+            "heatmap",
+        )
+        self.heatmap_log_key = self.config.get_keymap(
+            "dataset_mode",
+            "heatmap_log",
         )
 
         # Search mode keys
@@ -478,6 +488,12 @@ class H5KeyBindings:
         )
         self.copy_snippet_label = Label(
             f"{translate_key_label(self.copy_snippet_key)} → Copy h5py Snippet"
+        )
+        self.heatmap_label = Label(
+            f"{translate_key_label(self.heatmap_key)} → Show Heatmap"
+        )
+        self.heatmap_log_label = Label(
+            f"{translate_key_label(self.heatmap_log_key)} → Log Heatmap"
         )
 
         # Search mode labels
@@ -927,6 +943,17 @@ class H5KeyBindings:
     def _init_dataset_bindings(self):
         """Initialize dataset mode keybindings."""
         # Bind dataset mode keys
+        # Register new defaults first so older custom bindings win ties.
+        self.bind_function(
+            self.heatmap_key,
+            show_heatmap,
+            self.filter_dataset_mode,
+        )
+        self.bind_function(
+            self.heatmap_log_key,
+            show_heatmap_log,
+            self.filter_dataset_mode,
+        )
         self.bind_function(
             self.view_values_key,
             show_values,
@@ -1220,6 +1247,8 @@ class H5KeyBindings:
             hotkeys.append(self.summary_label)
             hotkeys.append(self.export_label)
             hotkeys.append(self.copy_snippet_label)
+            hotkeys.append(self.heatmap_label)
+            hotkeys.append(self.heatmap_log_label)
 
         # Show the search mode keys if in search mode
         if self.filter_search_mode():
@@ -1335,6 +1364,8 @@ class H5KeyBindings:
                 self.summary_label,
                 self.export_label,
                 self.copy_snippet_label,
+                self.heatmap_label,
+                self.heatmap_log_label,
             ],
             "Panes": [
                 self.focus_tree_label,

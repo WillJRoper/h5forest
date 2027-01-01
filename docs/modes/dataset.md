@@ -44,6 +44,24 @@ footer shows how many elements are displayed and which part was read.
 
 String datasets (fixed or variable length) are shown as decoded text.
 
+### Preview a heatmap
+
+Select a numeric dataset and press **`d`** then **`m`** for a linear
+colour scale or **`d`** then **`M`** for a logarithmic scale.
+Two-dimensional datasets open directly. For a cube, enter a slice such as
+`[:, :, 10]` to see layer 10. Leave exactly two axes as slices.
+
+The terminal uses character shading. Matplotlib and kitty display an image
+with a colour bar. Close the terminal view with **`q`** or **`Esc`**.
+
+Large selections are sampled at regular intervals to fit the preview.
+The displayed range describes sampled values, not the entire dataset:
+small features and extrema can fall between samples. Samples are displayed
+as floating point, so very large adjacent integers may look identical.
+Non-finite values are
+masked, as are non-positive values on a log scale. HDF5 may still decompress
+whole chunks containing the sampled cells.
+
 ### Statistical Analysis
 
 | Key     | Action             | Description                          |

@@ -23,7 +23,7 @@ from h5forest.dataset_prompts import prompt_for_dataset_operation
 from h5forest.errors import PluginError, error_handler, handle_plugins
 from h5forest.node import escape_controls, selection_label
 from h5forest.progress import start_worker
-from h5forest.utils import parse_index, start_dir
+from h5forest.utils import get_window_size, parse_index, start_dir
 
 
 @error_handler
@@ -115,6 +115,73 @@ def show_values_in_range(event):
         "Enter an index, e.g. [100:200, 0] or [::10]:",
         values_in_range_callback,
     )
+
+
+@error_handler
+def show_heatmap(event, log=False):
+    """Show a 2D numeric dataset or a 2D selection of a higher-rank one."""
+    from h5forest.h5_forest import H5Forest
+
+    app = H5Forest()
+    node = app.tree.get_current_node(app.current_row)
+    if refuse_non_values(app, node):
+        return
+
+    path = escape_controls(node.path)
+    if not _is_numeric(node.dtype):
+        app.print(f"{path} is not numeric ({node.datatype})")
+        return
+    ndim = len(node.shape)
+    if ndim < 2:
+        app.print(f"{path} needs at least two dimensions for a heatmap")
+        return
+
+    plotter = app.heatmap_plotter
+    if plotter.busy:
+        app.print("Still generating the previous plot, please wait")
+        return
+
+    def draw(index):
+        """Restore normal focus before handing the selection to the plotter."""
+        app.default_focus()
+        app.return_to_normal_mode()
+        # A plot may have started while the selection prompt was open.
+        if plotter.busy:
+            app.print("Still generating the previous plot, please wait")
+            return
+        height, width = get_window_size()
+        plotter.plot_and_show((node, index, width, height, log))
+
+    if ndim == 2:
+        draw((slice(None), slice(None)))
+        return
+
+    def selection_callback():
+        """Parse and validate the selection before starting a worker."""
+        try:
+            index = parse_index(app.user_input, node.shape)
+            # Omitted trailing axes are full slices, as in parse_index.
+            index += (slice(None),) * (ndim - len(index))
+            if sum(isinstance(part, slice) for part in index) != 2:
+                raise ValueError("select exactly two axes for a heatmap")
+        except ValueError as e:
+            app.default_focus()
+            app.return_to_normal_mode()
+            app.print(
+                escape_controls(f"Invalid index ({app.user_input}): {e}")
+            )
+            return
+        draw(index)
+
+    app.input(
+        "Enter a 2D selection, e.g. [0, :, :] for a 3D dataset:",
+        selection_callback,
+    )
+
+
+def show_heatmap_log(event):
+    """Show a heatmap with a logarithmic colour scale."""
+    show_heatmap(event, log=True)
 
 
 @error_handler
