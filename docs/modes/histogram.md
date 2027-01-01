@@ -8,6 +8,8 @@ Histogram Mode is designed for:
 
 - Creating histograms to understand data distributions, optionally weighted
   by another dataset (**`w`**, see [Weighted Histograms](#weighted-histograms))
+- Comparing the distributions of several datasets in one plot (**`a`**, see
+  [Overlaying Histograms](#overlaying-histograms))
 - Quality assessment and outlier detection
 
 ## Keyboard Reference
@@ -17,9 +19,11 @@ Histogram Mode is designed for:
 | Key         | Action         | Description                                                       |
 | ----------- | -------------- | ----------------------------------------------------------------- |
 | **`Enter`** | Select Dataset | Select the dataset under cursor for histogram (on a group it opens/closes the group) |
-| **`w`**     | Select Weights | Weight each value by the dataset under cursor (when in tree view) |
+| **`w`**     | Select Weights | Weight each value by the dataset under cursor, or stop if it already is the weights (when in tree view) |
 | **`h`**     | Show Histogram | Compute and display histogram of selected dataset                 |
 | **`H`**     | Save Histogram | Compute histogram and save to file                                |
+| **`a`**     | Add to Overlay | Draw the selected data together with whatever is selected next    |
+| **`c`**     | Clear Overlay  | Go back to drawing only the selected data                         |
 
 ### Direct Configuration
 
@@ -79,7 +83,70 @@ From Normal Mode, press **`H`** to enter Histogram Mode.
 - The `weights:` row of the configuration panel shows the selection
   (`<none>` when unweighted), and the y-axis is labelled "Weighted count"
 - NaN weights count as zero, so those values add nothing to their bin
+- Press **`w`** on the selected weights again to go back to plain counts.
+  Selecting other data keeps the weights, as long as they still fit
 - Reset (**`r`**) clears the weights along with everything else
+
+### Overlaying Histograms
+
+**Add to Overlay** (**`a`**) and **Clear Overlay** (**`c`**)
+
+To compare distributions, e.g. the same quantity in two snapshot groups:
+
+1. Select the first dataset (**`Enter`**) and press **`a`** to add it to the
+   overlay
+2. Select the next dataset (**`Enter`**), pressing **`a`** again for each
+   one you want to keep before moving on
+3. Show (**`h`**) or save (**`H`**) the histogram: everything in the overlay
+   is drawn together with the current selection
+
+- All of the histograms share one set of bins, spanning the combined range
+  of the data and following `nbins` and `x-scale`, so every dataset is read
+  each time the histogram is shown
+- Weights are kept with the data they were selected for, so the same dataset
+  can be compared with and without weights. They also stay selected when
+  you select other data: press **`w`** on them again to take them off
+- Each histogram is drawn as an outline. With `matplotlib` they take
+  successive colours, and `plotting.histogram.type`, `color` and
+  `edge_color` are not used; in the terminal each has its own marker
+- The legend labels each dataset by the part of its path the others don't
+  share (`snap_000` and `snap_001` for `/snap_000/gas/Temperature` and
+  `/snap_001/gas/Temperature`), and says what weights it. In the terminal
+  it sits under the plot
+- Data selected while there is an overlay gets the end of the paths they all
+  share as its `x-label` (`gas/Temperature` above)
+- With counts, the y-axis is labelled "Weighted count" when every histogram
+  is weighted and "Count" when only some are
+- The overlay cannot be changed while a histogram is being generated
+- Set the `y-values` row to `density` to compare datasets of different
+  sizes: each histogram is then normalised to integrate to one
+- **`c`** empties the overlay but keeps the current selection, and reset
+  (**`r`**) clears it along with everything else
+
+```text
+      ┌──────────────────────────────────────────────────────────────────────┐
+9.9e-5┤                ▗▄▄                                                   │
+      │                ▐ ▝▀▀▌                                                │
+      │                ▐    ▙▄▄                                              │
+      │              ▄▄▟      ▐                                              │
+7.4e-5┤              ▌        ▐                                              │
+      │              ▌        ▐▄▄                                            │
+      │              ▌          ▐                                            │
+      │            ▛▀▘          ▐                                            │
+5.0e-5┤            ▌            ▐                                            │
+      │            ▌            ▝▀▀▌                                         │
+      │         ▗▄▄▌               ▌                                         │
+      │         ▐           ••• ••••••                                       │
+2.5e-5┤         ▐        •••• •••  ▀▀•••                                     │
+      │       ▛▀▀    •••••           ▌ ••••                                  │
+      │       ▌    •••               ▀▀▜  •••••                              │
+      │  ▗▄▄••••••••                   ▐▄▄▖   ••••••                         │
+ 0.0e0┤••••••                             ▀▀▀▀▀▀▀▀▀••••••••••••••••••••••••••│
+      └──┬──────────────────────┬──────────────────────┬─────────────────────┘
+       1e+03                  1e+04                  1e+05
+Density                         gas/Temperature
+▚ snap_000   • snap_001
+```
 
 ### Histogram Generation
 
@@ -142,14 +209,17 @@ colors, edges, line width, and transparency.
 
 Bins and both axis scales are rows in the histogram pane. Press **`e`** to
 move into the pane and **`Enter`** on a row to edit it: scale rows switch
-between `linear` and `log` in place, other rows prompt for a new value.
+between `linear` and `log` in place and `y-values` between `counts` and
+`density` (each histogram normalised to integrate to one), other rows prompt
+for a new value.
 
 ### Advanced Configuration Window
 
 **Edit Config** (**`e`**)
 
 - Moves focus into the histogram pane
-- Rows: `data`, `nbins`, `x-label`, `x-scale`, `y-scale` and `weights`
+- Rows: `data`, `nbins`, `x-label`, `x-scale`, `y-scale`, `weights` and
+  `y-values`
 - Navigate rows with arrow keys or Vim motion keys
 - Press **`Enter`** to edit the row under the cursor
 - Press **`e`** again to return to the tree (**`q`** or **`Esc`** leaves

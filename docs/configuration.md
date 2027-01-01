@@ -288,6 +288,8 @@ keymaps:
     reset: r
     show_hist: h
     save_hist: H
+    add_overlay: a    # draw the selected data together with the next
+    clear_overlay: c
 
   # Search mode - fuzzy search (press 's' to enter)
   search_mode:

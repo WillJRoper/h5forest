@@ -18,6 +18,8 @@ from h5forest.bindings.dataset_funcs import (
     summary,
 )
 from h5forest.bindings.hist_funcs import (
+    add_overlay,
+    clear_overlay,
     edit_hist,
     edit_hist_entry,
     exit_edit_hist,
@@ -359,6 +361,14 @@ class H5KeyBindings:
             "hist_mode",
             "save_hist",
         )
+        self.add_overlay_key = self.config.get_keymap(
+            "hist_mode",
+            "add_overlay",
+        )
+        self.clear_overlay_key = self.config.get_keymap(
+            "hist_mode",
+            "clear_overlay",
+        )
 
         # Plot mode keys
         self.edit_plot_config_key = self.config.get_keymap(
@@ -573,6 +583,12 @@ class H5KeyBindings:
         self.save_hist_label = Label(
             f"{translate_key_label(self.save_hist_key)} → Save Histogram"
         )
+        self.add_overlay_label = Label(
+            f"{translate_key_label(self.add_overlay_key)} → Add to Overlay"
+        )
+        self.clear_overlay_label = Label(
+            f"{translate_key_label(self.clear_overlay_key)} → Clear Overlay"
+        )
 
         # Plot mode labels
         self.edit_plot_config_label = Label(
@@ -678,6 +694,9 @@ class H5KeyBindings:
         )
         self.filter_have_hist_data = lambda: (
             app.flag_hist_mode and app.histogram_plotter.data_assigned
+        )
+        self.filter_have_hist_overlay = lambda: (
+            app.flag_hist_mode and len(app.histogram_plotter.overlay) > 0
         )
         self.filter_plot_mode = lambda: app.flag_plotting_mode
         self.filter_plot_mode_tree_focused = lambda: (
@@ -1087,6 +1106,16 @@ class H5KeyBindings:
             self.filter_have_hist_data,
         )
         self.bind_function(
+            self.add_overlay_key,
+            add_overlay,
+            self.filter_have_hist_data,
+        )
+        self.bind_function(
+            self.clear_overlay_key,
+            clear_overlay,
+            self.filter_have_hist_overlay,
+        )
+        self.bind_function(
             self.edit_config_key,
             exit_edit_hist,
             self.filter_hist_mode_hist_focused,
@@ -1254,6 +1283,9 @@ class H5KeyBindings:
             if self.filter_have_hist_data():
                 hotkeys.append(self.show_hist_label)
                 hotkeys.append(self.save_hist_label)
+                hotkeys.append(self.add_overlay_label)
+            if self.filter_have_hist_overlay():
+                hotkeys.append(self.clear_overlay_label)
 
         # Show the plot mode keys if in plot mode
         if self.filter_plot_mode():
@@ -1368,6 +1400,8 @@ class H5KeyBindings:
                 self.reset_hist_label,
                 self.show_hist_label,
                 self.save_hist_label,
+                self.add_overlay_label,
+                self.clear_overlay_label,
             ],
             "Search": [self.accept_search_label, self.cancel_search_label],
         }

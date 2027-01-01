@@ -296,6 +296,8 @@ def add_config_mock(mock_app):
         ("hist_mode", "reset"): "r",
         ("hist_mode", "show_hist"): "h",
         ("hist_mode", "save_hist"): "H",
+        ("hist_mode", "add_overlay"): "a",
+        ("hist_mode", "clear_overlay"): "c",
         ("search_mode", "leader"): "s",
         ("search_mode", "accept_search"): "enter",
         ("search_mode", "cancel_search"): "c-c",

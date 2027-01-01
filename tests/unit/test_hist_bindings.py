@@ -638,3 +638,85 @@ def test_second_plot_refused_while_busy():
         plot_hist(MagicMock())
     app.histogram_plotter.compute_hist.assert_not_called()
     assert "Still generating" in app.print.call_args[0][0]
+
+
+@pytest.mark.parametrize(
+    "before, after", [("counts", "density"), ("density", "counts")]
+)
+def test_edit_hist_entry_toggles_counts_and_density(before, after):
+    """The y-values row switches in place rather than prompting."""
+    from h5forest.bindings.hist_funcs import edit_hist_entry
+
+    # Put the cursor on a y-values row
+    app = MagicMock()
+    app.hist_content.document.cursor_position_row = 0
+    app.hist_content.document.cursor_position = 0
+    app.hist_content.text = f"y-values:    {before}"
+    app.histogram_plotter.get_row.return_value = f"y-values:    {before}"
+    with patch("h5forest.h5_forest.H5Forest", return_value=app):
+        edit_hist_entry(MagicMock())
+
+    # Check the row changed without asking for anything
+    assert app.hist_content.text == f"y-values:    {after}"
+    app.input.assert_not_called()
+    app.print.assert_not_called()
+
+
+def test_overlaid_datasets_are_checked_for_size():
+    """The large dataset prompt hears about everything in the overlay."""
+    from h5forest.bindings.hist_funcs import plot_hist
+
+    # Overlay a weighted selection with the selected data
+    app = MagicMock()
+    plotter = app.histogram_plotter
+    plotter.busy = False
+    plotter.plot_params = {"data": ("data", None)}
+    plotter.overlay = [(("other", None), ("weights", None))]
+    with (
+        patch("h5forest.h5_forest.H5Forest", return_value=app),
+        patch(
+            "h5forest.bindings.hist_funcs.prompt_for_chunking_preference"
+        ) as prompt,
+    ):
+        plot_hist(MagicMock())
+
+    # Check all three datasets are passed on
+    assert prompt.call_args[0][1] == ["data", "other", "weights"]
+
+
+@pytest.mark.parametrize("handler", ["add_overlay", "clear_overlay"])
+def test_overlay_waits_for_a_plot_in_progress(handler):
+    """Changing the overlay mid-plot would quietly throw the plot away."""
+    from h5forest.bindings import hist_funcs
+
+    app = MagicMock()
+    app.histogram_plotter.busy = True
+    with patch("h5forest.h5_forest.H5Forest", return_value=app):
+        getattr(hist_funcs, handler)(MagicMock())
+
+    # Check the overlay was left alone
+    getattr(app.histogram_plotter, handler).assert_not_called()
+    assert "Still generating" in app.print.call_args[0][0]
+
+
+def test_selecting_the_same_weights_again_removes_them():
+    """Weights come off without resetting everything else."""
+    from h5forest.bindings.hist_funcs import select_weights
+
+    # Select weights with one column of a dataset already weighting
+    app = MagicMock()
+    plotter = app.histogram_plotter
+    plotter.plot_params = {"weights": ("node", 1)}
+    plotter.weights_problem.return_value = None
+    with (
+        patch("h5forest.h5_forest.H5Forest", return_value=app),
+        patch("h5forest.bindings.hist_funcs.select_dataset") as select,
+    ):
+        select_weights(MagicMock())
+    assign = select.call_args[0][1]
+
+    # Check another column replaces them and the same one removes them
+    assert assign("node", 0) is plotter.set_weights_key.return_value
+    plotter.clear_weights.assert_not_called()
+    assert assign("node", 1) is plotter.clear_weights.return_value
+    assert "No longer weighting" in app.print.call_args[0][0]
