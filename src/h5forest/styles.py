@@ -14,5 +14,9 @@ def make_style(cursor_style="reverse"):
         {
             "group": "bold",
             "under_cursor": cursor_style,
+            # The help overlay: section headings, key caps and page tabs
+            "help.heading": "bold underline",
+            "help.key": "reverse bold",
+            "help.tab.current": "reverse bold",
         }
     )

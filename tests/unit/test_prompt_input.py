@@ -758,8 +758,22 @@ def test_help_page_shows_live_keys_and_blocks_mode_keys(temp_h5_file):
         app = _run(
             temp_h5_file, lambda app: _check_after(app, 0.5, check), "?d"
         )
-    assert seen == [(True, True, False, ["?/q/ESC → Close Help"])]
-    text = app.help_content.text
+        # Every page's keys are in the plain text version
+        text = app.bindings.get_help_text()
+    assert seen == [
+        (
+            True,
+            True,
+            False,
+            ["Tab/Shift+Tab → Next/Previous Page", "?/q/ESC → Close Help"],
+        )
+    ]
+    # The overlay shows the first page, in styled columns
+    fragments = sum(app.help_lexer.lines, [])
+    headings = {t for style, t in fragments if style == "class:help.heading"}
+    assert headings == {"Normal", "Tree navigation", "Panes", "Search"}
+    assert app.help_content.text.startswith("Normal")
+    assert ("class:help.key", " ? ") in fragments
     for mode in ("Normal", "Tree navigation", "Goto", "Dataset", "Window"):
         assert f"\n{mode}\n" in f"\n{text}\n"
     for mode in ("Plot", "Histogram", "Search"):
@@ -767,7 +781,10 @@ def test_help_page_shows_live_keys_and_blocks_mode_keys(temp_h5_file):
     assert "z → Show Values" in text
     assert "ESC/Ctrl+C → Cancel" in text
     # The remap is listed against its default, and the setup is reported
-    assert "\nYour key changes\n  dataset_mode.view_values: v → z\n" in text
+    assert (
+        "\nYour key changes\n  z → dataset_mode.view_values (default v)\n"
+        in text
+    )
     setup = text.split("\nSetup\n")[1]
     assert f"Config: {ConfigManager().config_path}" in setup
     assert "Plot backend: terminal" in setup
@@ -775,34 +792,40 @@ def test_help_page_shows_live_keys_and_blocks_mode_keys(temp_h5_file):
 
 
 @pytest.mark.parametrize(
-    "keys, section",
-    [("?", None), ("p?", "Plot"), ("H?", "Histogram"), ("g?", "Goto")],
+    "keys, page",
+    [
+        ("?", 0),
+        ("p?", 2),
+        ("H?", 2),
+        ("g?", 1),
+        ("?\t", 1),
+        ("?\t\t\t", 3),
+        ("?\t\t\t\t", 0),
+        ("?\x1b[Z", 3),
+    ],
 )
-def test_help_page_opens_at_the_current_modes_keys(
-    temp_h5_file, keys, section
-):
-    """From a mode, help starts with that mode's section on screen."""
+def test_help_overlay_pages(temp_h5_file, keys, page):
+    """Help opens at the current mode's page; Tab/Shift+Tab page through
+    (wrapping round), with the tabs in the title and the panes behind."""
+    from h5forest.help_page import HELP_PAGES
+
     seen = []
 
     def check(app):
-        text = app.help_content.text
-        pos = app.help_content.buffer.cursor_position
-        info = app.help_content.window.render_info
         seen.append(
             (
-                text[pos:].split("\n")[0] if section else pos,
-                info.first_visible_line(),
-                text.count("\n", 0, pos),
-                info.last_visible_line(),
-                text.count("\n"),
+                app.help_page,
+                app.help_content.text.split("\n")[0],
+                app.app.layout.has_focus(app.help_content),
+                app.tree_content in app.app.layout.visible_windows,
             )
         )
 
     _run(temp_h5_file, lambda app: _check_after(app, 0.5, check), keys)
-    ((first, top, line, bottom, last),) = seen
-    assert first == (section or 0)
-    # At the top, unless the page ends first
-    assert top == line or (top < line and bottom == last)
+    ((shown, first_line, focused, tree_drawn),) = seen
+    assert shown == page
+    assert first_line.startswith(HELP_PAGES[page][1][0])
+    assert focused and tree_drawn
 
 
 def test_help_page_with_default_config(temp_h5_file):
@@ -1370,6 +1393,7 @@ def test_help_page_lists_every_hotkey(temp_h5_file):
     # Context-only labels (prompts, toggles back, the help page itself)
     skip = {
         "close_help_label",
+        "help_pages_label",
         "close_plot_view_label",
         "prompt_answer_label",
         "text_input_label",

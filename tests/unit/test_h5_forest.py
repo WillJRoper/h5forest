@@ -1857,7 +1857,8 @@ def test_stacked_layout(temp_h5_file):
     from h5forest.h5_forest import H5Forest
 
     app = H5Forest(temp_h5_file)
-    top, info = (c.content for c in app.layout.container.children[:2])
+    panes = app.layout.container.children[0].content
+    top, info = (c.content for c in panes.children)
 
     with patch("h5forest.h5_forest.get_window_size", return_value=(60, 70)):
         assert type(top.get_container()).__name__ == "HSplit"
