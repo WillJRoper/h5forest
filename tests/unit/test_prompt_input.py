@@ -1403,5 +1403,5 @@ def test_hist_overlay_keys_add_show_and_clear(tmp_path):
 
     app = _run(str(path), start, "", timeout=5)
     assert len(seen) == 2 and seen[1] == "cleared"
-    assert " a " in seen[0] and " b " in seen[0]
+    assert "▚ a" in seen[0] and "• b" in seen[0]
     assert [label for label, _ in app.histogram_plotter.overlaid] == ["a", "b"]

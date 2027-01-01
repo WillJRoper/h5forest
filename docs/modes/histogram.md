@@ -19,7 +19,7 @@ Histogram Mode is designed for:
 | Key         | Action         | Description                                                       |
 | ----------- | -------------- | ----------------------------------------------------------------- |
 | **`Enter`** | Select Dataset | Select the dataset under cursor for histogram (on a group it opens/closes the group) |
-| **`w`**     | Select Weights | Weight each value by the dataset under cursor (when in tree view) |
+| **`w`**     | Select Weights | Weight each value by the dataset under cursor, or stop if it already is the weights (when in tree view) |
 | **`h`**     | Show Histogram | Compute and display histogram of selected dataset                 |
 | **`H`**     | Save Histogram | Compute histogram and save to file                                |
 | **`a`**     | Add to Overlay | Draw the selected data together with whatever is selected next    |
@@ -83,6 +83,8 @@ From Normal Mode, press **`H`** to enter Histogram Mode.
 - The `weights:` row of the configuration panel shows the selection
   (`<none>` when unweighted), and the y-axis is labelled "Weighted count"
 - NaN weights count as zero, so those values add nothing to their bin
+- Press **`w`** on the selected weights again to go back to plain counts.
+  Selecting other data keeps the weights, as long as they still fit
 - Reset (**`r`**) clears the weights along with everything else
 
 ### Overlaying Histograms
@@ -102,13 +104,20 @@ To compare distributions, e.g. the same quantity in two snapshot groups:
   of the data and following `nbins` and `x-scale`, so every dataset is read
   each time the histogram is shown
 - Weights are kept with the data they were selected for, so the same dataset
-  can be compared with and without weights
+  can be compared with and without weights. They also stay selected when
+  you select other data: press **`w`** on them again to take them off
 - Each histogram is drawn as an outline. With `matplotlib` they take
   successive colours, and `plotting.histogram.type`, `color` and
   `edge_color` are not used; in the terminal each has its own marker
 - The legend labels each dataset by the part of its path the others don't
   share (`snap_000` and `snap_001` for `/snap_000/gas/Temperature` and
-  `/snap_001/gas/Temperature`)
+  `/snap_001/gas/Temperature`), and says what weights it. In the terminal
+  it sits under the plot
+- Data selected while there is an overlay gets the end of the paths they all
+  share as its `x-label` (`gas/Temperature` above)
+- With counts, the y-axis is labelled "Weighted count" when every histogram
+  is weighted and "Count" when only some are
+- The overlay cannot be changed while a histogram is being generated
 - Set the `y-values` row to `density` to compare datasets of different
   sizes: each histogram is then normalised to integrate to one
 - **`c`** empties the overlay but keeps the current selection, and reset
@@ -116,26 +125,27 @@ To compare distributions, e.g. the same quantity in two snapshot groups:
 
 ```text
       ┌──────────────────────────────────────────────────────────────────────┐
-9.9e-5┤┌────────────┐   ▄▄▄                                                  │
-      ││            │   ▌ ▝▀▌                                                │
-      ││ ▚ snap_000 │ ▐▀▘   ▀▜                                               │
-      ││            │ ▐      ▝▜                                              │
-7.4e-5┤│ • snap_001 │▄▟       ▐                                              │
-      ││            │▌        ▐▄▖                                            │
-      │└────────────┘▌          ▌                                            │
-      │            ▐            ▙▄                                           │
-4.9e-5┤           ▗▟             ▐                                           │
-      │           ▐              ▐▄▖                                         │
-      │           ▐                ▌                                         │
-      │          ▛▀         ••  •••••                                        │
-2.5e-5┤        ▗▄▌       ••••••••   ••••                                     │
-      │       ▛▀     •••••          ▀▜ •••••                                 │
-      │       ▌    •••               ▝▀▌   ••••                              │
-      │    •••••••••                   ▀▜▄▖   ••••••                         │
- 0.0e0┤•••••                              ▀▀▀▀▀▀▀▀▀••••••••••••••••••••••••••│
+9.9e-5┤                ▗▄▄                                                   │
+      │                ▐ ▝▀▀▌                                                │
+      │                ▐    ▙▄▄                                              │
+      │              ▄▄▟      ▐                                              │
+7.4e-5┤              ▌        ▐                                              │
+      │              ▌        ▐▄▄                                            │
+      │              ▌          ▐                                            │
+      │            ▛▀▘          ▐                                            │
+5.0e-5┤            ▌            ▐                                            │
+      │            ▌            ▝▀▀▌                                         │
+      │         ▗▄▄▌               ▌                                         │
+      │         ▐           ••• ••••••                                       │
+2.5e-5┤         ▐        •••• •••  ▀▀•••                                     │
+      │       ▛▀▀    •••••           ▌ ••••                                  │
+      │       ▌    •••               ▀▀▜  •••••                              │
+      │  ▗▄▄••••••••                   ▐▄▄▖   ••••••                         │
+ 0.0e0┤••••••                             ▀▀▀▀▀▀▀▀▀••••••••••••••••••••••••••│
       └──┬──────────────────────┬──────────────────────┬─────────────────────┘
        1e+03                  1e+04                  1e+05
-Density                    /snap_001/gas/Temperature
+Density                         gas/Temperature
+▚ snap_000   • snap_001
 ```
 
 ### Histogram Generation

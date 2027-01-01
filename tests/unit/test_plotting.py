@@ -3703,3 +3703,115 @@ class TestOverlaidHistograms:
         # Labels that would be left empty are kept whole
         same = ["/gas/T", "/gas/T"]
         assert _distinct_labels(same) == same
+
+    def test_fields_with_slashes_stay_whole(self):
+        """A column or field is part of the name, whatever is in it."""
+        from h5forest.plotting import _distinct_labels, _shared_label
+
+        # Check a slash in a field name doesn't split the label
+        labels = _distinct_labels(["/d", "/d"], ['["a/b"]', '["a/c"]'])
+        assert labels == ['d["a/b"]', 'd["a/c"]']
+
+        # Check what is shared is the end of the paths (if anything)
+        assert _shared_label(["/s0/gas/T", "/s1/gas/T"]) == "gas/T"
+        assert _shared_label(["/gas/Mass", "/gas/Temp"]) == ""
+
+    def test_x_label_is_what_the_overlay_shares(self, tmp_path):
+        """Data selected with an overlay labels the axis for all of it."""
+        nodes = TestWeightedHistogram._nodes(
+            tmp_path,
+            **{
+                "s0/T": np.arange(5.0),
+                "s1/T": np.arange(5.0),
+                "m": np.ones(5),
+            },
+        )
+        plotter = HistogramPlotter()
+        plotter.set_data_key(nodes["s0/T"])
+        plotter.add_overlay()
+
+        # Check the shared name is used, and the whole label without one
+        assert "x-label:     T\n" in plotter.set_data_key(nodes["s1/T"])
+        label = nodes["m"].path
+        assert f"x-label:     {label}\n" in plotter.set_data_key(nodes["m"])
+
+    def test_weights_are_named_apart_and_label_the_y_axis(self, tmp_path):
+        """Weights of the same name are told apart by their paths."""
+        nodes = TestWeightedHistogram._nodes(
+            tmp_path,
+            **{"d": np.arange(5.0), "g1/w": np.ones(5), "g2/w": np.ones(5)},
+        )
+        plotter = HistogramPlotter()
+        plotter.set_data_key(nodes["d"])
+        plotter.set_weights_key(nodes["g1/w"])
+        plotter.add_overlay()
+        plotter.set_weights_key(nodes["g2/w"])
+        TestWeightedHistogram._compute(plotter, False)
+
+        # Check the legend says which weights are which
+        labels = [label for label, _ in plotter.overlaid]
+        assert labels[0].endswith(f"(weighted by {nodes['g1/w'].path})")
+        assert labels[1].endswith(f"(weighted by {nodes['g2/w'].path})")
+
+        # Check the y-axis says they are all weighted...
+        assert plotter._draw(plotter.plot_text, None)
+        assert plotter.ax.get_ylabel() == "Weighted count"
+
+        # ...and that it doesn't once one of them isn't
+        assert "weights:     <none>" in plotter.clear_weights()
+        TestWeightedHistogram._compute(plotter, False)
+        assert plotter._draw(plotter.plot_text, None)
+        assert plotter.ax.get_ylabel() == "Count"
+        plotter.reset()
+
+    def test_log_scale_names_the_overlaid_data_at_fault(self, tmp_path):
+        """A log x-axis says which dataset has the values it can't show."""
+        nodes = TestWeightedHistogram._nodes(
+            tmp_path, neg=np.arange(-5.0, 5.0), pos=np.arange(1.0, 11.0)
+        )
+        plotter = HistogramPlotter()
+        plotter.set_data_key(nodes["neg"])
+        plotter.add_overlay()
+        plotter.set_data_key(nodes["pos"])
+        plotter.plot_text = plotter.plot_text.replace(
+            "x-scale:     linear", "x-scale:     log"
+        )
+        with pytest.raises(ValueError, match="neg contains negative values"):
+            TestWeightedHistogram._compute(plotter, False)
+
+    def test_log_y_needs_only_one_histogram_with_counts(self, tmp_path):
+        """An empty current histogram doesn't stop the others being drawn."""
+        nodes = TestWeightedHistogram._nodes(
+            tmp_path, d=np.arange(5.0), e=np.arange(5.0), w=np.zeros(5)
+        )
+        plotter = HistogramPlotter()
+        plotter.set_data_key(nodes["d"])
+        plotter.add_overlay()
+        plotter.set_data_key(nodes["e"])
+        plotter.set_weights_key(nodes["w"])
+        text = plotter.plot_text.replace(
+            "y-scale:     linear", "y-scale:     log"
+        )
+        plotter.compute_hist(text)
+        with patch("h5forest.h5_forest.H5Forest"):
+            assert plotter._prepare(text, False) is True
+
+    def test_legend_sits_under_the_terminal_plot(self):
+        """The legend takes lines from the plot rather than covering it."""
+        plotter = self._kept()
+        lines = plotext.uncolorize(plotter.render(70, 20)).splitlines()
+        assert lines[-1] == "▚ run1   • run2" and len(lines) == 20
+
+        # Check more entries than fit are cut short
+        plotter.terminal_plot = (
+            *plotter.terminal_plot[:3],
+            [(f"run{i}", plotter.hist) for i in range(8)],
+        )
+        plotter._rendered = (None, "")
+        lines = plotext.uncolorize(plotter.render(20, 9)).splitlines()
+        assert len(lines) == 9 and lines[-1].endswith(" …")
+        assert lines[-3].startswith("▚ run0")
+
+        # Check there is no legend when there is no room for one
+        plotter._rendered = (None, "")
+        assert "run0" not in plotext.uncolorize(plotter.render(20, 2))

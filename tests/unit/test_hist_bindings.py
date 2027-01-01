@@ -682,3 +682,41 @@ def test_overlaid_datasets_are_checked_for_size():
 
     # Check all three datasets are passed on
     assert prompt.call_args[0][1] == ["data", "other", "weights"]
+
+
+@pytest.mark.parametrize("handler", ["add_overlay", "clear_overlay"])
+def test_overlay_waits_for_a_plot_in_progress(handler):
+    """Changing the overlay mid-plot would quietly throw the plot away."""
+    from h5forest.bindings import hist_funcs
+
+    app = MagicMock()
+    app.histogram_plotter.busy = True
+    with patch("h5forest.h5_forest.H5Forest", return_value=app):
+        getattr(hist_funcs, handler)(MagicMock())
+
+    # Check the overlay was left alone
+    getattr(app.histogram_plotter, handler).assert_not_called()
+    assert "Still generating" in app.print.call_args[0][0]
+
+
+def test_selecting_the_same_weights_again_removes_them():
+    """Weights come off without resetting everything else."""
+    from h5forest.bindings.hist_funcs import select_weights
+
+    # Select weights with one column of a dataset already weighting
+    app = MagicMock()
+    plotter = app.histogram_plotter
+    plotter.plot_params = {"weights": ("node", 1)}
+    plotter.weights_problem.return_value = None
+    with (
+        patch("h5forest.h5_forest.H5Forest", return_value=app),
+        patch("h5forest.bindings.hist_funcs.select_dataset") as select,
+    ):
+        select_weights(MagicMock())
+    assign = select.call_args[0][1]
+
+    # Check another column replaces them and the same one removes them
+    assert assign("node", 0) is plotter.set_weights_key.return_value
+    plotter.clear_weights.assert_not_called()
+    assert assign("node", 1) is plotter.clear_weights.return_value
+    assert "No longer weighting" in app.print.call_args[0][0]

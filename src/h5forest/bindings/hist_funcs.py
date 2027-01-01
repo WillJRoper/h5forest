@@ -38,6 +38,12 @@ def select_weights(event):
 
     def assign(node, *column):
         """Use the weights if they fit the data, otherwise say why not."""
+        # Are these the weights we already have? Then selecting them again
+        # takes them off (reset would throw away everything else too)
+        if plotter.plot_params.get("weights") == (node, *(column or [None])):
+            app.print("No longer weighting the histogram")
+            return plotter.clear_weights()
+
         problem = plotter.weights_problem(node, *column)
         if problem is not None:
             app.print(problem)
@@ -120,6 +126,12 @@ def save_hist(event):
 def add_overlay(event):
     """Add the selected data (and weights) to the overlaid histograms."""
     app = _app()
+
+    # Changing what is drawn would quietly throw away a plot in progress
+    if app.histogram_plotter.busy:
+        app.print("Still generating the previous plot, please wait")
+        return
+
     count = app.histogram_plotter.add_overlay()
     app.print(
         f"Overlaying {count} histogram{'s' if count > 1 else ''}: select "
@@ -131,6 +143,12 @@ def add_overlay(event):
 def clear_overlay(event):
     """Stop overlaying histograms, leaving only the selected data."""
     app = _app()
+
+    # As above, wait for any plot in progress
+    if app.histogram_plotter.busy:
+        app.print("Still generating the previous plot, please wait")
+        return
+
     app.histogram_plotter.clear_overlay()
     app.print("Cleared the overlaid histograms")
 

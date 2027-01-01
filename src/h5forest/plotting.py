@@ -23,7 +23,11 @@ from matplotlib.mathtext import MathTextParser
 from h5forest import kitty_graphics
 from h5forest.config import MAX_DENSITY_BINS, MAX_HIST_BINS
 from h5forest.errors import error_handler, handle_plugins
-from h5forest.node import chunk_slices, selection_label
+from h5forest.node import (
+    chunk_slices,
+    escape_controls,
+    selection_label,
+)
 from h5forest.progress import ProgressBar, start_worker
 
 # Supress warnings related to numpy
@@ -114,7 +118,60 @@ def _density(hist, edges):
     return hist / (total * np.diff(edges))
 
 
-def _distinct_labels(labels):
+def _label_parts(labels, suffixes):
+    """Split dataset paths into their groups, for comparing them.
+
+    Args:
+        labels (list of str):
+            The path of each dataset.
+        suffixes (list of str):
+            The column or field of each dataset (see _select_suffix), which
+            stays attached to the dataset's name, or None for no suffixes.
+
+    Returns:
+        tuple:
+            The parts of each path, how many parts they all start with and
+            how many they all end with.
+    """
+    # The column or field is part of the name (and a field can contain a
+    # slash of its own, so it can't be split along with the path)
+    parts = [label.split("/") for label in labels]
+    for part, suffix in zip(parts, suffixes or []):
+        part[-1] += suffix
+
+    # How many groups do they all start with, and names do they all end with?
+    nlead = len(os.path.commonprefix(parts))
+    ntrail = len(os.path.commonprefix([p[::-1] for p in parts]))
+
+    return parts, nlead, ntrail
+
+
+def _select_suffix(select):
+    """Return how a column or field is written after its dataset's path."""
+    return selection_label("", select)
+
+
+def _shared_label(labels, suffixes=None):
+    """Return the end of the dataset paths that they all share.
+
+    This is what overlaid histograms have in common (``gas/Temperature``
+    for the temperatures in two snapshots), so it labels their shared axis.
+
+    Args:
+        labels (list of str):
+            The path of each dataset.
+        suffixes (list of str):
+            The column or field of each dataset, if any.
+
+    Returns:
+        str:
+            The shared end of the paths (empty if they share nothing).
+    """
+    parts, _, ntrail = _label_parts(labels, suffixes)
+    return "/".join(parts[0][len(parts[0]) - ntrail :])
+
+
+def _distinct_labels(labels, suffixes=None):
     """Shorten dataset paths to the part that tells them apart.
 
     Overlaid histograms are usually the same quantity from different
@@ -123,25 +180,23 @@ def _distinct_labels(labels):
 
     Args:
         labels (list of str):
-            The full label of each dataset.
+            The path of each dataset.
+        suffixes (list of str):
+            The column or field of each dataset, if any.
 
     Returns:
         list of str:
             The shortened labels, or the labels as they are if shortening
             would leave any of them empty.
     """
-    # How many groups do they all start with, and names do they all end with?
-    parts = [label.split("/") for label in labels]
-    nlead = len(os.path.commonprefix(parts))
-    ntrail = len(os.path.commonprefix([p[::-1] for p in parts]))
-
-    # Keep what is left in the middle
+    # Keep what is left between the shared start and end
+    parts, nlead, ntrail = _label_parts(labels, suffixes)
     short = ["/".join(p[nlead : len(p) - ntrail]) for p in parts]
 
     # Did that leave us with nothing for any of them (e.g. the same dataset
     # twice with different weights)? Then the full labels will have to do
     if not all(short):
-        return labels
+        return ["/".join(p) for p in parts]
 
     return short
 
@@ -193,6 +248,9 @@ DENSITY_RAMP = ".:-=+*#%@"
 # Markers telling overlaid histograms apart in the terminal (it has no
 # colours to do it with), repeated if there are more histograms than markers
 OVERLAY_MARKERS = ("hd", "•", "x", "+", "o", "*")
+
+# What stands for a marker in the legend, where it isn't the marker itself
+OVERLAY_KEYS = {"hd": "▚"}
 
 
 def _terminal_figure(width, height):
@@ -1480,7 +1538,7 @@ class HistogramPlotter(Plotter):
         label = selection_label(node.path, select)
         split_text = self.plot_text.split("\n")
         split_text[0] = f"data:        {label}"
-        split_text[2] = f"x-label:     {label}"
+        split_text[2] = f"x-label:     {self._x_label(node, select)}"
         self.plot_text = "\n".join(split_text)
 
         # Clear the old range up front. A failed worker should leave an
@@ -1494,6 +1552,40 @@ class HistogramPlotter(Plotter):
         self._range_thread("assign_data_thread", node, select, publish)
 
         return self.plot_text
+
+    def _x_label(self, node, select):
+        """
+        Return the automatic x-axis label for a newly selected dataset.
+
+        On its own that is the dataset's label. Drawn together with an
+        overlay it is the end of the paths they all share, since the axis
+        belongs to all of them (unless they share nothing).
+
+        Args:
+            node (h5forest.h5_forest.Node):
+                The newly selected dataset.
+            select (int or str):
+                Its column or field, if any.
+        """
+        datas = [data for data, _ in self.overlay] + [(node, select)]
+        shared = _shared_label(
+            [escape_controls(data.path) for data, _ in datas],
+            [_select_suffix(sel) for _, sel in datas],
+        )
+        return shared or selection_label(node.path, select)
+
+    def _selections(self):
+        """
+        Return the (data, weights) selections that are drawn together.
+
+        That is everything in the overlay along with the current selection,
+        which goes last (and only once if it is in the overlay too).
+        """
+        current = (
+            self.plot_params.get("data"),
+            self.plot_params.get("weights"),
+        )
+        return [s for s in self.overlay if s != current] + [current]
 
     def weights_problem(self, node, select=None):
         """
@@ -1538,6 +1630,15 @@ class HistogramPlotter(Plotter):
         self.plot_params["weights"] = (node, select)
         split_text = self.plot_text.split("\n")
         split_text[5] = f"weights:     {selection_label(node.path, select)}"
+        self.plot_text = "\n".join(split_text)
+        return self.plot_text
+
+    def clear_weights(self):
+        """Stop weighting the data, going back to plain counts."""
+        self.generation += 1
+        self.plot_params.pop("weights", None)
+        split_text = self.plot_text.split("\n")
+        split_text[5] = "weights:     <none>"
         self.plot_text = "\n".join(split_text)
         return self.plot_text
 
@@ -1656,9 +1757,10 @@ class HistogramPlotter(Plotter):
 
             # Everything in the overlay is drawn along with the current
             # selection (which goes last, and only once)
-            current = (self.plot_params["data"], weights)
-            selections = [s for s in self.overlay if s != current]
-            selections.append(current)
+            selections = self._selections()
+
+            # Which of them reaches lowest? (a log scale needs to say so)
+            lowest = "data"
 
             # They all share one set of bins so the comparison is fair,
             # which means we need the range of each of them
@@ -1679,13 +1781,15 @@ class HistogramPlotter(Plotter):
                         f"{selection_label(data[0].path, data[1])} is not "
                         "finite"
                     )
+                if other_min < x_min:
+                    lowest = selection_label(data[0].path, data[1])
                 x_min, x_max = min(x_min, other_min), max(x_max, other_max)
 
             # Validate data for log scale
             if x_scale == "log":
                 if x_min <= 0:
                     raise ValueError(
-                        f"Cannot use log scale: data contains "
+                        f"Cannot use log scale: {lowest} contains "
                         f"{'zero' if x_min == 0 else 'negative'} values "
                         f"(min = {x_min})"
                     )
@@ -1754,14 +1858,25 @@ class HistogramPlotter(Plotter):
             overlaid = []
             if len(selections) > 1:
                 labels = _distinct_labels(
-                    [selection_label(d[0].path, d[1]) for d, _ in selections]
+                    [escape_controls(d[0].path) for d, _ in selections],
+                    [_select_suffix(d[1]) for d, _ in selections],
                 )
+
+                # The name of the weights is enough, unless two different
+                # weights would then read the same
+                used = {w for _, w in selections if w is not None}
+                names = {
+                    w: selection_label(w[0].path.rsplit("/", 1)[-1], w[1])
+                    for w in used
+                }
+                if len(set(names.values())) < len(used):
+                    names = {w: selection_label(w[0].path, w[1]) for w in used}
+
                 for label, (_, weighted_by), counts in zip(
                     labels, selections, hists
                 ):
                     if weighted_by is not None:
-                        name = weighted_by[0].path.rsplit("/", 1)[-1]
-                        label += f" (weighted by {name})"
+                        label += f" (weighted by {names[weighted_by]})"
                     overlaid.append((label, counts))
 
             # Publish everything together at the end so a reader never
@@ -1824,7 +1939,8 @@ class HistogramPlotter(Plotter):
         # Matplotlib simply leaves those bars out on a log axis. We only need
         # to stop when every bin is empty because then there is no finite value
         # that Matplotlib can display.
-        if y_scale == "log" and not np.any(self.hist > 0):
+        drawn = [counts for _, counts in self.overlaid] or [self.hist]
+        if y_scale == "log" and not any(np.any(h > 0) for h in drawn):
             refuse(
                 "Cannot use log scale on y-axis: histogram contains no "
                 "positive counts"
@@ -1912,11 +2028,16 @@ class HistogramPlotter(Plotter):
 
         # Set the labels
         self.ax.set_xlabel(_math_safe(x_label))
-        weighted = "weights" in self.plot_params
+        weighted = [w is not None for _, w in self._selections()]
         if density:
             self.ax.set_ylabel("Density")
+        elif all(weighted):
+            self.ax.set_ylabel("Weighted count")
+        elif any(weighted):
+            # Some are weighted and some aren't (the legend says which)
+            self.ax.set_ylabel("Count")
         else:
-            self.ax.set_ylabel("Weighted count" if weighted else "$N$")
+            self.ax.set_ylabel("$N$")
 
         # Set the scale with error handling
         try:
@@ -1966,7 +2087,24 @@ class HistogramPlotter(Plotter):
             counts, edges = _merge_bins(counts, all_edges, 2 * width)
             hists.append(_density(counts, edges) if density else counts)
 
-        fig = _terminal_figure(width, height)
+        # Several histograms get a legend under the plot (plotext's own
+        # sits on top of the data), in as many lines as it needs up to a
+        # third of the height
+        legend = []
+        for (label, _), marker in zip(
+            overlaid, itertools.cycle(OVERLAY_MARKERS)
+        ):
+            entry = f"{OVERLAY_KEYS.get(marker, marker)} {label}"
+            if legend and len(legend[-1]) + 3 + len(entry) <= width:
+                legend[-1] += "   " + entry
+            else:
+                legend.append(entry)
+        if len(legend) > height // 3:
+            legend = legend[: height // 3]
+            if legend:
+                legend[-1] = legend[-1][: width - 2] + " …"
+
+        fig = _terminal_figure(width, height - len(legend))
         fig.label(x_label, "x")
         fig.label("Density" if density else "N", "y")
 
@@ -1996,15 +2134,13 @@ class HistogramPlotter(Plotter):
         # Several histograms together are drawn as outlines, each with its
         # own marker and a legend entry (bars would hide each other)
         if overlaid:
-            for (label, _), counts, marker in zip(
-                overlaid, hists, itertools.cycle(OVERLAY_MARKERS)
-            ):
+            for counts, marker in zip(hists, itertools.cycle(OVERLAY_MARKERS)):
                 outline = fig.signal(
                     np.repeat(edges, 2)[1:-1],
                     np.repeat(counts, 2),
                     marker=marker,
                 )
-                fig.draw(outline.lines().label(label))
+                fig.draw(outline.lines())
         else:
             fig.draw(
                 fig.bar(
@@ -2019,7 +2155,8 @@ class HistogramPlotter(Plotter):
         # Setting y ticks after filled bars makes plotext rescale the x-axis,
         # so pin it to the bin edges
         fig.ruler("x").lim(edges[0], edges[-1])
-        self._rendered = ((width, height), str(fig.build()))
+        plot = "\n".join([str(fig.build()).rstrip("\n"), *legend])
+        self._rendered = ((width, height), plot)
         return self._rendered[1]
 
     def reset(self):
