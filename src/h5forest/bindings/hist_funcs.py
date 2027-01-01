@@ -95,6 +95,12 @@ def _plot_hist(save):
     nodes = [plotter.plot_params["data"][0]]
     if plotter.plot_params.get("weights") is not None:
         nodes.append(plotter.plot_params["weights"][0])
+
+    # As is everything we are overlaying
+    for data, weights in plotter.overlay:
+        nodes.append(data[0])
+        if weights is not None:
+            nodes.append(weights[0])
     prompt_for_chunking_preference(app, nodes, run)
 
 
@@ -108,6 +114,25 @@ def plot_hist(event):
 def save_hist(event):
     """Save the histogram."""
     _plot_hist(save=True)
+
+
+@error_handler
+def add_overlay(event):
+    """Add the selected data (and weights) to the overlaid histograms."""
+    app = _app()
+    count = app.histogram_plotter.add_overlay()
+    app.print(
+        f"Overlaying {count} histogram{'s' if count > 1 else ''}: select "
+        "other data to compare with, then show or save the histogram"
+    )
+
+
+@error_handler
+def clear_overlay(event):
+    """Stop overlaying histograms, leaving only the selected data."""
+    app = _app()
+    app.histogram_plotter.clear_overlay()
+    app.print("Cleared the overlaid histograms")
 
 
 @error_handler

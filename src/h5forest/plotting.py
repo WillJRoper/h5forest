@@ -93,6 +93,59 @@ def _merge_bins(hist, edges, max_bins):
     return merged.sum(axis=1), np.append(edges[:-1:factor], edges[-1])
 
 
+def _density(hist, edges):
+    """Return counts as a probability density (one that integrates to 1).
+
+    Args:
+        hist (np.ndarray of float):
+            The (possibly weighted) counts in each bin.
+        edges (np.ndarray of float):
+            The bin edges.
+
+    Returns:
+        np.ndarray of float:
+            The density in each bin (all zeros if nothing was counted).
+    """
+    # Nothing counted means there is nothing to normalise
+    total = hist.sum()
+    if total == 0:
+        return hist.astype(float)
+
+    return hist / (total * np.diff(edges))
+
+
+def _distinct_labels(labels):
+    """Shorten dataset paths to the part that tells them apart.
+
+    Overlaid histograms are usually the same quantity from different
+    groups (or different quantities from the same group), so the shared
+    start and end of their paths only pads out the legend.
+
+    Args:
+        labels (list of str):
+            The full label of each dataset.
+
+    Returns:
+        list of str:
+            The shortened labels, or the labels as they are if shortening
+            would leave any of them empty.
+    """
+    # How many groups do they all start with, and names do they all end with?
+    parts = [label.split("/") for label in labels]
+    nlead = len(os.path.commonprefix(parts))
+    ntrail = len(os.path.commonprefix([p[::-1] for p in parts]))
+
+    # Keep what is left in the middle
+    short = ["/".join(p[nlead : len(p) - ntrail]) for p in parts]
+
+    # Did that leave us with nothing for any of them (e.g. the same dataset
+    # twice with different weights)? Then the full labels will have to do
+    if not all(short):
+        return labels
+
+    return short
+
+
 def _math_safe(label):
     """Return ``label``, with ``$`` escaped if it is not valid mathtext.
 
@@ -136,6 +189,10 @@ def _dots(fraction, cells, per_cell):
 
 # Characters shading a terminal density map, sparsest to densest
 DENSITY_RAMP = ".:-=+*#%@"
+
+# Markers telling overlaid histograms apart in the terminal (it has no
+# colours to do it with), repeated if there are more histograms than markers
+OVERLAY_MARKERS = ("hd", "•", "x", "+", "o", "*")
 
 
 def _terminal_figure(width, height):
@@ -1360,6 +1417,7 @@ class HistogramPlotter(Plotter):
             "x-scale:     linear\n"
             "y-scale:     linear\n"
             "weights:     <none>\n"
+            "y-values:    counts\n"
         )
 
         # Define the text for the plotting TextArea
@@ -1380,6 +1438,15 @@ class HistogramPlotter(Plotter):
         self.xs = None
         self.widths = None
         self.bin_edges = None
+
+        # The (data, weights) selections drawn together with the current
+        # one, and the data ranges we have already read for them
+        self.overlay = []
+        self._ranges = {}
+
+        # The (label, counts) of every histogram drawn together (empty when
+        # there is only the one in self.hist)
+        self.overlaid = []
 
         # Attributes for working with threads
         self.assign_data_thread = None
@@ -1474,6 +1541,54 @@ class HistogramPlotter(Plotter):
         self.plot_text = "\n".join(split_text)
         return self.plot_text
 
+    def add_overlay(self):
+        """
+        Add the current selection to the histograms drawn together.
+
+        The data (and weights, if any) selected now will be drawn in the
+        same bins as whatever is selected when the histogram is shown.
+
+        Returns:
+            int:
+                The number of selections now in the overlay.
+        """
+        # Nothing to do if we already have this one
+        data = self.plot_params["data"]
+        selection = (data, self.plot_params.get("weights"))
+        if selection in self.overlay:
+            return len(self.overlay)
+
+        # Any plot in progress is now stale
+        self.generation += 1
+        self.overlay.append(selection)
+
+        # Have we already read the range of this data? If so hold on to it
+        # (otherwise it is read when the histograms are computed)
+        if self.x_min is not None and self.x_max is not None:
+            self._ranges[data] = (self.x_min, self.x_max)
+
+        return len(self.overlay)
+
+    def clear_overlay(self):
+        """Forget the selections drawn together with the current one."""
+        self.generation += 1
+        self.overlay = []
+        self._ranges = {}
+
+    @staticmethod
+    def _is_density(text):
+        """
+        Return whether the config asks for a density rather than counts.
+
+        Args:
+            text (str):
+                The text to extract the plot parameters from.
+        """
+        rows = text.split("\n")
+        return (
+            len(rows) > 6 and rows[6].partition(": ")[2].strip() == "density"
+        )
+
     def compute_hist(self, text, use_chunks=False):
         """
         Compute the histogram.
@@ -1539,6 +1654,33 @@ class HistogramPlotter(Plotter):
                 )
             x_min, x_max = self.x_min, self.x_max
 
+            # Everything in the overlay is drawn along with the current
+            # selection (which goes last, and only once)
+            current = (self.plot_params["data"], weights)
+            selections = [s for s in self.overlay if s != current]
+            selections.append(current)
+
+            # They all share one set of bins so the comparison is fair,
+            # which means we need the range of each of them
+            for data, _ in selections[:-1]:
+                if data not in self._ranges:
+                    self._ranges[data] = data[0].get_min_max(select=data[1])
+                other_min, other_max = self._ranges[data]
+                if other_min is None or other_max is None:
+                    raise ValueError(
+                        "Cannot compute histogram: failed to determine the "
+                        "data range of "
+                        f"{selection_label(data[0].path, data[1])}"
+                    )
+                if not np.isfinite([other_min, other_max]).all():
+                    raise ValueError(
+                        "Cannot compute histogram: data range "
+                        f"({other_min}, {other_max}) of "
+                        f"{selection_label(data[0].path, data[1])} is not "
+                        "finite"
+                    )
+                x_min, x_max = min(x_min, other_min), max(x_max, other_max)
+
             # Validate data for log scale
             if x_scale == "log":
                 if x_min <= 0:
@@ -1549,61 +1691,89 @@ class HistogramPlotter(Plotter):
                     )
             bins = _bin_edges(x_min, x_max, nbins, x_scale)
 
-            # Use chunk preference to determine if we should load in chunks
-            # Load all at once if:
-            # 1. User preference is to not use chunking (use_chunks == False)
-            # 2. Dataset is not chunked
-            should_load_all = not use_chunks or not node.is_chunked
+            # Count each selection in turn (read_weights reads whichever
+            # weights we are on, and the current selection is last so its
+            # counts are what we are left holding)
+            hists = []
+            for (node, select), weights in selections:
+                # Use chunk preference to determine if we should load in
+                # chunks. Load all at once if:
+                # 1. User preference is to not use chunking
+                #    (use_chunks == False)
+                # 2. Dataset is not chunked
+                should_load_all = not use_chunks or not node.is_chunked
 
-            if should_load_all:
-                # Get the data all at once
-                with h5py.File(node.filepath, "r") as hdf:
-                    data = hdf[node.h5path][_index(..., select)]
-                    w = read_weights(hdf, ...)
+                if should_load_all:
+                    # Get the data all at once
+                    with h5py.File(node.filepath, "r") as hdf:
+                        data = hdf[node.h5path][_index(..., select)]
+                        w = read_weights(hdf, ...)
 
-                # Compute the histogram
-                hist, _ = np.histogram(data, bins=bins, weights=w)
+                    # Compute the histogram
+                    hist, _ = np.histogram(data, bins=bins, weights=w)
 
-            else:
-                # Load in chunks - read the data chunk by chunk and add each
-                # chunk's histogram to the total
-                # Initialise the histogram
-                hist = np.zeros(nbins)
+                else:
+                    # Load in chunks - read the data chunk by chunk and add
+                    # each chunk's histogram to the total
+                    # Initialise the histogram
+                    hist = np.zeros(nbins)
 
-                # Get the data
-                with h5py.File(node.filepath, "r") as hdf:
-                    data = hdf[node.h5path]
+                    # Get the data
+                    with h5py.File(node.filepath, "r") as hdf:
+                        data = hdf[node.h5path]
 
-                    # Loop over the chunks
-                    total = node.selected_size(select)
-                    with ProgressBar(total=total, description="Hist") as pb:
-                        for slices in chunk_slices(
-                            node.shape, node.chunks, select
-                        ):
-                            # Get the chunk
-                            chunk_data = data[slices]
+                        # Loop over the chunks
+                        total = node.selected_size(select)
+                        with ProgressBar(
+                            total=total, description="Hist"
+                        ) as pb:
+                            for slices in chunk_slices(
+                                node.shape, node.chunks, select
+                            ):
+                                # Get the chunk
+                                chunk_data = data[slices]
 
-                            # Compute the histogram for the chunk, weighting
-                            # by the same rows of the weights
-                            chunk_density, _ = np.histogram(
-                                chunk_data,
-                                bins=bins,
-                                weights=read_weights(hdf, slices[0]),
-                            )
+                                # Compute the histogram for the chunk,
+                                # weighting by the same rows of the weights
+                                chunk_density, _ = np.histogram(
+                                    chunk_data,
+                                    bins=bins,
+                                    weights=read_weights(hdf, slices[0]),
+                                )
 
-                            # Add it to the total
-                            hist += chunk_density
+                                # Add it to the total
+                                hist += chunk_density
 
-                            pb.advance(step=chunk_data.size)
+                                pb.advance(step=chunk_data.size)
+
+                hists.append(hist)
+
+            # Are we drawing several together? If so label each one by the
+            # part of its path the others don't share (saying what weights
+            # it, since the same data can be in there more than once)
+            overlaid = []
+            if len(selections) > 1:
+                labels = _distinct_labels(
+                    [selection_label(d[0].path, d[1]) for d, _ in selections]
+                )
+                for label, (_, weighted_by), counts in zip(
+                    labels, selections, hists
+                ):
+                    if weighted_by is not None:
+                        name = weighted_by[0].path.rsplit("/", 1)[-1]
+                        label += f" (weighted by {name})"
+                    overlaid.append((label, counts))
 
             # Publish everything together at the end so a reader never
             # sees counts and bins from different computations
             self.widths = bins[1:] - bins[:-1]
             self.xs = (bins[1:] + bins[:-1]) / 2
             self.bin_edges = bins
+            self.overlaid = overlaid
             self.hist = hist
 
         self.hist = None
+        self.overlaid = []
         self.xs = None
         self.widths = None
         self.bin_edges = None
@@ -1697,19 +1867,44 @@ class HistogramPlotter(Plotter):
             }
         )
 
+        # Are we showing counts or a density?
+        density = self._is_density(text)
+        hist = _density(self.hist, self.bin_edges) if density else self.hist
+
+        # Are we drawing several histograms together? Those are always
+        # outlines, one colour each: bars or fills would hide each other (so
+        # the type and colours in the config are for a single histogram)
+        if self.overlaid:
+            outline_kwargs = self._without_none(
+                {
+                    "linewidth": self.histogram_config["line_width"],
+                    "alpha": self.histogram_config["alpha"],
+                }
+            )
+            for label, counts in self.overlaid:
+                if density:
+                    counts = _density(counts, self.bin_edges)
+                self.ax.stairs(
+                    counts,
+                    self.bin_edges,
+                    label=_math_safe(label),
+                    **outline_kwargs,
+                )
+            self.ax.legend()
+
         # Bars use centres and widths, while step renderers need the original
         # bin edges. ``stepfilled`` is the same stairs artist with its fill
         # flag enabled, so the two step variants can share this branch cleanly.
-        if self.histogram_config["type"] == "bar":
+        elif self.histogram_config["type"] == "bar":
             self.ax.bar(
                 self.xs,
-                self.hist,
+                hist,
                 width=self.widths,
                 **artist_kwargs,
             )
         else:
             self.ax.stairs(
-                self.hist,
+                hist,
                 self.bin_edges,
                 fill=self.histogram_config["type"] == "stepfilled",
                 **artist_kwargs,
@@ -1718,7 +1913,10 @@ class HistogramPlotter(Plotter):
         # Set the labels
         self.ax.set_xlabel(_math_safe(x_label))
         weighted = "weights" in self.plot_params
-        self.ax.set_ylabel("Weighted count" if weighted else "$N$")
+        if density:
+            self.ax.set_ylabel("Density")
+        else:
+            self.ax.set_ylabel("Weighted count" if weighted else "$N$")
 
         # Set the scale with error handling
         try:
@@ -1737,7 +1935,12 @@ class HistogramPlotter(Plotter):
 
     def _keep(self, text, prepared):
         """Keep the histogram for the terminal plot view (UI thread)."""
-        self.terminal_plot = (text, self.hist.copy(), self.bin_edges.copy())
+        self.terminal_plot = (
+            text,
+            self.hist.copy(),
+            self.bin_edges.copy(),
+            [(label, counts.copy()) for label, counts in self.overlaid],
+        )
         self._rendered = (None, "")
         return True
 
@@ -1750,15 +1953,27 @@ class HistogramPlotter(Plotter):
         if self._rendered[0] == (width, height):
             return self._rendered[1]
 
-        text, hist, edges = self.terminal_plot
-        hist, edges = _merge_bins(hist, edges, 2 * width)
+        text, hist, all_edges, overlaid = self.terminal_plot
         rows = [row.split(": ")[1].strip() for row in text.split("\n")[:5]]
         key, _, x_label, x_scale, y_scale = rows
+        density = self._is_density(text)
+
+        # Everything we draw goes through the same steps, whether that is
+        # the one histogram or several of them together (a density is
+        # worked out after merging, merged bins are wider)
+        hists = []
+        for _, counts in overlaid or [("", hist)]:
+            counts, edges = _merge_bins(counts, all_edges, 2 * width)
+            hists.append(_density(counts, edges) if density else counts)
 
         fig = _terminal_figure(width, height)
         fig.label(x_label, "x")
-        fig.label("N", "y")
-        fig.title(key)
+        fig.label("Density" if density else "N", "y")
+
+        # The title names the data, which the legend does when there are
+        # several histograms
+        if not overlaid:
+            fig.title(key)
 
         # plotext bars are drawn on linear axes (its log axes would size
         # them wrongly and cannot place their zero base), so log scales are
@@ -1769,22 +1984,36 @@ class HistogramPlotter(Plotter):
             edges = np.log10(edges)
             ticks["x"] = _log_ticks(edges[0], edges[-1])
         if y_scale == "log":
-            logged = np.log10(
-                hist, where=hist > 0, out=np.full(hist.shape, np.nan)
-            )
+            logged = [
+                np.log10(h, where=h > 0, out=np.full(h.shape, np.nan))
+                for h in hists
+            ]
             # Rest the bars just below the smallest count so it still shows
             base = np.nanmin(logged) - 0.3
-            hist = np.nan_to_num(logged - base)
+            hists = [np.nan_to_num(values - base) for values in logged]
             ticks["y"] = _log_ticks(base, np.nanmax(logged), base)
 
-        fig.draw(
-            fig.bar(
-                (edges[1:] + edges[:-1]) / 2,
-                hist,
-                width=1,
-                fill=not self.histogram_config["terminal_outline"],
+        # Several histograms together are drawn as outlines, each with its
+        # own marker and a legend entry (bars would hide each other)
+        if overlaid:
+            for (label, _), counts, marker in zip(
+                overlaid, hists, itertools.cycle(OVERLAY_MARKERS)
+            ):
+                outline = fig.signal(
+                    np.repeat(edges, 2)[1:-1],
+                    np.repeat(counts, 2),
+                    marker=marker,
+                )
+                fig.draw(outline.lines().label(label))
+        else:
+            fig.draw(
+                fig.bar(
+                    (edges[1:] + edges[:-1]) / 2,
+                    hists[0],
+                    width=1,
+                    fill=not self.histogram_config["terminal_outline"],
+                )
             )
-        )
         for axis, (positions, labels) in ticks.items():
             fig.ruler(axis).ticks(positions, labels)
         # Setting y ticks after filled bars makes plotext rescale the x-axis,
@@ -1800,6 +2029,9 @@ class HistogramPlotter(Plotter):
         self.xs = None
         self.widths = None
         self.bin_edges = None
+        self.overlay = []
+        self._ranges = {}
+        self.overlaid = []
         self.plot_text = self.default_plot_text
         self.close()
         self.plot_params = {}

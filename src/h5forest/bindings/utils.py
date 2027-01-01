@@ -123,6 +123,11 @@ def edit_panel_entry(app, plotter, content):
         write("log" if value.strip() == "linear" else "linear")
         return
 
+    # The same goes for showing counts or a density
+    if key == "y-values":
+        write("density" if value.strip() == "counts" else "counts")
+        return
+
     def edit_callback():
         """Store the user's new value and return to the panel."""
         app.shift_focus(content)
