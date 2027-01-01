@@ -638,3 +638,47 @@ def test_second_plot_refused_while_busy():
         plot_hist(MagicMock())
     app.histogram_plotter.compute_hist.assert_not_called()
     assert "Still generating" in app.print.call_args[0][0]
+
+
+@pytest.mark.parametrize(
+    "before, after", [("counts", "density"), ("density", "counts")]
+)
+def test_edit_hist_entry_toggles_counts_and_density(before, after):
+    """The y-values row switches in place rather than prompting."""
+    from h5forest.bindings.hist_funcs import edit_hist_entry
+
+    # Put the cursor on a y-values row
+    app = MagicMock()
+    app.hist_content.document.cursor_position_row = 0
+    app.hist_content.document.cursor_position = 0
+    app.hist_content.text = f"y-values:    {before}"
+    app.histogram_plotter.get_row.return_value = f"y-values:    {before}"
+    with patch("h5forest.h5_forest.H5Forest", return_value=app):
+        edit_hist_entry(MagicMock())
+
+    # Check the row changed without asking for anything
+    assert app.hist_content.text == f"y-values:    {after}"
+    app.input.assert_not_called()
+    app.print.assert_not_called()
+
+
+def test_overlaid_datasets_are_checked_for_size():
+    """The large dataset prompt hears about everything in the overlay."""
+    from h5forest.bindings.hist_funcs import plot_hist
+
+    # Overlay a weighted selection with the selected data
+    app = MagicMock()
+    plotter = app.histogram_plotter
+    plotter.busy = False
+    plotter.plot_params = {"data": ("data", None)}
+    plotter.overlay = [(("other", None), ("weights", None))]
+    with (
+        patch("h5forest.h5_forest.H5Forest", return_value=app),
+        patch(
+            "h5forest.bindings.hist_funcs.prompt_for_chunking_preference"
+        ) as prompt,
+    ):
+        plot_hist(MagicMock())
+
+    # Check all three datasets are passed on
+    assert prompt.call_args[0][1] == ["data", "other", "weights"]

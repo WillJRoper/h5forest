@@ -1355,3 +1355,53 @@ def test_closing_values_from_the_values_pane_refocuses_the_tree(
     app = _press(temp_h5_file, "", setup=setup)
     assert not app.flag_values_visible
     assert app.tree_has_focus
+
+
+def test_hist_overlay_keys_add_show_and_clear(tmp_path):
+    """In histogram mode a overlays the selection and c clears it."""
+    import h5py
+    import numpy as np
+    import plotext
+
+    path = tmp_path / "hist_overlay.h5"
+    with h5py.File(path, "w") as hdf:
+        hdf["a"] = np.arange(10.0)
+        hdf["b"] = np.arange(5.0, 25.0)
+
+    seen = []
+
+    def start(app):
+        send = app.app.input.send_text
+        plotter = app.histogram_plotter
+
+        def drawn():
+            """Record what the terminal shows, then close the plot."""
+            seen.append(plotext.uncolorize(plotter.render(70, 20)))
+            send("q")
+
+        _steps(
+            app,
+            [
+                # Select a and add it to the overlay
+                (lambda: True, lambda: send("H\x1b[B\r")),
+                (lambda: plotter.data_assigned, lambda: send("a")),
+                # Select b and show them together
+                (lambda: len(plotter.overlay) == 1, lambda: send("\x1b[B\r")),
+                (
+                    lambda: plotter.plot_params["data"][0].path == "/b",
+                    lambda: send("h"),
+                ),
+                (lambda: plotter.terminal_plot is not None, drawn),
+                # Clear the overlay again
+                (lambda: True, lambda: send("c")),
+                (
+                    lambda: len(plotter.overlay) == 0,
+                    lambda: seen.append("cleared"),
+                ),
+            ],
+        )
+
+    app = _run(str(path), start, "", timeout=5)
+    assert len(seen) == 2 and seen[1] == "cleared"
+    assert " a " in seen[0] and " b " in seen[0]
+    assert [label for label, _ in app.histogram_plotter.overlaid] == ["a", "b"]

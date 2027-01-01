@@ -3470,3 +3470,236 @@ def test_bin_edges_for_float16_with_a_wide_range():
 
     edges = _bin_edges(np.float16(-60000), np.float16(60000), 10, "linear")
     assert np.all(np.diff(edges) > 0)
+
+
+class TestOverlaidHistograms:
+    """Several histograms drawn together in one set of bins."""
+
+    TEXT = (
+        "data:        /run2/mass\n"
+        "nbins:       20\n"
+        "x-label:     Mass\n"
+        "x-scale:     {}\n"
+        "y-scale:     {}\n"
+        "weights:     <none>\n"
+        "y-values:    {}\n"
+    )
+
+    @pytest.fixture(autouse=True)
+    def _no_progress_bars(self):
+        """Chunked reads show progress bars, which need the app."""
+        from unittest.mock import MagicMock
+
+        with (
+            patch("h5forest.node.ProgressBar", MagicMock()),
+            patch("h5forest.plotting.ProgressBar", MagicMock()),
+        ):
+            yield
+
+    @staticmethod
+    def _kept(x_scale="linear", y_scale="linear", values="counts"):
+        """Return a plotter holding two overlaid histograms to render."""
+        plotter = HistogramPlotter()
+        if x_scale == "log":
+            plotter.bin_edges = np.logspace(-2, 2, 21)
+        else:
+            plotter.bin_edges = np.linspace(0.0, 20.0, 21)
+        plotter.hist = np.array([0, 1, 10, 100, 1000] * 4)
+        plotter.overlaid = [
+            ("run1", plotter.hist[::-1].copy()),
+            ("run2", plotter.hist),
+        ]
+        plotter._keep(
+            TestOverlaidHistograms.TEXT.format(x_scale, y_scale, values), True
+        )
+        return plotter
+
+    @pytest.mark.parametrize("use_chunks", [False, True])
+    def test_overlaid_histograms_share_bins(self, tmp_path, use_chunks):
+        """Each selection is counted in bins spanning all of them."""
+        # Two datasets with different (overlapping) ranges
+        a = np.arange(10.0)
+        b = np.arange(5.0, 25.0)
+        nodes = TestWeightedHistogram._nodes(tmp_path, a=a, b=b)
+
+        # Overlay the first and leave the second selected
+        plotter = HistogramPlotter()
+        plotter.set_data_key(nodes["a"])
+        assert plotter.add_overlay() == 1
+        plotter.set_data_key(nodes["b"])
+        TestWeightedHistogram._compute(plotter, use_chunks)
+
+        # Check the bins cover both ranges
+        assert plotter.bin_edges[0] == 0.0
+        assert plotter.bin_edges[-1] == 24.0
+
+        # Check each is counted in those bins, the selected data last
+        assert [label for label, _ in plotter.overlaid] == ["a", "b"]
+        for (_, counts), data in zip(plotter.overlaid, (a, b)):
+            expected, _ = np.histogram(data, bins=plotter.bin_edges)
+            np.testing.assert_allclose(counts, expected)
+        np.testing.assert_allclose(plotter.hist, plotter.overlaid[-1][1])
+
+    def test_selected_data_is_only_counted_once(self, tmp_path):
+        """Overlaying what is still selected draws a single histogram."""
+        nodes = TestWeightedHistogram._nodes(tmp_path, a=np.arange(10.0))
+        plotter = HistogramPlotter()
+        plotter.set_data_key(nodes["a"])
+
+        # Adding the same selection twice changes nothing
+        assert plotter.add_overlay() == 1
+        assert plotter.add_overlay() == 1
+
+        # Check there is nothing to draw it together with
+        TestWeightedHistogram._compute(plotter, False)
+        assert plotter.overlaid == []
+        assert plotter.hist.sum() == 10
+
+    def test_same_data_with_and_without_weights(self, tmp_path):
+        """The same data twice keeps its full label and names the weights."""
+        data = np.arange(10.0)
+        nodes = TestWeightedHistogram._nodes(
+            tmp_path, d=data, w=np.full(10, 2.0)
+        )
+
+        # Overlay the unweighted data with the weighted data
+        plotter = HistogramPlotter()
+        plotter.set_data_key(nodes["d"])
+        plotter.add_overlay()
+        plotter.set_weights_key(nodes["w"])
+        TestWeightedHistogram._compute(plotter, False)
+
+        # Check the labels and that only the second is weighted
+        path = nodes["d"].path
+        labels = [label for label, _ in plotter.overlaid]
+        assert labels == [path, f"{path} (weighted by w)"]
+        assert plotter.overlaid[0][1].sum() == 10
+        assert plotter.overlaid[1][1].sum() == 20
+
+    def test_known_range_is_not_read_again(self, tmp_path):
+        """A range read for an earlier plot is reused by the overlay."""
+        nodes = TestWeightedHistogram._nodes(
+            tmp_path, a=np.arange(10.0), b=np.arange(5.0, 25.0)
+        )
+        plotter = HistogramPlotter()
+        plotter.set_data_key(nodes["a"])
+
+        # Plot it alone first so we have its range, then overlay it
+        TestWeightedHistogram._compute(plotter, False)
+        plotter.add_overlay()
+        plotter.set_data_key(nodes["b"])
+
+        # Check the first dataset's range isn't read a second time
+        with patch.object(nodes["a"], "get_min_max") as get_min_max:
+            TestWeightedHistogram._compute(plotter, False)
+        get_min_max.assert_not_called()
+        assert len(plotter.overlaid) == 2
+
+    @pytest.mark.parametrize(
+        "data_range, message",
+        [
+            ((None, None), "failed to determine the data range of"),
+            ((0.0, np.inf), "is not finite"),
+        ],
+    )
+    def test_unusable_overlay_range_is_refused(
+        self, tmp_path, data_range, message
+    ):
+        """An overlaid dataset without a finite range can't be binned."""
+        nodes = TestWeightedHistogram._nodes(
+            tmp_path, a=np.arange(10.0), b=np.arange(5.0, 25.0)
+        )
+        plotter = HistogramPlotter()
+        plotter.set_data_key(nodes["a"])
+        plotter.add_overlay()
+        plotter.set_data_key(nodes["b"])
+
+        # Check the failure names the dataset at fault
+        with (
+            patch.object(nodes["a"], "get_min_max", return_value=data_range),
+            pytest.raises(ValueError, match=message),
+        ):
+            TestWeightedHistogram._compute(plotter, False)
+        assert plotter.hist is None
+
+    def test_clear_and_reset_forget_the_overlay(self, tmp_path):
+        """Clearing keeps the selection, resetting drops everything."""
+        nodes = TestWeightedHistogram._nodes(tmp_path, a=np.arange(10.0))
+        plotter = HistogramPlotter()
+        plotter.set_data_key(nodes["a"])
+
+        # Clearing leaves the data selected
+        plotter.add_overlay()
+        plotter.clear_overlay()
+        assert plotter.overlay == [] and plotter.data_assigned
+
+        # Resetting clears the overlay along with the selection
+        plotter.add_overlay()
+        plotter.overlaid = [("a", np.ones(3))]
+        plotter.reset()
+        assert plotter.overlay == [] and plotter.overlaid == []
+
+    @pytest.mark.parametrize("values", ["counts", "density"])
+    def test_draw_outlines_with_a_legend(self, values):
+        """Matplotlib draws one labelled outline each, whatever the type."""
+        plotter = self._kept(values=values)
+        plotter.xs = (plotter.bin_edges[1:] + plotter.bin_edges[:-1]) / 2
+        plotter.widths = np.diff(plotter.bin_edges)
+        assert plotter.histogram_config["type"] == "bar"
+        assert plotter._draw(plotter.terminal_plot[0], None)
+
+        # Check both are in the legend and no bars were drawn
+        legend = [t.get_text() for t in plotter.ax.get_legend().get_texts()]
+        assert legend == ["run1", "run2"]
+        assert len(plotter.ax.containers) == 0
+        expected = "Density" if values == "density" else "$N$"
+        assert plotter.ax.get_ylabel() == expected
+        plotter.close()
+
+    def test_density_of_a_single_histogram(self):
+        """One histogram can be drawn as a density too."""
+        plotter = self._kept(values="density")
+        plotter.overlaid = []
+        plotter.xs = (plotter.bin_edges[1:] + plotter.bin_edges[:-1]) / 2
+        plotter.widths = np.diff(plotter.bin_edges)
+        assert plotter._draw(plotter.terminal_plot[0], None)
+
+        # Check the bars integrate to one
+        heights = [bar.get_height() for bar in plotter.ax.patches]
+        np.testing.assert_allclose(np.sum(heights * plotter.widths), 1.0)
+        plotter.close()
+
+    @pytest.mark.parametrize("y_scale", ["linear", "log"])
+    @pytest.mark.parametrize("x_scale", ["linear", "log"])
+    @pytest.mark.parametrize("values", ["counts", "density"])
+    def test_render_marks_and_labels_each(self, x_scale, y_scale, values):
+        """The terminal tells them apart with a marker and legend entry."""
+        plotter = self._kept(x_scale, y_scale, values)
+        text = plotext.uncolorize(plotter.render(70, 20))
+
+        # Check the legend names both and the second marker is drawn
+        assert "run1" in text and "run2" in text
+        assert text.count("•") > 1
+        assert ("Density" in text) == (values == "density")
+        assert len(text.splitlines()) == 20
+
+    def test_density_and_distinct_labels(self):
+        """Densities integrate to one and labels lose what they share."""
+        from h5forest.plotting import _density, _distinct_labels
+
+        # A density integrates to one (and nothing counted stays nothing)
+        edges = np.array([0.0, 1.0, 3.0, 6.0])
+        density = _density(np.array([1, 4, 5]), edges)
+        np.testing.assert_allclose((density * np.diff(edges)).sum(), 1.0)
+        assert not _density(np.zeros(3), edges).any()
+
+        # Shared leading groups and trailing names are dropped
+        assert _distinct_labels(["/snap_000/gas/T", "/snap_001/gas/T"]) == [
+            "snap_000",
+            "snap_001",
+        ]
+        assert _distinct_labels(["/gas/Mass", "/gas/Temp"]) == ["Mass", "Temp"]
+
+        # Labels that would be left empty are kept whole
+        same = ["/gas/T", "/gas/T"]
+        assert _distinct_labels(same) == same
